@@ -28,3 +28,19 @@ final amcPlansProvider = FutureProvider.autoDispose
     return [];
   }
 });
+
+/// AMC plans linked to a vendor custom service (VCS).
+/// Queries vcs_amc_plan_links instead of catalog_node_amc_plans.
+final vcsAmcPlansProvider = FutureProvider.autoDispose
+    .family<List<AmcPlanModel>, String>((ref, customServiceId) async {
+  try {
+    final rows = await Supabase.instance.client
+        .rpc('get_vcs_amc_plans', params: {'p_custom_service_id': customServiceId});
+    return (rows as List)
+        .map((r) => AmcPlanModel.fromMap(r as Map<String, dynamic>))
+        .where((p) => p.isActive)
+        .toList();
+  } catch (_) {
+    return [];
+  }
+});

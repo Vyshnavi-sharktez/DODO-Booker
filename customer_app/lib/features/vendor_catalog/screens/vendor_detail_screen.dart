@@ -1,4 +1,4 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,13 +10,115 @@ import '../../../core/search/search_scope.dart';
 import '../../../core/widgets/app_header.dart';
 import '../../cart/providers/cart_provider.dart';
 import '../../cart/widgets/cart_side_panel.dart';
+import '../../catalog/widgets/catalog_node_card.dart';
 import '../../category/services/category_providers.dart';
 import '../../instahelp/widgets/instahelp_sheet.dart';
 import '../../profile/utils/profile_launcher.dart';
 import '../../vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../../vendor_custom_service/widgets/vendor_custom_service_sheet.dart';
 import '../models/vcs_vendor_model.dart';
+import '../providers/vcs_hierarchical_filter.dart';
 import '../providers/vcs_providers.dart';
+import '../widgets/hierarchical_filter_panel.dart';
+
+// ── Vendor-detail hierarchy helpers ──────────────────────────────────────────
+
+class _VendorSvcNode {
+  _VendorSvcNode(this.name, {this.sortOrder = 0});
+  final String name;
+  int sortOrder;
+  final Map<String, _VendorSvcNode> children = {};
+  final List<VendorCustomServiceModel> leafServices = [];
+  int get totalCount =>
+      leafServices.length +
+      children.values.fold(0, (s, n) => s + n.totalCount);
+  String? get representativeImageUrl {
+    if (leafServices.isNotEmpty) return leafServices.first.imageUrl;
+    for (final child in children.values) {
+      final img = child.representativeImageUrl;
+      if (img != null) return img;
+    }
+    return null;
+  }
+}
+
+_VendorSvcNode _buildVendorSvcTree(
+  List<VendorCustomServiceModel> services,
+  Map<String, VcsTreeNode> dodoCatalogNodes,
+  Map<String, VcsTreeNode> vendorNodes,
+) {
+  final root = _VendorSvcNode('__root__');
+  final persistedNodeOrders = <String, int>{};
+  for (final svc in services) {
+    persistedNodeOrders.addAll(svc.nodeSortOrders);
+  }
+  for (final svc in services) {
+    List<({String name, int sortOrder})> path;
+
+    if (svc.vendorNodeId != null && vendorNodes.containsKey(svc.vendorNodeId)) {
+      // Walk vendor_catalog_nodes via parent_id exclusively — independent of DODO hierarchy.
+      final ancestors = <({String name, int sortOrder})>[];
+      String? curId = svc.vendorNodeId;
+      for (int i = 0; i < 20 && curId != null; i++) {
+        final node = vendorNodes[curId];
+        if (node == null) break;
+        ancestors.insert(0, (name: node.name, sortOrder: node.sortOrder));
+        curId = node.parentId;
+      }
+      path = ancestors.isEmpty
+          ? [(name: 'Uncategorized', sortOrder: 0)]
+          : ancestors;
+    } else if (svc.sourceCatalogNodeId != null &&
+        dodoCatalogNodes.containsKey(svc.sourceCatalogNodeId)) {
+      // Build path from DODO catalog tree
+      final sourceNode = dodoCatalogNodes[svc.sourceCatalogNodeId]!;
+      final ancestors = <({String name, int sortOrder})>[];
+      String? parentId = sourceNode.parentId;
+      for (int i = 0; i < 20 && parentId != null; i++) {
+        final parent = dodoCatalogNodes[parentId];
+        if (parent == null) break;
+        final so = persistedNodeOrders[parent.id] ?? parent.sortOrder;
+        ancestors.insert(0, (name: parent.name, sortOrder: so));
+        parentId = parent.parentId;
+      }
+      path = ancestors.isEmpty
+          ? [
+              (
+                name: sourceNode.name,
+                sortOrder:
+                    persistedNodeOrders[sourceNode.id] ?? sourceNode.sortOrder
+              )
+            ]
+          : ancestors;
+    } else {
+      path = [(name: svc.categoryName ?? 'Uncategorized', sortOrder: 0)];
+    }
+
+    var node = root;
+    for (final segment in path) {
+      node = node.children.putIfAbsent(
+        segment.name,
+        () => _VendorSvcNode(segment.name, sortOrder: segment.sortOrder),
+      );
+    }
+    node.leafServices.add(svc);
+  }
+
+  void sortLeafServices(_VendorSvcNode n) {
+    n.leafServices.sort((a, b) {
+      final so = a.sortOrder.compareTo(b.sortOrder);
+      return so != 0
+          ? so
+          : a.serviceName.toLowerCase().compareTo(b.serviceName.toLowerCase());
+    });
+    for (final child in n.children.values) {
+      sortLeafServices(child);
+    }
+  }
+
+  sortLeafServices(root);
+  return root;
+}
 
 class VendorDetailScreen extends ConsumerStatefulWidget {
   const VendorDetailScreen({
@@ -28,6 +130,8 @@ class VendorDetailScreen extends ConsumerStatefulWidget {
     this.initialVendor,
     this.showInstaHelp = false,
     this.initialInstaHelpTab = 0,
+    this.selectedServiceId,
+    this.selectedRootCategoryName,
   });
 
   final String vendorId;
@@ -37,6 +141,8 @@ class VendorDetailScreen extends ConsumerStatefulWidget {
   final VcsVendorModel? initialVendor;
   final bool showInstaHelp;
   final int initialInstaHelpTab;
+  final String? selectedServiceId;
+  final String? selectedRootCategoryName;
 
   @override
   ConsumerState<VendorDetailScreen> createState() => _VendorDetailScreenState();
@@ -44,8 +150,13 @@ class VendorDetailScreen extends ConsumerStatefulWidget {
 
 class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
   final Set<String> _selectedCategories = {};
-  String? _selectedServiceChip; // null = "All"
   int? _selectedInstaHelpTab;
+  bool _didSeedInitialCategory = false;
+
+  // Catalog-style browse navigation for the services pane
+  List<String> _vcsPath = [];
+  String? _vcsActiveSubName;
+  final _vcsHistory = <({List<String> path, String? subName})>[];
 
   @override
   void initState() {
@@ -53,15 +164,49 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
     if (widget.showInstaHelp) {
       _selectedInstaHelpTab = widget.initialInstaHelpTab;
     }
+    // Pre-seed with the VCS root category name the customer selected on the
+    // Home screen ("Vendor Services") or vendor list screen.
+    final initialCat = (widget.selectedRootCategoryName?.trim().isNotEmpty ?? false)
+        ? widget.selectedRootCategoryName!.trim()
+        : ((widget.categoryName != null &&
+                widget.categoryName!.trim().isNotEmpty &&
+                widget.categoryName!.trim().toLowerCase() != 'vendors')
+            ? widget.categoryName!.trim()
+            : null);
+    if (initialCat != null) {
+      _selectedCategories.add(initialCat);
+      _didSeedInitialCategory = true;
+    }
   }
 
-  void _clearAll() => setState(() {
-        _selectedCategories.clear();
-        _selectedServiceChip = null;
-      });
+  void _clearAll() => setState(() { _selectedCategories.clear(); _resetVcsNav(); });
 
-  int get _activeFilterCount =>
-      _selectedCategories.length + (_selectedServiceChip != null ? 1 : 0);
+  bool get _vcsCanGoBack => _vcsHistory.isNotEmpty;
+
+  void _resetVcsNav() {
+    _vcsPath = [];
+    _vcsActiveSubName = null;
+    _vcsHistory.clear();
+  }
+
+  void _vcsBrowse(String name) {
+    _vcsHistory.add((path: List<String>.from(_vcsPath), subName: _vcsActiveSubName));
+    setState(() { _vcsPath = [..._vcsPath, name]; _vcsActiveSubName = null; });
+  }
+
+  void _vcsSelectSub(String? name) {
+    if (_vcsActiveSubName == name) return;
+    setState(() => _vcsActiveSubName = name);
+  }
+
+  void _vcsGoBack() {
+    if (_vcsHistory.isNotEmpty) {
+      final prev = _vcsHistory.removeLast();
+      setState(() { _vcsPath = prev.path; _vcsActiveSubName = prev.subName; });
+    }
+  }
+
+  int get _activeFilterCount => _selectedCategories.length;
 
   static String _normCat(String s) =>
       s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
@@ -74,54 +219,105 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
     return null;
   }
 
-  /// Extracts distinct root categories offered by this vendor from their actual services.
+  /// Root category name for a service — always the vendor_categories name.
+  static String _rootCat(VendorCustomServiceModel s) =>
+      (s.vendorRootCategoryName ?? s.categoryName ?? '').trim();
+
+  /// Extracts distinct ROOT category names offered by this vendor.
   List<String> _extractVendorCategories(
       List<VendorCustomServiceModel> services) {
     final seenNormalized = <String>{};
     final result = <String>[];
     for (final s in services) {
-      final cat = s.categoryName?.trim();
-      if (cat != null && cat.isNotEmpty && seenNormalized.add(_normCat(cat))) {
+      final cat = _rootCat(s);
+      if (cat.isNotEmpty && seenNormalized.add(_normCat(cat))) {
         result.add(cat);
       }
     }
+    result.sort();
     return result;
   }
 
-  /// Extracts distinct individual service/subcategory names offered by this vendor.
-  List<String> _extractVendorServiceNames(
+  /// Builds a 2-level hierarchy (root → subcat) from vendor services for the
+  /// sidebar filter. VcsHierarchyNode.directVendorIds is not meaningful here
+  /// (single-vendor context) — it's used only for showing expand/collapse.
+  Map<String, VcsHierarchyNode> _buildVendorHierarchy(
       List<VendorCustomServiceModel> services) {
-    final seenNormalized = <String>{};
-    final result = <String>[];
+    const placeholder = {'self'};
+    final rootSubcats = <String, Set<String>>{};
     for (final s in services) {
-      final name = s.serviceName.trim();
-      if (name.isNotEmpty && seenNormalized.add(_normCat(name))) {
-        result.add(name);
+      final root = _rootCat(s);
+      if (root.isEmpty) continue;
+      final rawSub = s.categoryName?.trim() ?? '';
+      if (rawSub.isNotEmpty && _normCat(rawSub) != _normCat(root)) {
+        rootSubcats.putIfAbsent(root, () => {}).add(rawSub);
+      } else {
+        rootSubcats.putIfAbsent(root, () => {});
       }
     }
-    return result;
+    final hierarchy = <String, VcsHierarchyNode>{};
+    for (final entry in rootSubcats.entries) {
+      final subcats = entry.value.toList()..sort();
+      final children = <String, VcsHierarchyNode>{
+        for (final sub in subcats)
+          sub: VcsHierarchyNode(
+              name: sub, directVendorIds: placeholder, children: {}),
+      };
+      hierarchy[entry.key] = VcsHierarchyNode(
+        name: entry.key,
+        directVendorIds: placeholder,
+        children: children,
+      );
+    }
+    return hierarchy;
   }
 
-  /// Filters the vendor's services according to the active category & service chip selections.
+  /// Hierarchy-aware toggle: selecting a root clears its subcats; selecting a
+  /// subcat deselects its parent root.
+  void _toggleCategory(
+      String name, Map<String, VcsHierarchyNode> hierarchy) {
+    setState(() {
+      final normName = _normCat(name);
+      final hadMatch = _selectedCategories.any((c) => _normCat(c) == normName);
+      if (hadMatch) {
+        _selectedCategories.removeWhere((c) => _normCat(c) == normName);
+      } else {
+        _selectedCategories.add(name);
+        final rootNode = hierarchy.entries
+            .where((e) => _normCat(e.key) == normName)
+            .map((e) => e.value)
+            .firstOrNull;
+        if (rootNode != null) {
+          for (final sub in rootNode.children.keys) {
+            _selectedCategories.removeWhere((c) => _normCat(c) == _normCat(sub));
+          }
+        } else {
+          for (final entry in hierarchy.entries) {
+            if (entry.value.children.keys.any((k) => _normCat(k) == normName)) {
+              _selectedCategories
+                  .removeWhere((c) => _normCat(c) == _normCat(entry.key));
+              break;
+            }
+          }
+        }
+      }
+      _resetVcsNav();
+    });
+  }
+
+  /// Filters services by selected categories (root or subcat).
   List<VendorCustomServiceModel> _filterAndSortServices(
       List<VendorCustomServiceModel> services) {
-    var list = services.toList();
+    if (_selectedCategories.isEmpty) return services.toList();
 
-    if (_selectedCategories.isNotEmpty) {
-      final selectedNorms = _selectedCategories.map(_normCat).toSet();
-      list = list
-          .where((s) =>
-              s.categoryName != null &&
-              selectedNorms.contains(_normCat(s.categoryName!)))
-          .toList();
-    }
-
-    if (_selectedServiceChip != null) {
-      final chipNorm = _normCat(_selectedServiceChip!);
-      list = list.where((s) => _normCat(s.serviceName) == chipNorm).toList();
-    }
-
-    return list;
+    final selectedNorms = _selectedCategories.map(_normCat).toSet();
+    return services.where((s) {
+      final root = _rootCat(s);
+      if (root.isNotEmpty && selectedNorms.contains(_normCat(root))) return true;
+      final sub = s.categoryName?.trim() ?? '';
+      if (sub.isNotEmpty && selectedNorms.contains(_normCat(sub))) return true;
+      return false;
+    }).toList();
   }
 
   void _handleBackToCategory(BuildContext context, String? resolvedCategoryName) {
@@ -143,6 +339,11 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
       (vendorId: widget.vendorId, categoryId: null),
     ));
 
+    final nodesById =
+        ref.watch(vcsCatalogTreeProvider).valueOrNull ?? const {};
+    final vendorNodesById =
+        ref.watch(vendorNodeTreeProvider(widget.vendorId)).valueOrNull ?? const {};
+
     final categoryVendors = widget.initialCategoryId != null
         ? ref.watch(vcsVendorsProvider(widget.initialCategoryId!)).asData?.value
         : null;
@@ -159,33 +360,111 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
         widget.vendorName ??
         (allServices.isNotEmpty ? allServices.first.vendorName : 'Vendor');
 
-    final resolvedCategoryName = widget.categoryName ??
-        (widget.initialCategoryId != null
-            ? allServices
-                .where((s) => s.vendorCategoryId == widget.initialCategoryId)
-                .map((s) => s.categoryName)
-                .firstOrNull
+    final vcsCategories = ref.watch(vcsCategoriesProvider).asData?.value;
+    final categoryFromId = widget.initialCategoryId != null
+        ? (vcsCategories
+                ?.where((c) => c.id == widget.initialCategoryId)
+                .map((c) => c.name)
+                .firstOrNull ??
+            allServices
+                .where((s) =>
+                    s.globalCategoryId == widget.initialCategoryId ||
+                    s.vendorCategoryId == widget.initialCategoryId)
+                .map((s) => s.vendorRootCategoryName ?? s.categoryName)
+                .firstOrNull)
+        : null;
+
+    final resolvedCategoryName = widget.selectedRootCategoryName ??
+        ((widget.categoryName != null &&
+                widget.categoryName!.trim().isNotEmpty &&
+                widget.categoryName!.trim().toLowerCase() != 'vendors')
+            ? widget.categoryName
             : null) ??
-        (allServices.isNotEmpty ? allServices.first.categoryName : null);
+        categoryFromId ??
+        (allServices.isNotEmpty
+            ? (allServices.first.vendorRootCategoryName ??
+                allServices.first.categoryName)
+            : null);
+
+    // If opened via direct URL/refresh with initialCategoryId (where extra was
+    // null), seed _selectedCategories once the category name resolves.
+    if (!_didSeedInitialCategory &&
+        widget.initialCategoryId != null &&
+        categoryFromId != null &&
+        categoryFromId.trim().isNotEmpty) {
+      _didSeedInitialCategory = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _selectedCategories.add(categoryFromId.trim()));
+        }
+      });
+    }
 
     final vendorCategories = _extractVendorCategories(allServices);
-    final vendorServiceNames = _extractVendorServiceNames(allServices);
+    final vendorHierarchy = _buildVendorHierarchy(allServices);
+    // Keep all vendor categories visible in the sidebar so the customer sees
+    // the pre-selected category checked alongside any other categories offered.
+    final filteredSidebarHierarchy = vendorHierarchy;
+    final preselectedTarget =
+        widget.selectedRootCategoryName ?? resolvedCategoryName;
+    final sidebarExpandedRoots = preselectedTarget != null
+        ? vendorHierarchy.keys
+            .where((k) => _normCat(k) == _normCat(preselectedTarget))
+            .toSet()
+        : null;
     final isWide = MediaQuery.sizeOf(context).width >= 768;
     final horizontalPad = isWide ? 20.0 : 16.0;
     final cartItems = ref.watch(cartProvider);
     final hasCart = isWide && cartItems.isNotEmpty;
 
+    final activeHeaderCategory = widget.showInstaHelp
+        ? switch (_selectedInstaHelpTab ?? widget.initialInstaHelpTab) {
+            1 => 'Instant',
+            2 => 'Car Wash',
+            _ => 'Scheduled',
+          }
+        : (_selectedCategories.length == 1
+            ? _selectedCategories.first
+            : (_vcsPath.isNotEmpty ? _vcsPath.first : resolvedCategoryName));
+    final subPathSegments = (widget.showInstaHelp || _vcsPath.isEmpty)
+        ? const <String>[]
+        : (activeHeaderCategory != null &&
+                _normCat(_vcsPath.first) == _normCat(activeHeaderCategory)
+            ? _vcsPath.sublist(1)
+            : _vcsPath);
+
     final pageBody = Column(
       children: [
         // Top sub-header with back button & breadcrumb navigation
         _VendorDetailSubHeader(
-          categoryName: resolvedCategoryName,
+          rootLabel: widget.showInstaHelp ? 'InstaHelp' : 'Vendor Catalog',
+          categoryName: activeHeaderCategory,
           vendorName: displayName,
-          serviceCount: allServices.length,
-          onBack: () => _handleBackToCategory(context, resolvedCategoryName),
+          subPathSegments: subPathSegments,
+          serviceCount: widget.showInstaHelp ? 0 : allServices.length,
+          onBack: () {
+            if (_vcsCanGoBack) {
+              _vcsGoBack();
+            } else {
+              _handleBackToCategory(context, resolvedCategoryName);
+            }
+          },
           onHomeTap: () => context.go('/'),
           onCategoryTap: () =>
               _handleBackToCategory(context, resolvedCategoryName),
+          onVendorTap: _vcsPath.isNotEmpty
+              ? () => setState(_resetVcsNav)
+              : null,
+          onSubPathTap: (subIndex) {
+            final offset = _vcsPath.length - subPathSegments.length;
+            final targetLen = offset + subIndex + 1;
+            if (targetLen < _vcsPath.length) {
+              setState(() {
+                _vcsPath = _vcsPath.sublist(0, targetLen);
+                _vcsActiveSubName = null;
+              });
+            }
+          },
         ),
         const Divider(height: 1, color: AppColors.border),
         // Main body: Persistent left filter sidebar + right vendor services grid
@@ -196,16 +475,15 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
               if (isWide)
                 _VendorDetailFilterSidebar(
                   vendorCategories: vendorCategories,
+                  vendorHierarchy: filteredSidebarHierarchy,
                   selectedCategories: _selectedCategories,
-                  onToggleCategory: (c) => setState(() {
-                    _selectedCategories.contains(c)
-                        ? _selectedCategories.remove(c)
-                        : _selectedCategories.add(c);
-                  }),
+                  onToggleCategory: (c) =>
+                      _toggleCategory(c, vendorHierarchy),
                   onClearAll: _clearAll,
                   showInstaHelp: widget.showInstaHelp,
                   initialInstaHelpTab: _selectedInstaHelpTab ?? widget.initialInstaHelpTab,
                   onInstaHelpModeTap: (tab) => setState(() => _selectedInstaHelpTab = tab),
+                  initiallyExpandedRoots: sidebarExpandedRoots,
                 ),
               Expanded(
                 child: (widget.showInstaHelp && _selectedInstaHelpTab != null)
@@ -214,6 +492,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                         initialTab: _selectedInstaHelpTab!,
                         vendorId: widget.vendorId,
                         assignedVendorId: widget.vendorId,
+                        hideModeTabs: true,
                         onClose: () => setState(() => _selectedInstaHelpTab = null),
                       )
                     : servicesAsync.when(
@@ -241,7 +520,105 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                     ),
                   ),
                   data: (services) {
-                    final filteredServices = _filterAndSortServices(services);
+                    final filteredServices =
+                        _filterAndSortServices(services);
+                    final fullTree =
+                        _buildVendorSvcTree(services, nodesById, vendorNodesById);
+                    final tree =
+                        _buildVendorSvcTree(filteredServices, nodesById, vendorNodesById);
+
+                    // Resolve effective browse node from path, resetting if stale
+                    _VendorSvcNode effectiveNode = tree;
+                    bool pathValid = true;
+                    for (final seg in _vcsPath) {
+                      final child = effectiveNode.children[seg];
+                      if (child == null) { pathValid = false; break; }
+                      effectiveNode = child;
+                    }
+                    if (!pathValid) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) setState(_resetVcsNav);
+                      });
+                      effectiveNode = tree;
+                    }
+
+                    // Sort children: "Uncategorized"/"Other" always last, then by sortOrder
+                    List<MapEntry<String, _VendorSvcNode>> sortedEntries(
+                        Map<String, _VendorSvcNode> map) {
+                      return map.entries.toList()
+                        ..sort((a, b) {
+                          final aOther = a.key == 'Uncategorized' || a.key == 'Other';
+                          final bOther = b.key == 'Uncategorized' || b.key == 'Other';
+                          if (aOther && !bOther) return 1;
+                          if (!aOther && bOther) return -1;
+                          final so = a.value.sortOrder.compareTo(b.value.sortOrder);
+                          return so != 0 ? so : a.key.compareTo(b.key);
+                        });
+                    }
+
+                    final isAtRoot = _vcsPath.isEmpty;
+                    final isLeafSubcategoryView =
+                        !isAtRoot && effectiveNode.children.isEmpty;
+
+                    // When inside a leaf subcategory (products view), display the
+                    // product names as the top chips; otherwise display child
+                    // category/subcategory names.
+                    final List<String> chipNames;
+                    if (isAtRoot) {
+                      chipNames = sortedEntries(fullTree.children)
+                          .map((e) => e.key)
+                          .toList();
+                    } else if (isLeafSubcategoryView) {
+                      final seenProductNames = <String>{};
+                      chipNames = [
+                        for (final svc in effectiveNode.leafServices)
+                          if (svc.serviceName.trim().isNotEmpty &&
+                              seenProductNames.add(_normCat(svc.serviceName)))
+                            svc.serviceName.trim(),
+                      ];
+                    } else {
+                      chipNames = sortedEntries(effectiveNode.children)
+                          .map((e) => e.key)
+                          .toList();
+                    }
+
+                    // Determine which chip is highlighted:
+                    // - At root level: the single selected root category (if any).
+                    // - At subcategory or product level: _vcsActiveSubName (null = "All").
+                    String? activeChipName;
+                    if (isAtRoot) {
+                      if (_selectedCategories.length == 1) {
+                        final selNorm = _normCat(_selectedCategories.first);
+                        activeChipName = chipNames
+                            .where((c) => _normCat(c) == selNorm)
+                            .firstOrNull;
+                      } else {
+                        activeChipName = _vcsActiveSubName;
+                      }
+                    } else {
+                      activeChipName = _vcsActiveSubName;
+                    }
+
+                    final displayNode = effectiveNode;
+                    var browsableEntries = sortedEntries(displayNode.children);
+                    if (!isAtRoot &&
+                        !isLeafSubcategoryView &&
+                        _vcsActiveSubName != null) {
+                      final activeNorm = _normCat(_vcsActiveSubName!);
+                      browsableEntries = browsableEntries
+                          .where((e) => _normCat(e.key) == activeNorm)
+                          .toList();
+                    }
+                    var leafServices = displayNode.leafServices;
+                    if (isLeafSubcategoryView && _vcsActiveSubName != null) {
+                      final activeNorm = _normCat(_vcsActiveSubName!);
+                      leafServices = leafServices
+                          .where((s) => _normCat(s.serviceName) == activeNorm)
+                          .toList();
+                    }
+                    final hasContent = browsableEntries.isNotEmpty || leafServices.isNotEmpty;
+                    final bottomPad = isWide ? 40.0 : 88.0 + MediaQuery.of(context).padding.bottom;
+
                     return CustomScrollView(
                       slivers: [
                         // Vendor profile header card
@@ -252,26 +629,11 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                             serviceCount: services.length,
                           ),
                         ),
-                        // Horizontal scrollable service/subcategory chips above Services Offered
-                        if (vendorServiceNames.isNotEmpty)
-                          SliverToBoxAdapter(
-                            child: _VendorServiceChipsBar(
-                              serviceNames: vendorServiceNames,
-                              selectedServiceName: _selectedServiceChip,
-                              horizontalPadding: horizontalPad,
-                              onSelectAll: () => setState(() {
-                                _selectedServiceChip = null;
-                              }),
-                              onSelectService: (srv) => setState(() {
-                                _selectedServiceChip = srv;
-                              }),
-                            ),
-                          ),
-                        // Services section header
+                        // Services count header + filter actions
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
-                                horizontalPad, 4, horizontalPad, 14),
+                                horizontalPad, 16, horizontalPad, 8),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
@@ -305,12 +667,12 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                                     onTap: () => _openMobileFilters(
                                       context,
                                       vendorCategories: vendorCategories,
+                                      vendorHierarchy: filteredSidebarHierarchy,
+                                      initiallyExpandedRoots: sidebarExpandedRoots,
                                     ),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 7,
-                                      ),
+                                          horizontal: 12, vertical: 7),
                                       decoration: BoxDecoration(
                                         color: AppColors.primary,
                                         borderRadius: BorderRadius.circular(20),
@@ -318,11 +680,8 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Icon(
-                                            Icons.tune_rounded,
-                                            color: Colors.white,
-                                            size: 15,
-                                          ),
+                                          const Icon(Icons.tune_rounded,
+                                              color: Colors.white, size: 15),
                                           const SizedBox(width: 6),
                                           Text(
                                             _selectedCategories.isNotEmpty
@@ -342,34 +701,72 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                             ),
                           ),
                         ),
-                        // Responsive services grid
+                        // Back button (when Browse→ was used)
+                        if (_vcsCanGoBack)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                  horizontalPad, 0, horizontalPad, 4),
+                              child: GestureDetector(
+                                onTap: _vcsGoBack,
+                                behavior: HitTestBehavior.opaque,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.arrow_back_rounded,
+                                          size: 16,
+                                          color: AppColors.textSecondary),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Back',
+                                        style: GoogleFonts.inter(
+                                            fontSize: 13,
+                                            color: AppColors.textSecondary),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        // Chip row for category / subcategory / product selection
+                        if (chipNames.isNotEmpty)
+                          SliverToBoxAdapter(
+                            child: _VcsChipRow(
+                              chips: chipNames,
+                              activeChip: activeChipName,
+                              onSelect: (chip) {
+                                if (isAtRoot) {
+                                  setState(() {
+                                    _selectedCategories.clear();
+                                    if (chip != null) {
+                                      _selectedCategories.add(chip);
+                                    }
+                                    _vcsActiveSubName = null;
+                                  });
+                                } else {
+                                  _vcsSelectSub(chip);
+                                }
+                              },
+                              horizontalPad: horizontalPad,
+                            ),
+                          ),
+                        // Cards section
                         if (filteredServices.isNotEmpty)
                           SliverPadding(
                             padding: EdgeInsets.fromLTRB(
-                              horizontalPad,
-                              0,
-                              horizontalPad,
-                              isWide ? 40 : 88,
-                            ),
-                            sliver: SliverGrid(
-                              delegate: SliverChildBuilderDelegate(
-                                (ctx, i) =>
-                                    _ServiceCard(service: filteredServices[i]),
-                                childCount: filteredServices.length,
-                              ),
-                              gridDelegate: isWide
-                                  ? const SliverGridDelegateWithMaxCrossAxisExtent(
-                                      maxCrossAxisExtent: 260,
-                                      mainAxisExtent: 215,
-                                      crossAxisSpacing: 14,
-                                      mainAxisSpacing: 14,
+                                horizontalPad, 4, horizontalPad, bottomPad),
+                            sliver: SliverToBoxAdapter(
+                              child: hasContent
+                                  ? _VcsCatalogCards(
+                                      browsableEntries: browsableEntries,
+                                      leafServices: leafServices,
+                                      isWide: isWide,
+                                      onBrowse: _vcsBrowse,
                                     )
-                                  : const SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 2,
-                                      mainAxisExtent: 215,
-                                      crossAxisSpacing: 14,
-                                      mainAxisSpacing: 14,
-                                    ),
+                                  : const SizedBox.shrink(),
                             ),
                           )
                         else
@@ -402,9 +799,8 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                                       Text(
                                         'Try clearing or adjusting your filter selection',
                                         style: GoogleFonts.inter(
-                                          fontSize: 13,
-                                          color: AppColors.textSecondary,
-                                        ),
+                                            fontSize: 13,
+                                            color: AppColors.textSecondary),
                                       ),
                                       const SizedBox(height: 18),
                                       FilledButton(
@@ -417,16 +813,14 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                                           tapTargetSize:
                                               MaterialTapTargetSize.shrinkWrap,
                                           shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
+                                              borderRadius:
+                                                  BorderRadius.circular(10)),
                                         ),
                                         child: Text(
                                           'Clear Filters',
                                           style: GoogleFonts.inter(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600),
                                         ),
                                       ),
                                     ],
@@ -435,10 +829,6 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                               ),
                             ),
                           ),
-
-                        SliverToBoxAdapter(
-                          child: SizedBox(height: isWide ? 40 : 88),
-                        ),
                       ],
                     );
                   },
@@ -457,30 +847,38 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
       ],
     );
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: isWide
-          ? AppHeader(
-              onLogoTap: () {
-                if (widget.showInstaHelp) {
-                  Navigator.of(context).popUntil((r) => r.isFirst);
-                }
-                context.go('/');
-              },
-              onProfileTap: () => openProfile(context),
-              searchScope: VendorDetailSearchScope(
-                vendorId: widget.vendorId,
-                vendorName: displayName,
-              ),
-            )
-          : null,
-      body: isWide ? pageBody : SafeArea(bottom: false, child: pageBody),
+    return PopScope(
+      canPop: !_vcsCanGoBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _vcsGoBack();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: isWide
+            ? AppHeader(
+                onLogoTap: () {
+                  if (widget.showInstaHelp) {
+                    Navigator.of(context).popUntil((r) => r.isFirst);
+                  }
+                  context.go('/');
+                },
+                onProfileTap: () => openProfile(context),
+                searchScope: VendorDetailSearchScope(
+                  vendorId: widget.vendorId,
+                  vendorName: displayName,
+                ),
+              )
+            : null,
+        body: isWide ? pageBody : SafeArea(bottom: false, child: pageBody),
+      ),
     );
   }
 
   void _openMobileFilters(
     BuildContext context, {
     required List<String> vendorCategories,
+    required Map<String, VcsHierarchyNode> vendorHierarchy,
+    Set<String>? initiallyExpandedRoots,
   }) {
     final Set<String> tempSelectedCategories =
         Set<String>.from(_selectedCategories);
@@ -518,12 +916,28 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                   Expanded(
                     child: _VendorDetailFilterSidebar(
                       vendorCategories: vendorCategories,
+                      vendorHierarchy: vendorHierarchy,
                       selectedCategories: tempSelectedCategories,
                       onToggleCategory: (c) {
                         setModal(() {
-                          tempSelectedCategories.contains(c)
-                              ? tempSelectedCategories.remove(c)
-                              : tempSelectedCategories.add(c);
+                          if (tempSelectedCategories.contains(c)) {
+                            tempSelectedCategories.remove(c);
+                          } else {
+                            tempSelectedCategories.add(c);
+                            final rootNode = vendorHierarchy[c];
+                            if (rootNode != null) {
+                              for (final sub in rootNode.children.keys) {
+                                tempSelectedCategories.remove(sub);
+                              }
+                            } else {
+                              for (final entry in vendorHierarchy.entries) {
+                                if (entry.value.children.containsKey(c)) {
+                                  tempSelectedCategories.remove(entry.key);
+                                  break;
+                                }
+                              }
+                            }
+                          }
                         });
                       },
                       onClearAll: () {
@@ -539,6 +953,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                         Navigator.of(sheetCtx).pop();
                         setState(() => _selectedInstaHelpTab = tab);
                       },
+                      initiallyExpandedRoots: initiallyExpandedRoots,
                     ),
                   ),
                   Container(
@@ -625,23 +1040,32 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
 
 class _VendorDetailSubHeader extends StatelessWidget {
   const _VendorDetailSubHeader({
+    this.rootLabel = 'Vendor Catalog',
     this.categoryName,
     required this.vendorName,
+    this.subPathSegments = const [],
     required this.serviceCount,
     required this.onBack,
     required this.onHomeTap,
     required this.onCategoryTap,
+    this.onVendorTap,
+    this.onSubPathTap,
   });
 
+  final String rootLabel;
   final String? categoryName;
   final String vendorName;
+  final List<String> subPathSegments;
   final int serviceCount;
   final VoidCallback onBack;
   final VoidCallback onHomeTap;
   final VoidCallback onCategoryTap;
+  final VoidCallback? onVendorTap;
+  final ValueChanged<int>? onSubPathTap;
 
   @override
   Widget build(BuildContext context) {
+    final hasSubPath = subPathSegments.isNotEmpty;
     return Container(
       color: AppColors.surface,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -667,32 +1091,33 @@ class _VendorDetailSubHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: onHomeTap,
-                        child: Text(
-                          'Vendor Catalog',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: onHomeTap,
+                          child: Text(
+                            rootLabel,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    if (categoryName != null && categoryName!.isNotEmpty) ...[
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 14,
-                          color: AppColors.textHint,
+                      if (categoryName != null && categoryName!.isNotEmpty) ...[
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 14,
+                            color: AppColors.textHint,
+                          ),
                         ),
-                      ),
-                      Flexible(
-                        child: MouseRegion(
+                        MouseRegion(
                           cursor: SystemMouseCursors.click,
                           child: GestureDetector(
                             onTap: onCategoryTap,
@@ -707,29 +1132,75 @@ class _VendorDetailSubHeader extends StatelessWidget {
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6),
-                      child: Icon(
-                        Icons.chevron_right_rounded,
-                        size: 14,
-                        color: AppColors.textHint,
-                      ),
-                    ),
-                    Flexible(
-                      child: Text(
-                        vendorName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
+                      ],
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6),
+                        child: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 14,
+                          color: AppColors.textHint,
                         ),
                       ),
-                    ),
-                  ],
+                      MouseRegion(
+                        cursor: onVendorTap != null
+                            ? SystemMouseCursors.click
+                            : SystemMouseCursors.basic,
+                        child: GestureDetector(
+                          onTap: onVendorTap,
+                          child: Text(
+                            vendorName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: hasSubPath ? 12 : 14,
+                              fontWeight: hasSubPath
+                                  ? FontWeight.w500
+                                  : FontWeight.w600,
+                              color: hasSubPath
+                                  ? AppColors.textSecondary
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      for (int i = 0; i < subPathSegments.length; i++) ...[
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 14,
+                            color: AppColors.textHint,
+                          ),
+                        ),
+                        MouseRegion(
+                          cursor: i < subPathSegments.length - 1
+                              ? SystemMouseCursors.click
+                              : SystemMouseCursors.basic,
+                          child: GestureDetector(
+                            onTap: i < subPathSegments.length - 1 &&
+                                    onSubPathTap != null
+                                ? () => onSubPathTap!(i)
+                                : null,
+                            child: Text(
+                              subPathSegments[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize:
+                                    i == subPathSegments.length - 1 ? 14 : 12,
+                                fontWeight: i == subPathSegments.length - 1
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: i == subPathSegments.length - 1
+                                    ? AppColors.textPrimary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
                 if (serviceCount > 0)
                   Padding(
@@ -756,6 +1227,7 @@ class _VendorDetailSubHeader extends StatelessWidget {
 class _VendorDetailFilterSidebar extends StatelessWidget {
   const _VendorDetailFilterSidebar({
     required this.vendorCategories,
+    required this.vendorHierarchy,
     required this.selectedCategories,
     required this.onToggleCategory,
     required this.onClearAll,
@@ -763,9 +1235,11 @@ class _VendorDetailFilterSidebar extends StatelessWidget {
     this.showInstaHelp = false,
     this.onInstaHelpModeTap,
     this.initialInstaHelpTab = 0,
+    this.initiallyExpandedRoots,
   });
 
   final List<String> vendorCategories;
+  final Map<String, VcsHierarchyNode> vendorHierarchy;
   final Set<String> selectedCategories;
   final void Function(String) onToggleCategory;
   final VoidCallback onClearAll;
@@ -773,6 +1247,7 @@ class _VendorDetailFilterSidebar extends StatelessWidget {
   final bool showInstaHelp;
   final void Function(int)? onInstaHelpModeTap;
   final int initialInstaHelpTab;
+  final Set<String>? initiallyExpandedRoots;
 
   @override
   Widget build(BuildContext context) {
@@ -791,48 +1266,56 @@ class _VendorDetailFilterSidebar extends StatelessWidget {
               ),
             ),
           ),
-        Row(
-          children: [
-            Text(
-              'Filter',
-              style: GoogleFonts.inter(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+        if (!showInstaHelp) ...[
+          Row(
+            children: [
+              Text(
+                'Filter',
+                style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
               ),
-            ),
-            const Spacer(),
-            if (!isModal)
-              MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  onTap: onClearAll,
-                  child: Text(
-                    'Clear All',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+              const Spacer(),
+              if (!isModal)
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: onClearAll,
+                    child: Text(
+                      'Clear All',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        const Divider(color: AppColors.border, height: 1),
-        const SizedBox(height: 14),
-        const _SectionTitle('Services'),
-        const SizedBox(height: 10),
-        ...vendorCategories.map((c) => _CheckboxOption(
-              label: c,
-              checked: selectedCategories.contains(c),
-              onTap: () => onToggleCategory(c),
-            )),
-        if (showInstaHelp && onInstaHelpModeTap != null) ...[
-          const SizedBox(height: 16),
+            ],
+          ),
+          const SizedBox(height: 12),
           const Divider(color: AppColors.border, height: 1),
           const SizedBox(height: 14),
+          const _SectionTitle('Services'),
+          const SizedBox(height: 10),
+          if (vendorHierarchy.isNotEmpty)
+            HierarchicalFilterPanel(
+              roots: vendorHierarchy,
+              selectedNames: selectedCategories,
+              onToggle: onToggleCategory,
+              showCounts: false,
+              initiallyExpandedRoots: initiallyExpandedRoots,
+            )
+          else
+            ...vendorCategories.map((c) => _CheckboxOption(
+                  label: c,
+                  checked: selectedCategories.contains(c),
+                  onTap: () => onToggleCategory(c),
+                )),
+        ],
+        if (showInstaHelp && onInstaHelpModeTap != null) ...[
           Row(
             children: [
               Container(
@@ -886,95 +1369,6 @@ class _VendorDetailFilterSidebar extends StatelessWidget {
         border: Border(right: BorderSide(color: AppColors.border)),
       ),
       child: listView,
-    );
-  }
-}
-
-// ── Horizontal Scrollable Vendor Service Chips Bar ────────────────────────────
-
-class _VendorServiceChipsBar extends StatelessWidget {
-  const _VendorServiceChipsBar({
-    required this.serviceNames,
-    required this.selectedServiceName,
-    required this.onSelectAll,
-    required this.onSelectService,
-    this.horizontalPadding = 20.0,
-  });
-
-  final List<String> serviceNames;
-  final String? selectedServiceName;
-  final VoidCallback onSelectAll;
-  final void Function(String) onSelectService;
-  final double horizontalPadding;
-
-  @override
-  Widget build(BuildContext context) {
-    final isAllSelected = selectedServiceName == null;
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 14),
-      child: Row(
-        children: [
-          _CategoryChip(
-            label: 'All',
-            selected: isAllSelected,
-            onTap: onSelectAll,
-          ),
-          ...serviceNames.map(
-            (srv) => Padding(
-              padding: const EdgeInsets.only(left: 10),
-              child: _CategoryChip(
-                label: srv,
-                selected: selectedServiceName == srv,
-                onTap: () => onSelectService(srv),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.primary : AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? AppColors.primary : AppColors.border,
-            ),
-          ),
-          child: Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? Colors.white : AppColors.textPrimary,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1132,19 +1526,16 @@ class _ProfileDetails extends StatelessWidget {
     required this.vendor,
     required this.displayName,
     required this.serviceCount,
-    this.centered = false,
   });
 
   final VcsVendorModel? vendor;
   final String displayName;
   final int serviceCount;
-  final bool centered;
 
   @override
   Widget build(BuildContext context) {
-    final align =
-        centered ? CrossAxisAlignment.center : CrossAxisAlignment.start;
-    final textAlign = centered ? TextAlign.center : TextAlign.start;
+    const align = CrossAxisAlignment.start;
+    const textAlign = TextAlign.start;
 
     return Column(
       crossAxisAlignment: align,
@@ -1411,6 +1802,882 @@ class _ServicePlaceholder extends StatelessWidget {
             size: 32, color: AppColors.textHint),
       );
 }
+
+// ── Catalog-style chip row ────────────────────────────────────────────────────
+
+class _VcsChipRow extends StatelessWidget {
+  const _VcsChipRow({
+    required this.chips,
+    required this.activeChip,
+    required this.onSelect,
+    this.horizontalPad = 20,
+  });
+  final List<String> chips;
+  final String? activeChip;
+  final ValueChanged<String?> onSelect;
+  final double horizontalPad;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, 16),
+      child: Row(
+        children: [
+          _VcsChip(
+            label: 'All',
+            isActive: activeChip == null,
+            onTap: () => onSelect(null),
+          ),
+          for (final chip in chips) ...[
+            const SizedBox(width: 10),
+            _VcsChip(
+              label: chip,
+              isActive: activeChip == chip,
+              onTap: () => onSelect(chip),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _VcsChip extends StatelessWidget {
+  const _VcsChip(
+      {required this.label, required this.isActive, required this.onTap});
+  final String label;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          decoration: BoxDecoration(
+            color: isActive ? AppColors.textPrimary : AppColors.surface,
+            borderRadius: BorderRadius.circular(100),
+            border: Border.all(
+              color: isActive ? AppColors.textPrimary : AppColors.border,
+            ),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: isActive ? Colors.white : AppColors.textPrimary,
+              height: 1.1,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Catalog-style card area ───────────────────────────────────────────────────
+
+class _VcsCatalogCards extends StatelessWidget {
+  const _VcsCatalogCards({
+    required this.browsableEntries,
+    required this.leafServices,
+    required this.isWide,
+    required this.onBrowse,
+  });
+  final List<MapEntry<String, _VendorSvcNode>> browsableEntries;
+  final List<VendorCustomServiceModel> leafServices;
+  final bool isWide;
+  final ValueChanged<String> onBrowse;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isWide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int i = 0; i < browsableEntries.length; i++)
+            Padding(
+              padding: EdgeInsets.only(
+                  bottom: i < browsableEntries.length - 1 ||
+                          leafServices.isNotEmpty
+                      ? 14
+                      : 0),
+              child: _VcsSubcategoryCard(
+                name: browsableEntries[i].key,
+                node: browsableEntries[i].value,
+                onBrowse: () => onBrowse(browsableEntries[i].key),
+              ),
+            ),
+          if (leafServices.isNotEmpty && browsableEntries.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Services',
+              style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary),
+            ),
+            const SizedBox(height: 12),
+          ],
+          for (int i = 0; i < leafServices.length; i++)
+            Padding(
+              padding:
+                  EdgeInsets.only(bottom: i < leafServices.length - 1 ? 14 : 0),
+              child:
+                  _VcsServiceListCard(service: leafServices[i], isWide: true),
+            ),
+        ],
+      );
+    }
+
+    // Mobile: 3-col grid for subcats + full-width cards for services
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (browsableEntries.isNotEmpty)
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.65,
+            ),
+            itemCount: browsableEntries.length,
+            itemBuilder: (_, i) => _VcsMobileCategoryGridItem(
+              name: browsableEntries[i].key,
+              node: browsableEntries[i].value,
+              onTap: () => onBrowse(browsableEntries[i].key),
+            ),
+          ),
+        if (leafServices.isNotEmpty) ...[
+          if (browsableEntries.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text(
+              'Services',
+              style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary),
+            ),
+            const SizedBox(height: 12),
+          ],
+          ...List.generate(
+            leafServices.length,
+            (i) => Padding(
+              padding: EdgeInsets.only(
+                  bottom: i < leafServices.length - 1 ? 14 : 0),
+              child: _VcsServiceListCard(
+                  service: leafServices[i], isWide: false),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ── Subcategory Browse→ card (desktop) ────────────────────────────────────────
+
+class _VcsSubcategoryCard extends StatelessWidget {
+  const _VcsSubcategoryCard({
+    required this.name,
+    required this.node,
+    required this.onBrowse,
+  });
+  final String name;
+  final _VendorSvcNode node;
+  final VoidCallback onBrowse;
+
+  @override
+  Widget build(BuildContext context) {
+    final imgUrl = node.representativeImageUrl;
+    return Container(
+      height: 220,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x0A000000), blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Image panel
+          Container(
+            width: 280,
+            color: const Color(0xFFF3EDE0),
+            child: imgUrl != null
+                ? Image.network(imgUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (ctx, err, trace) => const _VcsSvcPlaceholder())
+                : const _VcsSvcPlaceholder(),
+          ),
+          // Content panel
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: GoogleFonts.inter(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                      height: 1.2,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${node.totalCount} ${node.totalCount == 1 ? 'service' : 'services'}',
+                    style: GoogleFonts.inter(
+                        fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                  const Spacer(),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: onBrowse,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: AppColors.textPrimary,
+                            borderRadius: BorderRadius.circular(100),
+                          ),
+                          child: Text(
+                            'Browse →',
+                            style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Subcategory 3-col grid item (mobile) ──────────────────────────────────────
+
+class _VcsMobileCategoryGridItem extends StatelessWidget {
+  const _VcsMobileCategoryGridItem({
+    required this.name,
+    required this.node,
+    required this.onTap,
+  });
+  final String name;
+  final _VendorSvcNode node;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final imgUrl = node.representativeImageUrl;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withAlpha(8),
+                blurRadius: 8,
+                offset: const Offset(0, 2)),
+          ],
+        ),
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: AspectRatio(
+                  aspectRatio: 1.0,
+                  child: Container(
+                    color: const Color(0xFFF3EDE0),
+                    child: imgUrl != null
+                        ? Image.network(imgUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (ctx, err, trace) =>
+                                const _VcsSvcPlaceholder())
+                        : const _VcsSvcPlaceholder(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+                height: 1.3,
+              ),
+            ),
+            if (node.totalCount > 0) ...[
+              const SizedBox(height: 2),
+              Text(
+                '${node.totalCount} ${node.totalCount == 1 ? 'service' : 'services'}',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                    fontSize: 10, color: AppColors.textSecondary),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Leaf service list card (desktop + mobile) ─────────────────────────────────
+
+class _VcsServiceListCard extends ConsumerWidget {
+  const _VcsServiceListCard(
+      {required this.service, required this.isWide});
+  final VendorCustomServiceModel service;
+  final bool isWide;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = service;
+    final attrs =
+        ref.watch(serviceAttributesProvider(s.id)).valueOrNull ?? const [];
+    final attrEntries =
+        attrs.where((a) => a.options.isNotEmpty).toList();
+    final cheapestOpt = attrEntries.isNotEmpty
+        ? attrEntries
+            .map((a) => a.options.first)
+            .reduce((a, b) => a.finalPrice <= b.finalPrice ? a : b)
+        : null;
+
+    final double displayPrice =
+        cheapestOpt != null ? cheapestOpt.finalPrice : s.activePrice;
+    final double? originalPrice = cheapestOpt != null
+        ? (cheapestOpt.hasDiscount &&
+                cheapestOpt.priceAdjustment > cheapestOpt.finalPrice
+            ? cheapestOpt.priceAdjustment
+            : null)
+        : (s.basePrice != null && s.basePrice! > s.activePrice
+            ? s.basePrice
+            : null);
+    final hasVariants = cheapestOpt != null;
+
+    final cart = ref.watch(cartProvider);
+    final cartItem =
+        cart.where((i) => i.customServiceId == s.id).firstOrNull;
+    final inCart = cartItem != null;
+    final qty = cartItem?.quantity ?? 0;
+    final hasDiscount = originalPrice != null;
+    final isUnavailable = s.availabilityStatus == 'temporarily_unavailable';
+
+    // VCS loyalty: vendor-configured only. Global (admin) loyalty applies to
+    // DODO catalog services, not VCS. So we do NOT fall back to global rate.
+    final loyaltyPts = s.loyaltyPoints;
+
+    void openSheet() => VendorCustomServiceSheet.show(context, s);
+
+    if (!isWide) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 12,
+                offset: Offset(0, 4)),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  width: 100,
+                  height: 100,
+                  color: const Color(0xFFF3EDE0),
+                  child: s.imageUrl != null
+                      ? Image.network(s.imageUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (ctx, err, trace) =>
+                              const _VcsSvcPlaceholder())
+                      : const _VcsSvcPlaceholder(),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (loyaltyPts > 0) ...[
+                      LoyaltyEarnBadge(points: loyaltyPts),
+                      const SizedBox(height: 4),
+                    ],
+                    Text(
+                      s.serviceName,
+                      style: GoogleFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                          height: 1.25),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 5,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          hasVariants
+                              ? 'Starts at ₹${displayPrice.toInt()}'
+                              : '₹${displayPrice.toInt()}',
+                          style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary),
+                        ),
+                        if (hasDiscount)
+                          Text(
+                            '₹${originalPrice.toInt()}',
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              color: AppColors.textHint,
+                              decoration: TextDecoration.lineThrough,
+                              decorationColor: AppColors.textHint,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: openSheet,
+                            child: Container(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(100),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  'View Details',
+                                  style: GoogleFonts.inter(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textPrimary),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: inCart
+                              ? Container(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1A1714),
+                                    borderRadius: BorderRadius.circular(100),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.center,
+                                    children: [
+                                      GestureDetector(
+                                        onTap: () => ref
+                                            .read(cartProvider.notifier)
+                                            .updateQuantity(
+                                                cartItem.bookingId, qty - 1),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                              horizontal: 10),
+                                          child: Text('-',
+                                              style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white)),
+                                        ),
+                                      ),
+                                      Text('$qty',
+                                          style: GoogleFonts.inter(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.white)),
+                                      GestureDetector(
+                                        onTap: () => ref
+                                            .read(cartProvider.notifier)
+                                            .updateQuantity(
+                                                cartItem.bookingId, qty + 1),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                              horizontal: 10),
+                                          child: Text('+',
+                                              style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : GestureDetector(
+                                  onTap: (hasVariants || isUnavailable)
+                                      ? openSheet
+                                      : () {
+                                          final result = ref
+                                              .read(cartProvider.notifier)
+                                              .addCustomServiceToCart(
+                                                s,
+                                                unitPrice: displayPrice,
+                                                quantity: 1,
+                                              );
+                                          if (result ==
+                                              CartAddResult.newCartStarted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'New cart started — previous cart saved'),
+                                              duration:
+                                                  Duration(seconds: 3),
+                                            ));
+                                          }
+                                        },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: isUnavailable
+                                          ? const Color(0xFFFFF8E1)
+                                          : const Color(0xFF1A1714),
+                                      borderRadius:
+                                          BorderRadius.circular(100),
+                                      border: isUnavailable
+                                          ? Border.all(color: const Color(0xFFFFE082))
+                                          : null,
+                                    ),
+                                    child: Center(
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                              isUnavailable
+                                                  ? Icons.pause_circle_outline_rounded
+                                                  : Icons.shopping_cart_outlined,
+                                              size: 12,
+                                              color: isUnavailable
+                                                  ? const Color(0xFFF59E0B)
+                                                  : Colors.white),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            isUnavailable
+                                                ? 'Unavailable'
+                                                : 'Add to Cart',
+                                            style: GoogleFonts.inter(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: isUnavailable
+                                                    ? const Color(0xFFB45309)
+                                                    : Colors.white),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 220,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x0A000000), blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: 280,
+            color: const Color(0xFFF3EDE0),
+            child: s.imageUrl != null
+                ? Image.network(s.imageUrl!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (ctx, err, trace) => const _VcsSvcPlaceholder())
+                : const _VcsSvcPlaceholder(),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (loyaltyPts > 0) ...[
+                    LoyaltyEarnBadge(points: loyaltyPts),
+                    const SizedBox(height: 6),
+                  ],
+                  Text(
+                    s.serviceName,
+                    style: GoogleFonts.inter(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                        height: 1.2),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 5,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        hasVariants
+                            ? 'Starts at ₹${displayPrice.toInt()}'
+                            : '₹${displayPrice.toInt()}',
+                        style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary),
+                      ),
+                      if (hasDiscount)
+                        Text(
+                          '₹${originalPrice.toInt()}',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: AppColors.textHint,
+                            decoration: TextDecoration.lineThrough,
+                            decorationColor: AppColors.textHint,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: openSheet,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(100),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Text(
+                              'View Details',
+                              style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (inCart) ...[
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => ref
+                                .read(cartProvider.notifier)
+                                .updateQuantity(cartItem.bookingId, qty - 1),
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                    color: const Color(0xFFE8E8E8)),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.remove_rounded,
+                                  size: 14,
+                                  color: Color(0xFF1A1714)),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            '$qty',
+                            style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1A1714)),
+                          ),
+                        ),
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => ref
+                                .read(cartProvider.notifier)
+                                .updateQuantity(cartItem.bookingId, qty + 1),
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                    color: const Color(0xFFE8E8E8)),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.add_rounded,
+                                  size: 14,
+                                  color: Color(0xFF1A1714)),
+                            ),
+                          ),
+                        ),
+                      ] else
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: (hasVariants || isUnavailable)
+                                ? openSheet
+                                : () {
+                                    final result = ref
+                                        .read(cartProvider.notifier)
+                                        .addCustomServiceToCart(
+                                          s,
+                                          unitPrice: displayPrice,
+                                          quantity: 1,
+                                        );
+                                    if (result ==
+                                        CartAddResult.newCartStarted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                        content: Text(
+                                            'New cart started — previous cart saved'),
+                                        duration: Duration(seconds: 3),
+                                      ));
+                                    }
+                                  },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: isUnavailable
+                                    ? const Color(0xFFFFF8E1)
+                                    : const Color(0xFF1A1714),
+                                borderRadius: BorderRadius.circular(100),
+                                border: isUnavailable
+                                    ? Border.all(color: const Color(0xFFFFE082))
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                      isUnavailable
+                                          ? Icons.pause_circle_outline_rounded
+                                          : Icons.shopping_cart_outlined,
+                                      size: 13,
+                                      color: isUnavailable
+                                          ? const Color(0xFFF59E0B)
+                                          : Colors.white),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    isUnavailable
+                                        ? 'Unavailable'
+                                        : 'Add to Cart',
+                                    style: GoogleFonts.inter(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: isUnavailable
+                                            ? const Color(0xFFB45309)
+                                            : Colors.white),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VcsSvcPlaceholder extends StatelessWidget {
+  const _VcsSvcPlaceholder();
+  @override
+  Widget build(BuildContext context) => const ColoredBox(
+        color: Color(0xFFF1ECE1),
+        child: Center(
+          child: Icon(Icons.home_repair_service_rounded,
+              size: 32, color: Color(0xFF9CA3AF)),
+        ),
+      );
+}
+
+// ── InstaHelp mode row ────────────────────────────────────────────────────────
 
 class _InstaHelpModeRow extends StatelessWidget {
   final int tabIndex;

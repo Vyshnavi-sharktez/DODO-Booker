@@ -70,7 +70,9 @@ class VendorSubscription {
 
     return VendorSubscription(
       id: map['id'] as String,
-      vendorId: map['vendor_id'] as String,
+      vendorId: (map['vendor_id'] as String?) ??
+          (map['deleted_vendor_id'] as String?) ??
+          '',
       planId: map['plan_id'] as String?,
       status: map['status'] as String? ?? 'pending',
       startDate: _parseDate(map['start_date']),
@@ -80,7 +82,8 @@ class VendorSubscription {
       createdAt: _parseDate(map['created_at']),
       updatedAt: _parseDate(map['updated_at']),
       planName: planMap?['name'] as String?,
-      vendorBusinessName: vendorMap?['business_name'] as String?,
+      vendorBusinessName: (vendorMap?['business_name'] as String?) ??
+          (map['vendor_name'] as String?),
       catalogNodeId: map['catalog_node_id'] as String?,
       catalogNodeName: nodeMap?['name'] as String?,
       payments: paymentsList == null
@@ -149,7 +152,9 @@ class SubscriptionPayment {
     return SubscriptionPayment(
       id: map['id'] as String,
       subscriptionId: map['subscription_id'] as String,
-      vendorId: map['vendor_id'] as String,
+      vendorId: (map['vendor_id'] as String?) ??
+          (map['deleted_vendor_id'] as String?) ??
+          '',
       paymentType: map['payment_type'] as String? ?? 'subscription_fee',
       amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
       status: map['status'] as String? ?? 'pending',

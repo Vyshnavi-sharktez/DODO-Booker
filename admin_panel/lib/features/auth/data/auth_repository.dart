@@ -144,6 +144,35 @@ class AuthRepository {
         roleNames: roleNames);
   }
 
+  Future<void> updateOwnProfile({
+    required String adminId,
+    required String fullName,
+    String? phone,
+    String? address,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) {
+      throw Exception('Not authenticated');
+    }
+    final updates = <String, dynamic>{
+      'full_name': fullName.trim(),
+      'phone': (phone == null || phone.trim().isEmpty) ? null : phone.trim(),
+      'address':
+          (address == null || address.trim().isEmpty) ? null : address.trim(),
+      'latitude':
+          (address == null || address.trim().isEmpty) ? null : latitude,
+      'longitude':
+          (address == null || address.trim().isEmpty) ? null : longitude,
+    };
+    await _supabase
+        .from('admin_users')
+        .update(updates)
+        .eq('id', adminId)
+        .eq('auth_user_id', userId);
+  }
+
   AdminUser _buildUser(
     Map<String, dynamic> row,
     String adminId,
@@ -157,6 +186,10 @@ class AuthRepository {
       userId: userId,
       fullName: row['full_name'] as String? ?? '',
       email: row['email'] as String? ?? '',
+      phone: row['phone'] as String?,
+      address: row['address'] as String?,
+      latitude: (row['latitude'] as num?)?.toDouble(),
+      longitude: (row['longitude'] as num?)?.toDouble(),
       isSuperAdmin: isSuperAdmin,
       isActive: row['is_active'] as bool? ?? false,
       permissions: permissions,

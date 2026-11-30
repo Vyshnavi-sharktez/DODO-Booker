@@ -770,9 +770,10 @@ class _BookingCardState extends ConsumerState<BookingCard> {
 
             if (_booking.customerName != null &&
                 _booking.customerName!.isNotEmpty)
-              _InfoRow(
-                icon: Icons.person_outline_rounded,
-                label: 'Customer: ${_booking.customerName}',
+              _CustomerRow(
+                name: _booking.customerName!,
+                phone: _booking.customerPhone,
+                status: _booking.status,
               ),
 
             if (_booking.items.isNotEmpty)
@@ -1249,6 +1250,32 @@ class _Spinner extends StatelessWidget {
       height: 16,
       child: CircularProgressIndicator(strokeWidth: 2, color: color),
     );
+  }
+}
+
+class _CustomerRow extends StatelessWidget {
+  const _CustomerRow({
+    required this.name,
+    required this.status,
+    this.phone,
+  });
+
+  final String name;
+  final String? phone;
+  final String status;
+
+  static const _phoneStatuses = {
+    'accepted', 'en_route', 'in_progress', 'awaiting_verification',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final showPhone = _phoneStatuses.contains(status) &&
+        (phone?.isNotEmpty ?? false);
+    final label = showPhone
+        ? 'Customer: $name  ·  $phone'
+        : 'Customer: $name';
+    return _InfoRow(icon: Icons.person_outline_rounded, label: label);
   }
 }
 

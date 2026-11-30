@@ -342,6 +342,18 @@ class AdminRealtimeSync {
           table: 'service_scheduling',
           callback: (_) => _refreshScheduling(),
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_global_scheduling',
+          callback: (_) => _refreshScheduling(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'catalog_node_configs',
+          callback: (_) => _refreshScheduling(),
+        )
         // ── Vendor subscriptions (purchase / status change / expiry) ──────────
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -349,11 +361,17 @@ class AdminRealtimeSync {
           table: 'vendor_subscriptions',
           callback: (_) => _refreshVendorSubscriptions(),
         )
-        // ── Vendor wallet transactions (top-up / deductions) ──────────────────
+        // ── Vendor wallet transactions & balances (top-up / deductions) ───────
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'wallet_transactions',
+          callback: (p) => _refreshVendorWallet(p),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_wallets',
           callback: (p) => _refreshVendorWallet(p),
         )
         .subscribe((status, error) {

@@ -6,9 +6,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config/supabase_config.dart';
 import 'core/router/app_router.dart';
+import 'core/services/connectivity_provider.dart';
 import 'core/services/fcm_service.dart';
 import 'core/services/realtime_sync.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/no_internet_screen.dart';
 import 'features/auth/application/providers/auth_provider.dart';
 import 'features/auth/domain/models/admin_user.dart';
 import 'features/notifications/services/notification_router.dart';
@@ -124,6 +126,7 @@ class _DodoAdminAppState extends ConsumerState<DodoAdminApp>
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final isOnline = ref.watch(isOnlineProvider);
 
     ref.listen<AdminUser?>(currentAdminUserProvider, (previous, next) {
       if (next != null && previous?.id != next.id) {
@@ -140,6 +143,10 @@ class _DodoAdminAppState extends ConsumerState<DodoAdminApp>
       routerConfig: router,
       locale: const Locale('en'),
       scaffoldMessengerKey: _messengerKey,
+      builder: (context, child) {
+        if (!isOnline) return const NoInternetScreen();
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

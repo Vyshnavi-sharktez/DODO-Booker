@@ -4,6 +4,7 @@ import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../data/datasources/services_remote_datasource.dart';
 import '../../data/repositories/services_repository_impl.dart';
 import '../../domain/models/assigned_service.dart';
+import '../../domain/models/catalog_node.dart';
 import '../../domain/models/catalog_service.dart';
 import '../../domain/models/vendor_category_model.dart';
 import '../../domain/models/vendor_service_request_model.dart';
@@ -44,6 +45,18 @@ final removeVendorServiceUseCaseProvider = Provider<RemoveVendorServiceUseCase>(
   (ref) => RemoveVendorServiceUseCase(ref.watch(servicesRepositoryProvider)),
 );
 
+// ── Global catalog active flag (real-time) ────────────────────────────────────
+
+final catalogActiveProvider = StreamProvider<bool>((ref) {
+  return ref
+      .watch(supabaseClientProvider)
+      .from('settings')
+      .stream(primaryKey: ['setting_key'])
+      .eq('setting_key', 'catalog_active')
+      .map((rows) => rows.isEmpty || rows.first['setting_value'] != 'false')
+      .handleError((_) => true);
+});
+
 // ── Data providers ────────────────────────────────────────────────────────────
 
 final vendorServicesProvider =
@@ -54,19 +67,19 @@ final vendorServicesProvider =
 });
 
 final catalogServicesProvider =
-    FutureProvider.autoDispose<List<CatalogService>>(
-  (ref) => ref.read(getCatalogServicesUseCaseProvider).call(),
-);
+    FutureProvider.autoDispose<List<CatalogService>>((ref) {
+  final active = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+  if (!active) return Future.value([]);
+  return ref.read(getCatalogServicesUseCaseProvider).call();
+});
 
 // ── Catalog parent-name map for root-category resolution ─────────────────────
 
 /// nodeName → parentName (null when the node is itself a root category).
-/// Built from non-bookable nodes only (categories + sub-categories) using the
-/// same [name] and [parent_name] columns already proven by catalogServicesProvider.
-/// The vendor All Services view walks this map client-side to find each
-/// service's root category — no id-based lookups required.
 final catalogParentMapProvider = FutureProvider.autoDispose<Map<String, String?>>(
   (ref) async {
+    final active = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    if (!active) return {};
     final rows =
         await ref.read(servicesDatasourceProvider).fetchCatalogTree();
     return {
@@ -77,30 +90,79 @@ final catalogParentMapProvider = FutureProvider.autoDispose<Map<String, String?>
 );
 
 final myServiceRequestsProvider =
-    FutureProvider.autoDispose<List<VendorServiceRequestModel>>((ref) async {
+    StreamProvider.autoDispose<List<VendorServiceRequestModel>>((ref) {
   final user = ref.watch(currentVendorUserProvider);
-  if (user == null) return [];
-  final rows = await ref
-      .read(servicesDatasourceProvider)
-      .fetchMyServiceRequests(user.id);
-  return rows.map(VendorServiceRequestModel.fromMap).toList();
+  if (user == null) return Stream.value([]);
+  return ref
+      .watch(supabaseClientProvider)
+      .from('vendor_service_requests')
+      .stream(primaryKey: ['id'])
+      .eq('vendor_id', user.id)
+      .map((rows) => (rows.map(VendorServiceRequestModel.fromMap).toList()
+        ..sort((a, b) =>
+            (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)))));
 });
 
 final myVendorCategoriesProvider =
-    FutureProvider.autoDispose<List<VendorCategoryModel>>((ref) async {
-  final rows = await ref
-      .read(servicesDatasourceProvider)
-      .fetchMyVendorCategories();
-  return rows.map(VendorCategoryModel.fromMap).toList();
+    StreamProvider.autoDispose<List<VendorCategoryModel>>((ref) {
+  final user = ref.watch(currentVendorUserProvider);
+  if (user == null) return Stream.value([]);
+  return ref
+      .watch(supabaseClientProvider)
+      .from('vendor_categories')
+      .stream(primaryKey: ['id'])
+      .eq('vendor_id', user.id)
+      .map((rows) => rows.map(VendorCategoryModel.fromMap).toList());
 });
 
 final vendorTrendingServicesProvider = FutureProvider<List<CatalogService>>(
   (ref) async {
+    final active = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    if (!active) return [];
     final maps =
         await ref.read(servicesDatasourceProvider).fetchTrendingServices();
     return maps.map(CatalogService.fromMap).toList();
   },
 );
+
+/// All bookable DODO catalog services for the "Available DODO Services" sheet.
+/// Bypasses the global catalog toggle — always populated.
+final dodoServicesForCloneProvider =
+    FutureProvider.autoDispose<List<CatalogService>>((ref) async {
+  final maps =
+      await ref.read(servicesDatasourceProvider).fetchDodoServicesForClone();
+  return maps.map(CatalogService.fromMap).toList();
+});
+
+/// Full catalog tree (all active nodes) for vendor hierarchical navigation.
+/// Used by the clone sheet and add-service page to mirror the admin hierarchy.
+final catalogTreeForVendorProvider =
+    FutureProvider.autoDispose<List<CatalogNode>>((ref) async {
+  final maps =
+      await ref.read(servicesDatasourceProvider).fetchCatalogTreeForVendor();
+  return maps.map(CatalogNode.fromMap).toList();
+});
+
+/// Set of catalog_node IDs already cloned by the current vendor.
+/// Streams vendor_service_requests for realtime "All Added" state in the sheet.
+final vendorClonedSourceIdsProvider =
+    StreamProvider.autoDispose<Set<String>>((ref) {
+  final user = ref.watch(currentVendorUserProvider);
+  if (user == null) return Stream.value(const {});
+  return ref
+      .watch(supabaseClientProvider)
+      .from('vendor_service_requests')
+      .stream(primaryKey: ['id'])
+      .eq('vendor_id', user.id)
+      .map((rows) => {
+            for (final row in rows)
+              if (row['source_catalog_node_id'] != null &&
+                  row['request_type'] == 'new_service' &&
+                  row['status'] != 'deleted' &&
+                  row['status'] != 'rejected')
+                row['source_catalog_node_id'] as String,
+          });
+});
 
 /// Static FAQs for a single catalog service, fetched from service_faqs table.
 /// Uses the same query as the Customer App's catalogNodeFaqsProvider.

@@ -90,6 +90,7 @@ class _SelectDatetimeScreenState extends ConsumerState<SelectDatetimeScreen> {
       serviceId: widget.serviceId,
       parentNodeId: null,
       vendorId: null,
+      customServiceId: null,
     )));
   }
 
@@ -109,7 +110,7 @@ class _SelectDatetimeScreenState extends ConsumerState<SelectDatetimeScreen> {
   @override
   Widget build(BuildContext context) {
     final dateStr = _currentDateStr;
-    final slotsAsync = ref.watch(timeSlotsProvider((date: dateStr, serviceId: widget.serviceId, parentNodeId: null, vendorId: null)));
+    final slotsAsync = ref.watch(timeSlotsProvider((date: dateStr, serviceId: widget.serviceId, parentNodeId: null, vendorId: null, customServiceId: null)));
     final tt = Theme.of(context).textTheme;
 
     return SingleChildScrollView(

@@ -179,9 +179,33 @@ class VendorsRepository {
     return Vendor.fromMap(data);
   }
 
+  Future<int> fetchVendorActiveServiceCount(String vendorId) async {
+    final data = await _supabase
+        .from('vendor_service_requests')
+        .select('id')
+        .eq('vendor_id', vendorId)
+        .eq('request_type', 'new_service')
+        .eq('status', 'completed')
+        .eq('is_active', true);
+    return (data as List).length;
+  }
+
   Future<Map<String, dynamic>> deleteVendor(String id) async {
     final result = await _supabase.rpc(
       'admin_delete_vendor',
+      params: {'p_vendor_id': id},
+    );
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDeletedVendors() async {
+    final data = await _supabase.rpc('admin_fetch_deleted_vendors');
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<Map<String, dynamic>> reactivateVendor(String id) async {
+    final result = await _supabase.rpc(
+      'admin_reactivate_vendor',
       params: {'p_vendor_id': id},
     );
     return Map<String, dynamic>.from(result as Map);

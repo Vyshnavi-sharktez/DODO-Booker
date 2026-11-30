@@ -26,7 +26,9 @@ class VendorSettlement {
   factory VendorSettlement.fromMap(Map<String, dynamic> map) {
     return VendorSettlement(
       id: map['id'] as String,
-      vendorId: map['vendor_id'] as String,
+      vendorId: (map['vendor_id'] as String?) ??
+          (map['deleted_vendor_id'] as String?) ??
+          '',
       vendorName: map['vendor_name'] as String? ?? '',
       amount: (map['amount'] as num? ?? 0).toDouble(),
       completedJobsCount: map['completed_jobs_count'] as int? ?? 0,

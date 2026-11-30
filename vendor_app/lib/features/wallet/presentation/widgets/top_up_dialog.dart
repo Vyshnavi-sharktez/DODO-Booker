@@ -196,6 +196,11 @@ class _TopUpDialogState extends ConsumerState<TopUpDialog> {
     }
 
     if (!result.succeeded) {
+      await ref.read(walletRepositoryProvider).cancelAbandonedTopUp(
+            topupAttemptId: attemptId,
+            vendorId: widget.vendorId,
+            reason: result.errorMessage,
+          );
       throw Exception(result.errorMessage ?? 'Payment was not completed.');
     }
 

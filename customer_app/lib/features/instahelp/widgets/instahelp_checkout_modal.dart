@@ -1,7 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/page_sheet.dart';
@@ -197,12 +199,29 @@ class _InstaHelpCheckoutModalState
       return;
     }
 
+    // Check if COD is allowed for this vendor (wallet balance check).
+    final effectiveVendorId = widget.assignedVendorId ?? _pvId;
+    bool codAllowed = true;
+    if (effectiveVendorId != null) {
+      try {
+        final result = await Supabase.instance.client.rpc(
+          'get_vendor_wallet_cod_allowed',
+          params: {'p_vendor_id': effectiveVendorId},
+        );
+        if (!mounted) return;
+        codAllowed = result as bool? ?? true;
+      } catch (_) {}
+    }
+
     // Show payment method selection sheet before booking.
     final paymentMethod = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const PaymentSelectionSheet(),
+      builder: (_) => PaymentSelectionSheet(
+        codAllowed: codAllowed,
+        vendorId: effectiveVendorId,
+      ),
     );
     if (!mounted || paymentMethod == null) return;
 

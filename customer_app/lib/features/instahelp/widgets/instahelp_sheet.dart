@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -76,6 +76,7 @@ class InstaHelpContent extends ConsumerStatefulWidget {
   final String vendorId;
   final String? assignedVendorId;
   final VoidCallback? onClose;
+  final bool hideModeTabs;
 
   const InstaHelpContent({
     super.key,
@@ -83,6 +84,7 @@ class InstaHelpContent extends ConsumerStatefulWidget {
     required this.vendorId,
     this.assignedVendorId,
     this.onClose,
+    this.hideModeTabs = false,
   });
 
   @override
@@ -95,17 +97,44 @@ class _InstaHelpContentState extends ConsumerState<InstaHelpContent>
   int _tabCount = 0;
   int _currentTabIndex = 0;
 
+  static const _tabModeOrder = ['scheduled', 'instant', 'car_wash'];
+
+  int _resolveModeIndex(List<Map<String, String>> modes, int requestedTab) {
+    if (modes.isEmpty) return 0;
+    if (requestedTab >= 0 && requestedTab < _tabModeOrder.length) {
+      final targetType = _tabModeOrder[requestedTab];
+      final idx = modes.indexWhere((m) => m['modeType'] == targetType);
+      if (idx != -1) return idx;
+    }
+    return requestedTab.clamp(0, modes.length - 1);
+  }
+
   // Called synchronously during build — safe because _tab is consumed later
   // in the same build call, never before this point.
   void _rebuildTab(List<Map<String, String>> modes) {
     final count = modes.length;
-    if (count == _tabCount) return;
-    final initial = count > 0 ? _currentTabIndex.clamp(0, count - 1) : 0;
+    final resolvedIndex = _resolveModeIndex(modes, widget.initialTab);
+    if (count == _tabCount) {
+      if (widget.hideModeTabs &&
+          _tab != null &&
+          _tab!.index != resolvedIndex) {
+        _tab!.index = resolvedIndex;
+        _currentTabIndex = resolvedIndex;
+      }
+      return;
+    }
+    final initial = count > 0
+        ? (widget.hideModeTabs
+            ? resolvedIndex
+            : _currentTabIndex.clamp(0, count - 1))
+        : 0;
     _tab?.dispose();
     _tabCount = count;
     if (count > 0) {
       _tab = TabController(length: count, vsync: this, initialIndex: initial);
-      _tab!.addListener(() { if (_tab != null) _currentTabIndex = _tab!.index; });
+      _tab!.addListener(() {
+        if (_tab != null) _currentTabIndex = _tab!.index;
+      });
     } else {
       _tab = null;
     }
@@ -170,45 +199,47 @@ class _InstaHelpContentState extends ConsumerState<InstaHelpContent>
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 20),
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5EFE6),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: TabBar(
-                controller: _tab!,
-                labelStyle: GoogleFonts.inter(
-                    fontSize: 13.5, fontWeight: FontWeight.w600),
-                unselectedLabelStyle: GoogleFonts.inter(
-                    fontSize: 13.5, fontWeight: FontWeight.w500),
-                labelColor: AppColors.primary,
-                unselectedLabelColor: AppColors.textSecondary,
-                indicator: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(9),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.08),
-                        blurRadius: 6),
-                  ],
+            if (!widget.hideModeTabs) ...[
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5EFE6),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerColor: Colors.transparent,
-                mouseCursor: SystemMouseCursors.click,
-                tabs: modes.map((m) {
-                  final label = switch (m['modeType']) {
-                    'scheduled' => 'Scheduled',
-                    'instant'   => 'Instant',
-                    'car_wash'  => 'Car Wash',
-                    _           => m['modeType'] ?? '',
-                  };
-                  return Tab(height: 36, text: label);
-                }).toList(),
+                child: TabBar(
+                  controller: _tab!,
+                  labelStyle: GoogleFonts.inter(
+                      fontSize: 13.5, fontWeight: FontWeight.w600),
+                  unselectedLabelStyle: GoogleFonts.inter(
+                      fontSize: 13.5, fontWeight: FontWeight.w500),
+                  labelColor: AppColors.primary,
+                  unselectedLabelColor: AppColors.textSecondary,
+                  indicator: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(9),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 6),
+                    ],
+                  ),
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  dividerColor: Colors.transparent,
+                  mouseCursor: SystemMouseCursors.click,
+                  tabs: modes.map((m) {
+                    final label = switch (m['modeType']) {
+                      'scheduled' => 'Scheduled',
+                      'instant'   => 'Instant',
+                      'car_wash'  => 'Car Wash',
+                      _           => m['modeType'] ?? '',
+                    };
+                    return Tab(height: 36, text: label);
+                  }).toList(),
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
+              const SizedBox(height: 6),
+            ],
             Expanded(
               child: TabBarView(
                 controller: _tab!,
@@ -329,13 +360,15 @@ class _InstaHelpContentState extends ConsumerState<InstaHelpContent>
                       ),
                     ),
                     const Spacer(),
-                    IconButton(
-                      onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded,
-                          color: AppColors.textSecondary, size: 20),
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Close',
-                    ),
+                    if (!widget.hideModeTabs)
+                      IconButton(
+                        onPressed:
+                            widget.onClose ?? () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded,
+                            color: AppColors.textSecondary, size: 20),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Close',
+                      ),
                   ],
                 ),
               ),

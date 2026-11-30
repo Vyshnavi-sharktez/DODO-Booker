@@ -14,11 +14,15 @@ class VendorServiceRequestModel {
     this.createdAt,
     this.isActive = false,
     this.vendorCategoryId,
+    this.vendorNodeId,
+    this.sourceCatalogNodeId,
     this.pricingType = 'fixed',
     this.pricePerMinute,
     this.durationMinutes,
     this.discountType = 'none',
     this.discountValue = 0,
+    this.availabilityStatus = 'active',
+    this.requestData,
   });
 
   final String id;
@@ -35,11 +39,38 @@ class VendorServiceRequestModel {
   final DateTime? createdAt;
   final bool isActive;
   final String? vendorCategoryId;
+  final String? vendorNodeId;
+  final String? sourceCatalogNodeId;
   final String pricingType; // 'fixed' | 'minutes_based' | 'duration_based'
   final double? pricePerMinute;
   final int? durationMinutes;
   final String discountType;  // 'none' | 'percentage' | 'fixed'
   final double discountValue;
+  final String availabilityStatus; // 'active' | 'temporarily_unavailable' | 'hidden'
+  final Map<String, dynamic>? requestData;
+
+  String? get unavailabilityMessage =>
+      requestData?['unavailability_message'] as String?;
+
+  List<String> get disabledAreaIds =>
+      ((requestData?['disabled_area_ids'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList();
+
+  bool get hasLocationRestriction => disabledAreaIds.isNotEmpty;
+
+  int get sortOrder => (requestData?['sort_order'] as num?)?.toInt() ?? 0;
+
+  Map<String, int> get nodeSortOrders {
+    final raw = requestData?['node_sort_orders'];
+    if (raw is! Map) return const {};
+    return {
+      for (final e in raw.entries)
+        if (e.value is num) e.key.toString(): (e.value as num).toInt(),
+    };
+  }
+
+  bool get isDodoClone => sourceCatalogNodeId != null;
 
   bool get isMinutesBased => pricingType == 'minutes_based';
   bool get isDurationBased => pricingType == 'duration_based';
@@ -57,9 +88,12 @@ class VendorServiceRequestModel {
   bool get isDeleteService => requestType == 'delete_service';
   bool get isEditService => requestType == 'edit_service';
   bool get isSlotConfig => requestType == 'slot_config';
+  bool get isConfigChange => requestType == 'config_change';
+  bool get isDisableRequest => requestType == 'disable_request';
+  bool get isCalendarOverride => requestType == 'calendar_override';
 
-  /// Shown in Custom Services: approved service, including while deletion is pending.
-  bool get isActiveCustomService => isNewService && (isCompleted || isPendingDeletion);
+  /// Shown in Custom Services: approved service (or pending approval), including while deletion is pending.
+  bool get isActiveCustomService => isNewService && (isCompleted || isPendingDeletion || isPending);
 
   /// The current live price shown to customers.
   double? get currentPrice => activePrice ?? price;
@@ -83,11 +117,22 @@ class VendorServiceRequestModel {
     return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
 
+  String? get editSection => requestData?['edit_section'] as String?;
+
   String get requestTypeLabel => switch (requestType) {
         'price_change' => 'Price Change',
         'delete_service' => 'Deletion',
-        'edit_service' => 'Edit Proposal',
+        'edit_service' => switch (editSection) {
+          'addons' => 'Add-on Edit',
+          'attrs' => 'Attribute Edit',
+          'warranty' => 'Warranty Edit',
+          'content' => 'Content Edit',
+          _ => 'Edit Proposal',
+        },
         'slot_config' => 'Slot Config Change',
+        'config_change' => 'Config Change',
+        'disable_request' => 'Disable Request',
+        'calendar_override' => 'Calendar Override',
         _ => 'New Service',
       };
 
@@ -109,11 +154,17 @@ class VendorServiceRequestModel {
           : null,
       isActive: m['is_active'] as bool? ?? false,
       vendorCategoryId: m['vendor_category_id'] as String?,
+      vendorNodeId: m['vendor_node_id'] as String?,
+      sourceCatalogNodeId: m['source_catalog_node_id'] as String?,
       pricingType: m['pricing_type'] as String? ?? 'fixed',
       pricePerMinute: (m['price_per_minute'] as num?)?.toDouble(),
       durationMinutes: (m['duration_minutes'] as num?)?.toInt(),
       discountType: m['discount_type'] as String? ?? 'none',
       discountValue: (m['discount_value'] as num?)?.toDouble() ?? 0,
+      availabilityStatus: m['availability_status'] as String? ?? 'active',
+      requestData: m['request_data'] is Map
+          ? Map<String, dynamic>.from(m['request_data'] as Map)
+          : null,
     );
   }
 }

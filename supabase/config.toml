@@ -23,9 +23,33 @@ entrypoint = "./functions/test-server/index.ts"
 
 [functions.verify-razorpay-payment]
 enabled = true
-verify_jwt = true
+verify_jwt = false
 import_map = "./functions/verify-razorpay-payment/deno.json"
 entrypoint = "./functions/verify-razorpay-payment/index.ts"
+
+[functions.create-vendor-wallet-topup-order]
+enabled = true
+verify_jwt = false
+import_map = "./functions/create-vendor-wallet-topup-order/deno.json"
+entrypoint = "./functions/create-vendor-wallet-topup-order/index.ts"
+
+[functions.verify-vendor-wallet-topup]
+enabled = true
+verify_jwt = false
+import_map = "./functions/verify-vendor-wallet-topup/deno.json"
+entrypoint = "./functions/verify-vendor-wallet-topup/index.ts"
+
+[functions.create-subscription-order]
+enabled = true
+verify_jwt = false
+import_map = "./functions/create-subscription-order/deno.json"
+entrypoint = "./functions/create-subscription-order/index.ts"
+
+[functions.verify-subscription-payment]
+enabled = true
+verify_jwt = false
+import_map = "./functions/verify-subscription-payment/deno.json"
+entrypoint = "./functions/verify-subscription-payment/index.ts"
 
 [functions.razorpay-webhook]
 enabled = true

@@ -21,17 +21,20 @@ import '../../../vendor_subscriptions/domain/subscription_feature_registry.dart'
 class CustomServiceConfigDialog extends StatefulWidget {
   final String customServiceId;
   final String serviceName;
+  final int initialTab;
 
   const CustomServiceConfigDialog({
     super.key,
     required this.customServiceId,
     required this.serviceName,
+    this.initialTab = 0,
   });
 
   static Future<void> show(
     BuildContext context, {
     required String customServiceId,
     required String serviceName,
+    int initialTab = 0,
   }) {
     return showDialog(
       context: context,
@@ -39,6 +42,7 @@ class CustomServiceConfigDialog extends StatefulWidget {
       builder: (_) => CustomServiceConfigDialog(
         customServiceId: customServiceId,
         serviceName: serviceName,
+        initialTab: initialTab,
       ),
     );
   }
@@ -117,7 +121,11 @@ class _CustomServiceConfigDialogState extends State<CustomServiceConfigDialog>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(
+      length: 6,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 5),
+    );
     _loadData();
   }
 

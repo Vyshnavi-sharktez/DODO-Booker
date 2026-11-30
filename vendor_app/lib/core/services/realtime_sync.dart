@@ -10,6 +10,7 @@ import '../../features/dashboard/presentation/providers/dashboard_provider.dart'
 import '../../features/documents/presentation/providers/documents_provider.dart';
 import '../../features/notifications/presentation/providers/notifications_provider.dart';
 import '../../features/services/presentation/providers/services_provider.dart';
+import '../../features/services/presentation/widgets/vendor_hierarchy_tree.dart';
 import '../../features/subscription/presentation/providers/subscription_provider.dart';
 import '../../features/wallet/presentation/providers/wallet_provider.dart';
 import '../network/app_branding_provider.dart';
@@ -106,6 +107,15 @@ class VendorRealtimeSync {
             _ref.invalidate(subscriptionSettingsProvider);
           },
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'app_branding',
+          callback: (_) {
+            debugPrint('[DODO][VendorSync] app_branding UPDATE → invalidating vendorBrandingIconProvider');
+            _ref.invalidate(vendorBrandingIconProvider);
+          },
+        )
         .subscribe((status, error) {
           debugPrint('[DODO][VendorSync] settings channel status=$status error=$error');
         });
@@ -178,6 +188,17 @@ class VendorRealtimeSync {
             debugPrint('[DODO][VendorSync] vendor_subscriptions change → '
                 'invalidating mySubscriptionProvider');
             _ref.invalidate(mySubscriptionProvider);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'subscription_plans',
+          callback: (_) {
+            debugPrint('[DODO][VendorSync] subscription_plans change → '
+                'invalidating mySubscriptionProvider + activePlansProvider');
+            _ref.invalidate(mySubscriptionProvider);
+            _ref.invalidate(activePlansProvider);
           },
         )
         .subscribe((status, error) {
@@ -343,6 +364,20 @@ class VendorRealtimeSync {
             _ref.read(authControllerProvider.notifier).recheckActiveStatus();
           },
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.delete,
+          schema: 'public',
+          table: 'vendors',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'id',
+            value: vendorId,
+          ),
+          callback: (payload) {
+            debugPrint('[DODO][VendorSync] vendor row DELETE — logging out deleted vendor');
+            _ref.read(authControllerProvider.notifier).recheckActiveStatus();
+          },
+        )
         .subscribe((status, error) {
           debugPrint('[DODO][VendorSync] vendor status channel status=$status error=$error');
         });
@@ -377,7 +412,43 @@ class VendorRealtimeSync {
           ),
           callback: (_) {
             debugPrint('[DODO][VendorSync] vendor_service_requests change → '
-                'invalidating myServiceRequestsProvider');
+                'invalidating service request & category providers');
+            _ref.invalidate(myServiceRequestsProvider);
+            _ref.invalidate(myVendorCategoriesProvider);
+            _ref.invalidate(vendorClonedSourceIdsProvider);
+            _ref.invalidate(vendorOwnNodesProvider(vendorId));
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_catalog_nodes',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: vendorId,
+          ),
+          callback: (_) {
+            debugPrint('[DODO][VendorSync] vendor_catalog_nodes change → '
+                'invalidating vendorOwnNodesProvider');
+            _ref.invalidate(vendorOwnNodesProvider(vendorId));
+            _ref.invalidate(myServiceRequestsProvider);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_categories',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: vendorId,
+          ),
+          callback: (_) {
+            debugPrint('[DODO][VendorSync] vendor_categories change → '
+                'invalidating myVendorCategoriesProvider');
+            _ref.invalidate(myVendorCategoriesProvider);
+            _ref.invalidate(vendorClonedSourceIdsProvider);
             _ref.invalidate(myServiceRequestsProvider);
           },
         )

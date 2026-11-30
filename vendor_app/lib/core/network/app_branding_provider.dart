@@ -1,14 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Streams the vendor-app branding icon URL from Supabase Realtime.
-/// Emits the current value immediately, then re-emits whenever an admin
-/// updates the row — no app restart or invalidation needed.
+/// Fetches the vendor-app branding icon URL from Supabase.
+/// Falls back to the admin_panel row's icon if no vendor-specific icon is set,
+/// so uploading a single logo in the admin branding page works for all apps.
+/// Invalidated by [VendorRealtimeSync] on `app_branding` UPDATE events and by
+/// [VendorRealtimeSync.refetchAll] on app resume — no app restart needed.
 /// Returns null when no icon is configured, falling back to the bundled asset.
-final vendorBrandingIconProvider = StreamProvider<String?>((ref) {
-  return Supabase.instance.client
+final vendorBrandingIconProvider = FutureProvider<String?>((ref) async {
+  final rows = await Supabase.instance.client
       .from('app_branding')
-      .stream(primaryKey: ['app_id'])
-      .eq('app_id', 'vendor_app')
-      .map((rows) => rows.isNotEmpty ? rows.first['icon_url'] as String? : null);
+      .select('app_id, icon_url')
+      .inFilter('app_id', ['vendor_app', 'admin_panel']);
+  final map = {
+    for (final r in rows as List<dynamic>)
+      (r as Map<String, dynamic>)['app_id'] as String: r['icon_url'] as String?
+  };
+  final own = map['vendor_app'];
+  if (own != null && own.isNotEmpty) return own;
+  return map['admin_panel'];
 });

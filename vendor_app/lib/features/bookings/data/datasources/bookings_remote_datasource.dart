@@ -16,7 +16,7 @@ class BookingsRemoteDatasource {
     cod_cash_collected, cod_not_collected_reason, cod_confirmed_at,
     is_amc, amc_plan_name, amc_recurrence_interval, amc_contract_id,
     dispatch_status, current_dispatch_tier_priority, dispatch_started_at, last_dispatch_attempt_at,
-    customers(full_name),
+    customers(full_name, phone),
     booking_items(
       service_id,
       service_name,

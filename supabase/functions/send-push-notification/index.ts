@@ -273,6 +273,37 @@ Deno.serve(async (req: Request) => {
   }
 
   // ── 8. Query device tokens ────────────────────────────────────────────────────
+  // When user_type === 'admin' and user_id is null (broadcast to admins),
+  // filter recipient admin IDs through RBAC permissions via the backend RPC
+  // fn_admin_can_view_notification_for_user so only authorized admins receive
+  // the push notification.
+  let eligibleAdminIds: string[] | null = null;
+  if (user_type === "admin" && !user_id) {
+    const { data: activeAdmins } = await supabase
+      .from("admin_users")
+      .select("id")
+      .eq("is_active", true);
+
+    if (activeAdmins && activeAdmins.length > 0) {
+      const checks = await Promise.all(
+        activeAdmins.map(async (au: { id: string }) => {
+          const { data: allowed } = await supabase.rpc(
+            "fn_admin_can_view_notification_for_user",
+            {
+              p_admin_user_id: au.id,
+              p_user_type: user_type,
+              p_user_id: null,
+              p_notification_type: data?.notification_type ?? "",
+              p_entity_type: data?.entity_type ?? "",
+            },
+          );
+          return allowed === true ? au.id : null;
+        }),
+      );
+      eligibleAdminIds = checks.filter((id): id is string => id !== null);
+    }
+  }
+
   let tokenQuery = supabase
     .from("device_tokens")
     .select("id, token, platform")
@@ -281,8 +312,16 @@ Deno.serve(async (req: Request) => {
 
   if (user_id) {
     tokenQuery = tokenQuery.eq("user_id", user_id);
+  } else if (user_type === "admin" && eligibleAdminIds !== null) {
+    if (eligibleAdminIds.length === 0) {
+      await supabase
+        .from("push_deliveries")
+        .update({ tokens_sent: 0, tokens_failed: 0 })
+        .eq("notification_id", notification_id);
+      return new Response(JSON.stringify({ sent: 0, failed: 0 }), { status: 200 });
+    }
+    tokenQuery = tokenQuery.in("user_id", eligibleAdminIds);
   }
-  // user_id null means broadcast to all admins — no user_id filter
 
   const { data: tokens, error: tokensErr } = await tokenQuery;
   if (tokensErr) {

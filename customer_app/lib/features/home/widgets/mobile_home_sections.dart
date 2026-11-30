@@ -23,6 +23,8 @@ import 'how_it_works_section.dart';
 import 'promo_banner_section.dart';
 import '../../instahelp/widgets/instahelp_home_tile.dart';
 import '../../vendor_catalog/widgets/vendor_catalog_section.dart';
+import '../../../core/services/app_settings_provider.dart';
+import '../../catalog/providers/catalog_providers.dart';
 
 // ── Mobile Promo Banner (first section, above CMS sections) ──────────────────
 //
@@ -67,6 +69,8 @@ class _MobilePromoBannerState extends ConsumerState<MobilePromoBanner> {
 
   @override
   Widget build(BuildContext context) {
+    final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    if (!catalogActive) return const SizedBox.shrink();
     final couponsAsync = ref.watch(activeCouponsProvider);
     return couponsAsync.when(
       loading: () => const SizedBox.shrink(),
@@ -407,8 +411,17 @@ class MobileHomeSectionRenderer extends ConsumerWidget {
         extra: <String, dynamic>{'node': node});
   }
 
+  static const _catalogSectionTypes = {
+    'service_grid', 'sub_services', 'popular_near_you', 'special_offers',
+  };
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (_catalogSectionTypes.contains(section.sectionType)) {
+      final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+      if (!catalogActive) return const SizedBox.shrink();
+    }
+
     switch (section.sectionType) {
       case 'service_grid':
         final nodes = ref.watch(featuredCatalogNodesProvider);
@@ -467,9 +480,16 @@ class MobileHomeSectionRenderer extends ConsumerWidget {
         return const _MobileDailyOfferBanner();
 
       case 'instahelp':
-        return const Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
-          child: InstaHelpHomeTile(),
+        final instaEnabled = ref.watch(instahelpEnabledProvider);
+        return instaEnabled.when(
+          loading: () => const SizedBox.shrink(),
+          error: (_, __) => const SizedBox.shrink(),
+          data: (enabled) => enabled
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: InstaHelpHomeTile(),
+                )
+              : const SizedBox.shrink(),
         );
 
       case 'vendor_catalog':

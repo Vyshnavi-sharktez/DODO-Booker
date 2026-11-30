@@ -10,6 +10,8 @@ interface RequestBody {
   vendor_id?: string;
 }
 
+type GatewayMode = "test" | "live";
+
 interface PaymentRow {
   id: string;
   subscription_id: string;
@@ -18,47 +20,92 @@ interface PaymentRow {
   status: string;
   gateway: string | null;
   gateway_order_id: string | null;
+  gateway_mode: GatewayMode | null;
+  created_at: string;
 }
 
 interface RazorpayCredentials {
+  mode: GatewayMode;
   keyId: string;
   keySecret: string;
 }
 
+type CredentialLoadResult =
+  | { ok: true; creds: RazorpayCredentials }
+  | { ok: false; error: string };
+
+const ORDER_REUSE_TTL_MS = 15 * 60 * 1000;
+
 // ── Credential loading ────────────────────────────────────────────────────────
-// Identical resolution order to create-razorpay-order and create-vendor-wallet-topup-order:
-//   1. Admin Panel / Supabase Vault (payment_gateway_configs + get_gateway_secret_value)
-//   2. RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET env vars (backward-compat fallback)
 
 async function loadRazorpayCredentials(
   supabaseAdmin: SupabaseClient,
-): Promise<RazorpayCredentials | null> {
+): Promise<CredentialLoadResult> {
   const { data: cfg } = await supabaseAdmin
     .from("payment_gateway_configs")
-    .select("is_enabled, public_key")
+    .select("is_enabled, mode, public_key, test_public_key, live_public_key")
     .eq("gateway", "razorpay")
-    .single();
+    .maybeSingle();
 
   if (cfg !== null) {
-    if (!cfg.is_enabled) return null;
-    if (cfg.public_key) {
-      const { data: vaultSecret } = await supabaseAdmin.rpc(
-        "get_gateway_secret_value",
-        { p_gateway: "razorpay", p_secret_name: "key_secret" },
-      );
-      if (vaultSecret) {
-        return { keyId: cfg.public_key, keySecret: vaultSecret as string };
-      }
+    if (!cfg.is_enabled) {
+      return { ok: false, error: "Payment gateway is currently disabled." };
     }
+
+    const mode: GatewayMode = cfg.mode === "live" ? "live" : "test";
+    const expectedPrefix = `rzp_${mode}_`;
+
+    const rawKeyId = mode === "live"
+      ? (cfg.live_public_key || (cfg.public_key?.startsWith("rzp_live_") ? cfg.public_key : ""))
+      : (cfg.test_public_key || (cfg.public_key?.startsWith("rzp_test_") ? cfg.public_key : ""));
+    const keyId = (rawKeyId ?? "").trim();
+
+    if (!keyId || !keyId.startsWith(expectedPrefix)) {
+      return {
+        ok: false,
+        error: `Razorpay ${mode.toUpperCase()} API Key (${expectedPrefix}...) is not configured in the Admin Panel.`,
+      };
+    }
+
+    const { data: modeSecret } = await supabaseAdmin.rpc(
+      "get_gateway_secret_value",
+      { p_gateway: "razorpay", p_secret_name: `${mode}_key_secret` },
+    );
+    if (modeSecret && String(modeSecret).trim() !== "") {
+      return {
+        ok: true,
+        creds: { mode, keyId, keySecret: String(modeSecret).trim() },
+      };
+    }
+
+    const { data: legacySecret } = await supabaseAdmin.rpc(
+      "get_gateway_secret_value",
+      { p_gateway: "razorpay", p_secret_name: "key_secret" },
+    );
+    if (legacySecret && String(legacySecret).trim() !== "") {
+      return {
+        ok: true,
+        creds: { mode, keyId, keySecret: String(legacySecret).trim() },
+      };
+    }
+
+    return {
+      ok: false,
+      error: `Razorpay ${mode.toUpperCase()} API Secret is not configured in the Admin Panel.`,
+    };
   }
 
-  const envKeyId = Deno.env.get("RAZORPAY_KEY_ID");
-  const envKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET");
+  const envKeyId = Deno.env.get("RAZORPAY_KEY_ID")?.trim();
+  const envKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET")?.trim();
   if (envKeyId && envKeySecret) {
-    return { keyId: envKeyId, keySecret: envKeySecret };
+    const mode: GatewayMode = envKeyId.startsWith("rzp_live_") ? "live" : "test";
+    return {
+      ok: true,
+      creds: { mode, keyId: envKeyId, keySecret: envKeySecret },
+    };
   }
 
-  return null;
+  return { ok: false, error: "Payment gateway is not configured." };
 }
 
 // ── Razorpay Orders API ───────────────────────────────────────────────────────
@@ -114,7 +161,7 @@ export default {
     // ── Fetch payment row ─────────────────────────────────────────────────────
     const { data: payment, error: paymentError } = await ctx.supabaseAdmin
       .from("vendor_subscription_payments")
-      .select("id, subscription_id, vendor_id, amount, status, gateway, gateway_order_id")
+      .select("id, subscription_id, vendor_id, amount, status, gateway, gateway_order_id, gateway_mode, created_at")
       .eq("id", payment_id)
       .single<PaymentRow>();
 
@@ -122,7 +169,6 @@ export default {
       return Response.json({ error: "Payment record not found." }, { status: 404 });
     }
 
-    // ── Validate ownership ────────────────────────────────────────────────────
     if (payment.vendor_id !== vendor_id) {
       return Response.json(
         { error: "vendor_id does not match the payment record." },
@@ -136,7 +182,6 @@ export default {
       );
     }
 
-    // ── Guard against invalid states ──────────────────────────────────────────
     if (payment.status === "paid") {
       return Response.json(
         { error: "This subscription has already been paid." },
@@ -156,7 +201,6 @@ export default {
       );
     }
 
-    // ── Validate amount ───────────────────────────────────────────────────────
     if (!payment.amount || payment.amount <= 0) {
       return Response.json({ error: "Payment amount must be greater than zero." }, { status: 422 });
     }
@@ -167,30 +211,36 @@ export default {
     }
 
     // ── Load Razorpay credentials ─────────────────────────────────────────────
-    const creds = await loadRazorpayCredentials(ctx.supabaseAdmin);
-    if (!creds) {
+    const credResult = await loadRazorpayCredentials(ctx.supabaseAdmin);
+    if (!credResult.ok) {
       return Response.json(
-        { error: "Payment gateway is not configured or is disabled." },
+        { error: credResult.error },
         { status: 503 },
       );
     }
+    const { creds } = credResult;
 
-    // ── Idempotency: reuse an existing pending order ──────────────────────────
-    // Covers the case where create-subscription-order succeeded but the response
-    // was lost (network failure). The vendor retaps "Pay Now" — same order is returned
-    // so they can complete the same Razorpay checkout session.
-    if (payment.gateway_order_id && payment.gateway === "razorpay") {
+    // ── Idempotency: reuse an existing pending order only if same mode & fresh
+    const timestampStr = payment.created_at;
+    const ageMs = Date.now() - new Date(timestampStr).getTime();
+    const isFresh = isFinite(ageMs) && ageMs >= 0 && ageMs < ORDER_REUSE_TTL_MS;
+
+    if (
+      payment.gateway_order_id &&
+      payment.gateway === "razorpay" &&
+      payment.gateway_mode === creds.mode &&
+      isFresh
+    ) {
       return Response.json({
         key_id: creds.keyId,
         order_id: payment.gateway_order_id,
         amount_paise: amountPaise,
         currency: "INR",
+        mode: creds.mode,
       });
     }
 
     // ── Create Razorpay order ─────────────────────────────────────────────────
-    // Receipt prefix 'sp_' (subscription payment) distinguishes these orders from
-    // booking payments ('bp_') and wallet top-ups ('vwt_') in the Razorpay dashboard.
     let razorpayOrder: { id: string; amount: number; currency: string };
     try {
       razorpayOrder = await createRazorpayOrder(
@@ -200,26 +250,34 @@ export default {
         `sp_${payment_id}`,
       );
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Razorpay order creation failed.";
+      console.error(`[create-subscription-order] Razorpay API error (mode=${creds.mode}):`, errMsg);
       await ctx.supabaseAdmin
         .from("vendor_subscription_payments")
         .update({
           status: "failed",
-          failure_reason: err instanceof Error ? err.message : "Razorpay order creation failed.",
+          failure_reason: errMsg,
           gateway_response: { error: String(err) },
         })
         .eq("id", payment_id);
 
+      const isAuthError = errMsg.includes("401");
       return Response.json(
-        { error: "Failed to create payment order. Please try again." },
+        {
+          error: isAuthError
+            ? `Razorpay ${creds.mode.toUpperCase()} authentication failed. Please verify the ${creds.mode.toUpperCase()} API Key and API Secret in the Admin Panel.`
+            : "Failed to create payment order. Please try again.",
+        },
         { status: 502 },
       );
     }
 
-    // ── Persist gateway order ID ──────────────────────────────────────────────
+    // ── Persist gateway order ID & gateway_mode ───────────────────────────────
     const { error: updateError } = await ctx.supabaseAdmin
       .from("vendor_subscription_payments")
       .update({
         gateway: "razorpay",
+        gateway_mode: creds.mode,
         gateway_order_id: razorpayOrder.id,
         gateway_response: razorpayOrder as unknown as Record<string, unknown>,
       })
@@ -237,6 +295,7 @@ export default {
       order_id: razorpayOrder.id,
       amount_paise: razorpayOrder.amount,
       currency: "INR",
+      mode: creds.mode,
     });
   }),
 };

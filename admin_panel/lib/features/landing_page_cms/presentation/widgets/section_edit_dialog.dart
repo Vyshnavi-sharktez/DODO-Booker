@@ -998,18 +998,75 @@ class _FooterConfig extends StatefulWidget {
 
 class _FooterConfigState extends State<_FooterConfig> {
   late final TextEditingController _copyrightCtrl;
+  late final TextEditingController _supportEmailCtrl;
+  late final TextEditingController _supportPhoneCtrl;
+  late final TextEditingController _websiteUrlCtrl;
+  late final TextEditingController _googlePlayUrlCtrl;
+  late final TextEditingController _appStoreUrlCtrl;
+  late final TextEditingController _facebookUrlCtrl;
+  late final TextEditingController _instagramUrlCtrl;
+  late final TextEditingController _twitterUrlCtrl;
+  late final TextEditingController _linkedinUrlCtrl;
+  late final TextEditingController _youtubeUrlCtrl;
 
   @override
   void initState() {
     super.initState();
     _copyrightCtrl = TextEditingController(
         text: widget.config['copyright_text'] as String? ?? '');
+    _supportEmailCtrl = TextEditingController(
+        text: widget.config['support_email'] as String? ?? '');
+    _supportPhoneCtrl = TextEditingController(
+        text: widget.config['support_phone'] as String? ?? '');
+    _websiteUrlCtrl = TextEditingController(
+        text: widget.config['website_url'] as String? ?? '');
+    _googlePlayUrlCtrl = TextEditingController(
+        text: widget.config['google_play_url'] as String? ?? '');
+    _appStoreUrlCtrl = TextEditingController(
+        text: widget.config['app_store_url'] as String? ?? '');
+    _facebookUrlCtrl = TextEditingController(
+        text: widget.config['facebook_url'] as String? ?? '');
+    _instagramUrlCtrl = TextEditingController(
+        text: widget.config['instagram_url'] as String? ?? '');
+    _twitterUrlCtrl = TextEditingController(
+        text: widget.config['twitter_url'] as String? ?? '');
+    _linkedinUrlCtrl = TextEditingController(
+        text: widget.config['linkedin_url'] as String? ?? '');
+    _youtubeUrlCtrl = TextEditingController(
+        text: widget.config['youtube_url'] as String? ?? '');
   }
 
   @override
   void dispose() {
     _copyrightCtrl.dispose();
+    _supportEmailCtrl.dispose();
+    _supportPhoneCtrl.dispose();
+    _websiteUrlCtrl.dispose();
+    _googlePlayUrlCtrl.dispose();
+    _appStoreUrlCtrl.dispose();
+    _facebookUrlCtrl.dispose();
+    _instagramUrlCtrl.dispose();
+    _twitterUrlCtrl.dispose();
+    _linkedinUrlCtrl.dispose();
+    _youtubeUrlCtrl.dispose();
     super.dispose();
+  }
+
+  void _emit() {
+    widget.onChanged({
+      ...widget.config,
+      'copyright_text': _copyrightCtrl.text,
+      'support_email': _supportEmailCtrl.text,
+      'support_phone': _supportPhoneCtrl.text,
+      'website_url': _websiteUrlCtrl.text,
+      'google_play_url': _googlePlayUrlCtrl.text,
+      'app_store_url': _appStoreUrlCtrl.text,
+      'facebook_url': _facebookUrlCtrl.text,
+      'instagram_url': _instagramUrlCtrl.text,
+      'twitter_url': _twitterUrlCtrl.text,
+      'linkedin_url': _linkedinUrlCtrl.text,
+      'youtube_url': _youtubeUrlCtrl.text,
+    });
   }
 
   @override
@@ -1021,16 +1078,116 @@ class _FooterConfigState extends State<_FooterConfig> {
         const SizedBox(height: 6),
         TextFormField(
           controller: _copyrightCtrl,
-          onChanged: (v) => widget
-              .onChanged({...widget.config, 'copyright_text': v}),
+          onChanged: (_) => _emit(),
           decoration: const InputDecoration(
             hintText: '© 2025 DODO Booker. All rights reserved.',
           ),
         ),
-        const SizedBox(height: 16),
-        _infoBox(
-          'Footer navigation links and social icons are managed in the '
-          'app codebase. This section controls the copyright notice text.',
+        const SizedBox(height: 20),
+        _label('CONTACT DETAILS'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: _supportEmailCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: 'Support Email',
+            hintText: 'support@dodobooker.com',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _supportPhoneCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Support Phone',
+            hintText: '+91 1800-123-4567',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _websiteUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'Website URL',
+            hintText: 'https://www.dodobooker.com',
+          ),
+        ),
+        const SizedBox(height: 20),
+        _label('APP DOWNLOAD LINKS'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: _googlePlayUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'Google Play URL',
+            hintText: 'https://play.google.com/store/apps/...',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _appStoreUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'App Store URL',
+            hintText: 'https://apps.apple.com/app/...',
+          ),
+        ),
+        const SizedBox(height: 20),
+        _label('SOCIAL MEDIA LINKS'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: _facebookUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'Facebook',
+            hintText: 'https://facebook.com/dodobooker',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _instagramUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'Instagram',
+            hintText: 'https://instagram.com/dodobooker',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _twitterUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'X (Twitter)',
+            hintText: 'https://twitter.com/dodobooker',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _linkedinUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'LinkedIn',
+            hintText: 'https://linkedin.com/company/dodobooker',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _youtubeUrlCtrl,
+          onChanged: (_) => _emit(),
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'YouTube',
+            hintText: 'https://youtube.com/@dodobooker',
+          ),
         ),
       ],
     );

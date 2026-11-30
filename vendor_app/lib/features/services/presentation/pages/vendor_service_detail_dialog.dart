@@ -416,8 +416,8 @@ class _InclusionsSection extends StatelessWidget {
     required this.included,
     required this.excluded,
   });
-  final List<String> included;
-  final List<String> excluded;
+  final List<Map<String, dynamic>> included;
+  final List<Map<String, dynamic>> excluded;
 
   @override
   Widget build(BuildContext context) {
@@ -438,9 +438,48 @@ class _InclusionsSection extends StatelessWidget {
   }
 }
 
+class _ItemPhotoPh extends StatelessWidget {
+  const _ItemPhotoPh({this.size = 100});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _StripePainter(),
+        child: Center(
+          child: Text('photo',
+              style: TextStyle(
+                  fontSize: size * 0.13,
+                  color: const Color(0xFF9CA3AF),
+                  letterSpacing: 0.5)),
+        ),
+      ),
+    );
+  }
+}
+
+class _StripePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFE9EAEC));
+    final p = Paint()
+      ..color = const Color(0xFFD5D7DA)
+      ..strokeWidth = 7
+      ..style = PaintingStyle.stroke;
+    const step = 14.0;
+    for (double i = -size.height; i < size.width + size.height; i += step) {
+      canvas.drawLine(Offset(i, 0), Offset(i + size.height, size.height), p);
+    }
+  }
+  @override
+  bool shouldRepaint(_StripePainter _) => false;
+}
+
 class _ItemList extends StatelessWidget {
   const _ItemList({required this.items, required this.isIncluded});
-  final List<String> items;
+  final List<Map<String, dynamic>> items;
   final bool isIncluded;
 
   @override
@@ -456,32 +495,52 @@ class _ItemList extends StatelessWidget {
             color: isIncluded ? AppColors.success : AppColors.error,
           ),
         ),
-        const SizedBox(height: 8),
-        ...items.map((item) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    isIncluded
-                        ? Icons.check_circle_rounded
-                        : Icons.cancel_rounded,
-                    size: 14,
-                    color: isIncluded
-                        ? AppColors.success
-                        : AppColors.error,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      item,
-                      style: const TextStyle(
-                          fontSize: 12.5, color: AppColors.textSecondary, height: 1.4),
+        const SizedBox(height: 10),
+        ...List.generate(items.length, (i) {
+          final item = items[i];
+          final name = item['name'] as String? ?? '';
+          final imgUrl = (item['image_url'] as String?)?.trim();
+          final hasImage = imgUrl != null && imgUrl.isNotEmpty;
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isIncluded
+                          ? Icons.check_circle_rounded
+                          : Icons.cancel_rounded,
+                      size: 15,
+                      color: isIncluded ? AppColors.success : AppColors.error,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: hasImage
+                          ? Image.network(imgUrl, width: 100, height: 100,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const _ItemPhotoPh())
+                          : const _ItemPhotoPh(),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(name,
+                          style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textSecondary,
+                              height: 1.4)),
+                    ),
+                  ],
+                ),
               ),
-            )),
+              if (i < items.length - 1)
+                const Divider(height: 1, thickness: 0.5),
+            ],
+          );
+        }),
       ],
     );
   }

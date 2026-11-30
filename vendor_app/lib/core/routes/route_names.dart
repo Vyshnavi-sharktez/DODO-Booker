@@ -19,6 +19,9 @@ abstract final class RouteNames {
   static const String payment = 'payment';
   static const String accountInactive = 'accountInactive';
   static const String instahelp = 'instahelp';
+  static const String calendarOverrides = 'calendarOverrides';
+  static const String earnings = 'earnings';
+  static const String vendorGlobalScheduling = 'vendorGlobalScheduling';
 }
 
 abstract final class RoutePaths {
@@ -42,4 +45,7 @@ abstract final class RoutePaths {
   static const String payment = '/subscription/payment';
   static const String accountInactive = '/account-inactive';
   static const String instahelp = '/instahelp';
+  static const String calendarOverrides = '/calendar-overrides';
+  static const String earnings = '/earnings';
+  static const String vendorGlobalScheduling = '/global-scheduling';
 }

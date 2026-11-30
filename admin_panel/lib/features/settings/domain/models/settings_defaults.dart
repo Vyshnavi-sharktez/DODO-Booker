@@ -63,6 +63,19 @@ const Map<String, String> kSettingDefaults = {
   'subscription_auto_disable_cod': 'false',
   'subscription_auto_disable_assignment': 'false',
 
+  // InstaHelp
+  'instahelp_enabled': 'true',
+
+  // Contact Details (shown to vendors on their dashboard)
+  'contact_email': '',
+  'contact_phone': '',
+
+  // Catalog
+  'catalog_active': 'true',
+
+  // Vendor Services
+  'service_request_retention_hours': '720',
+
   // InstaHelp Subscription
   'instahelp_subscription_enabled': 'false',
   'instahelp_subscription_require_active': 'false',

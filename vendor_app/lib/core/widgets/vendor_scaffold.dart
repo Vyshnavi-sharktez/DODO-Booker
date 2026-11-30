@@ -19,8 +19,8 @@ const _kProfilePanelWidth = 340.0;
 
 /// Shared scaffold for all authenticated pages.
 ///
-/// Narrow (< 720 px): AppBar + body + BottomNavigationBar — unchanged mobile UX.
-/// Wide  (≥ 720 px): Fixed 220 px left sidebar + top header strip + body.
+/// Wide   (> 1024 px): Fixed 220 px left sidebar + top header strip + body.
+/// Narrow (≤ 1024 px): Collapsible drawer opened by hamburger in top header.
 class VendorScaffold extends ConsumerWidget {
   const VendorScaffold({super.key, required this.child});
 
@@ -30,13 +30,16 @@ class VendorScaffold extends ConsumerWidget {
     if (location == RoutePaths.dashboard)        return 'Dashboard';
     if (location == RoutePaths.bookings)         return 'Bookings';
     if (location.startsWith('/bookings/'))       return 'Booking Detail';
-    if (location == RoutePaths.wallet)           return 'Wallet & Earnings';
+    if (location == RoutePaths.wallet)           return 'Wallet';
+    if (location == RoutePaths.earnings)         return 'Earnings';
     if (location == RoutePaths.services)         return 'Services';
     if (location == RoutePaths.notifications)    return 'Notifications';
     if (location == RoutePaths.profile)          return 'My Profile';
     if (location == RoutePaths.documents)        return 'My Documents';
-    if (location == RoutePaths.instahelp)        return 'InstaHelp';
-    if (location == RoutePaths.subscription)     return 'My Subscription';
+    if (location == RoutePaths.instahelp)         return 'InstaHelp';
+    if (location == RoutePaths.calendarOverrides) return 'Calendar Overrides';
+    if (location == RoutePaths.vendorGlobalScheduling) return 'Global Scheduling';
+    if (location == RoutePaths.subscription)      return 'My Subscription';
     if (location == RoutePaths.browsePlans)      return 'Browse Plans';
     if (location == RoutePaths.planConfirmation) return 'Confirm Plan';
     if (location == RoutePaths.payment)          return 'Payment';
@@ -44,8 +47,7 @@ class VendorScaffold extends ConsumerWidget {
     return '';
   }
 
-  // Width at which the sidebar replaces the bottom nav.
-  static const double _sidebarBreakpoint = 720;
+  static const double _sidebarBreakpoint = 1024;
 
   static const _tabs = [
     _NavTab(
@@ -71,6 +73,24 @@ class VendorScaffold extends ConsumerWidget {
       label: 'InstaHelp',
       icon: Icons.flash_on_outlined,
       selectedIcon: Icons.flash_on_rounded,
+    ),
+    _NavTab(
+      path: RoutePaths.calendarOverrides,
+      label: 'Calendar',
+      icon: Icons.calendar_month_outlined,
+      selectedIcon: Icons.calendar_month_rounded,
+    ),
+    _NavTab(
+      path: RoutePaths.vendorGlobalScheduling,
+      label: 'Scheduling',
+      icon: Icons.schedule_outlined,
+      selectedIcon: Icons.schedule_rounded,
+    ),
+    _NavTab(
+      path: RoutePaths.earnings,
+      label: 'Earnings',
+      icon: Icons.payments_outlined,
+      selectedIcon: Icons.payments_rounded,
     ),
     _NavTab(
       path: RoutePaths.profile,
@@ -110,11 +130,6 @@ class VendorScaffold extends ConsumerWidget {
     final location = GoRouterState.of(context).matchedLocation;
     final title = _pageTitle(location);
     final actions = ref.watch(vendorShellActionsProvider);
-    final currentIndex = _tabs.indexWhere((t) {
-      if (t.path == RoutePaths.dashboard) return location == t.path;
-      if (t.path == RoutePaths.profile) return false;
-      return location.startsWith(t.path);
-    }).clamp(0, _tabs.length - 1);
     final unreadCount = ref.watch(vendorUnreadCountProvider);
     final isPanelOpen = ref.watch(vendorProfilePanelProvider);
 
@@ -123,7 +138,8 @@ class VendorScaffold extends ConsumerWidget {
     final isTabPage = location == RoutePaths.dashboard ||
         location == RoutePaths.bookings ||
         location == RoutePaths.services ||
-        location == RoutePaths.instahelp;
+        location == RoutePaths.instahelp ||
+        location == RoutePaths.earnings;
 
     void openPanel() =>
         ref.read(vendorProfilePanelProvider.notifier).state = true;
@@ -164,7 +180,7 @@ class VendorScaffold extends ConsumerWidget {
               ? _buildWideLayout(context, location, title, actions, unreadCount,
                   isPanelOpen, openProfilePanel, closePanel, isTabPage)
               : _buildNarrowLayout(context, location, title, actions,
-                  currentIndex, unreadCount, openProfilePanel, isTabPage),
+                  unreadCount, openProfilePanel, isTabPage),
         );
       },
     );
@@ -249,69 +265,59 @@ class VendorScaffold extends ConsumerWidget {
     );
   }
 
-  // ── Narrow layout: AppBar + body + bottom nav ─────────────────────────────────
+  // ── Narrow layout: drawer + top header with hamburger — mirrors admin DashboardShell ──
 
   Widget _buildNarrowLayout(
     BuildContext context,
     String location,
     String title,
     List<Widget>? actions,
-    int currentIndex,
     int unreadCount,
     VoidCallback openProfilePanel,
     bool isTabPage,
   ) {
     final canGoBack = !isTabPage;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: canGoBack
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                onPressed: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go(RoutePaths.dashboard);
-                  }
-                },
-              )
-            : null,
-        title: Text(title),
-        actions: [
-          ...?actions,
-          _NotificationBell(
+      backgroundColor: AppColors.background,
+      drawer: Builder(
+        builder: (ctx) => Drawer(
+          width: 220,
+          child: _VendorSidebarNav(
+            tabs: _tabs,
+            location: location,
+            isProfilePanelOpen: false,
+            onProfileTap: () {
+              Scaffold.of(ctx).closeDrawer();
+              openProfilePanel();
+            },
+            onNavigate: () => Scaffold.of(ctx).closeDrawer(),
+          ),
+        ),
+      ),
+      body: Column(
+        children: [
+          _VendorTopHeader(
+            title: title,
+            actions: actions,
             unreadCount: unreadCount,
-            onTap: () => showDialog(
+            showHamburger: !canGoBack,
+            onBack: canGoBack
+                ? () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go(RoutePaths.dashboard);
+                    }
+                  }
+                : null,
+            onNotifTap: () => showDialog(
               context: context,
               barrierColor: Colors.black12,
               builder: (_) => const VendorNotificationsPanelDialog(),
             ),
           ),
+          Expanded(child: child),
         ],
-      ),
-      body: child,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: currentIndex,
-        onDestinationSelected: (i) {
-          if (_tabs[i].path == RoutePaths.profile) {
-            openProfilePanel();
-          } else if (_tabs[i].path != location) {
-            context.go(_tabs[i].path);
-          }
-        },
-        backgroundColor: AppColors.surface,
-        indicatorColor: AppColors.primaryLight,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: _tabs
-            .map(
-              (t) => NavigationDestination(
-                icon: Icon(t.icon),
-                selectedIcon: Icon(t.selectedIcon),
-                label: t.label,
-              ),
-            )
-            .toList(),
       ),
     );
   }
@@ -519,6 +525,7 @@ class _VendorTopHeader extends StatelessWidget {
     required this.unreadCount,
     required this.onNotifTap,
     this.onBack,
+    this.showHamburger = false,
   });
 
   final String title;
@@ -526,12 +533,15 @@ class _VendorTopHeader extends StatelessWidget {
   final int unreadCount;
   final VoidCallback onNotifTap;
   final VoidCallback? onBack;
+  final bool showHamburger;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: (showHamburger || onBack != null) ? 8 : 24,
+      ),
       decoration: const BoxDecoration(
         color: AppColors.surface,
         border: Border(bottom: BorderSide(color: AppColors.border)),
@@ -545,8 +555,15 @@ class _VendorTopHeader extends StatelessWidget {
               color: AppColors.textPrimary,
               tooltip: 'Back',
             ),
-            const SizedBox(width: 4),
-          ],
+          ] else if (showHamburger)
+            Builder(
+              builder: (ctx) => IconButton(
+                icon: const Icon(Icons.menu_rounded),
+                color: AppColors.textPrimary,
+                tooltip: 'Open menu',
+                onPressed: () => Scaffold.of(ctx).openDrawer(),
+              ),
+            ),
           Expanded(
             child: Text(
               title,
@@ -953,6 +970,12 @@ class _VendorProfilePanelState extends ConsumerState<_VendorProfilePanel> {
           value: NumberFormat.currency(symbol: '₹', decimalDigits: 2)
               .format(profile.walletBalance),
           onTap: () => _pushRoute(RoutePaths.wallet),
+        ),
+        _PanelInfoRow(
+          icon: Icons.payments_outlined,
+          label: 'Earnings',
+          value: 'View all order earnings',
+          onTap: () => _pushRoute(RoutePaths.earnings),
         ),
         const SizedBox(height: 8),
         const Divider(height: 1, thickness: 1, color: AppColors.border),

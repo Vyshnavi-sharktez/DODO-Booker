@@ -29,11 +29,15 @@ class SettingsRepository {
     await _supabase.from('settings').upsert(rows, onConflict: 'setting_key');
   }
 
-  /// Calls the server-side purge function immediately and returns the number
-  /// of notification rows deleted.  Throws on RPC failure.
   Future<int> triggerNotificationPurge() async {
     final result = await _supabase.rpc('admin_trigger_notification_purge');
     final map = result as Map<String, dynamic>;
     return (map['notifications_deleted'] as num? ?? 0).toInt();
+  }
+
+  Future<int> triggerServiceRequestPurge() async {
+    final result = await _supabase.rpc('admin_trigger_service_request_purge');
+    final map = result as Map<String, dynamic>;
+    return (map['service_requests_deleted'] as num? ?? 0).toInt();
   }
 }

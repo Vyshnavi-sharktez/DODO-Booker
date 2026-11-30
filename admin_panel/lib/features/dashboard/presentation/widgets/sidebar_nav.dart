@@ -5,6 +5,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/rbac/permission_guard.dart';
 import '../../../../features/auth/application/providers/auth_provider.dart';
 import '../../../../features/app_branding/application/providers/app_branding_providers.dart';
+import '../../../../features/vendor_global_scheduling/presentation/providers/vendor_scheduling_providers.dart';
 
 // ── Data models ──────────────────────────────────────────────────────────────
 
@@ -44,7 +45,13 @@ const _kNotifications = _NavItem(
   label: 'Notifications',
   icon: Icons.campaign_rounded,
   route: '/dashboard/notifications',
-  requiredPermission: 'settings.manage',
+  requiredPermission: 'notification.read',
+);
+
+const _kSettings = _NavItem(
+  label: 'Settings',
+  icon: Icons.settings_rounded,
+  route: '/dashboard/settings',
 );
 
 // ── Grouped navigation structure ─────────────────────────────────────────────
@@ -58,13 +65,13 @@ const _kNavGroups = <_NavGroup>[
         label: 'RBAC',
         icon: Icons.admin_panel_settings_rounded,
         route: '/dashboard/rbac',
-        requiredPermission: 'rbac.manage',
+        requiredPermission: 'rbac.read',
       ),
       _NavItem(
         label: 'SEO',
         icon: Icons.travel_explore_rounded,
         route: '/dashboard/seo',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
     ],
   ),
@@ -76,25 +83,25 @@ const _kNavGroups = <_NavGroup>[
         label: 'Catalog',
         icon: Icons.layers_rounded,
         route: '/dashboard/catalog',
-        requiredPermission: 'category.view',
+        requiredPermission: 'catalog.read',
       ),
       _NavItem(
         label: 'Service Areas',
         icon: Icons.map_rounded,
         route: '/dashboard/service-availability-areas',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Add-ons',
         icon: Icons.extension_rounded,
         route: '/dashboard/addons',
-        requiredPermission: 'category.view',
+        requiredPermission: 'catalog.read',
       ),
       _NavItem(
         label: 'AMC Plans',
         icon: Icons.auto_mode_rounded,
         route: '/dashboard/amc-plans',
-        requiredPermission: 'category.view',
+        requiredPermission: 'catalog.read',
       ),
     ],
   ),
@@ -106,19 +113,19 @@ const _kNavGroups = <_NavGroup>[
         label: 'Bookings',
         icon: Icons.book_online_rounded,
         route: '/dashboard/bookings',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
       _NavItem(
         label: 'InstaHelp Orders',
         icon: Icons.flash_on_rounded,
         route: '/dashboard/instahelp-orders',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
       _NavItem(
         label: 'AMC Requests',
         icon: Icons.schedule_send_rounded,
         route: '/dashboard/amc-scheduling-requests',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
       _NavItem(
         label: 'Refund Requests',
@@ -130,7 +137,7 @@ const _kNavGroups = <_NavGroup>[
         label: 'Warranty Claims',
         icon: Icons.shield_rounded,
         route: '/dashboard/warranty-claims',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
       _NavItem(
         label: 'Restore Bin',
@@ -148,61 +155,67 @@ const _kNavGroups = <_NavGroup>[
         label: 'All Vendors',
         icon: Icons.store_rounded,
         route: '/dashboard/vendors',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'DODO Teams',
         icon: Icons.groups_rounded,
         route: '/dashboard/dodo-teams',
-        requiredPermission: 'dodo_team.view',
+        requiredPermission: 'dodo_team.read',
       ),
       _NavItem(
         label: 'Service Areas',
         icon: Icons.location_on_rounded,
         route: '/dashboard/service-areas',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'Vendor Payouts',
         icon: Icons.account_balance_wallet_rounded,
         route: '/dashboard/vendor-settlement',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'Service Requests',
         icon: Icons.post_add_rounded,
         route: '/dashboard/vendor-service-requests',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'Vendor Custom Services',
         icon: Icons.storefront_rounded,
         route: '/dashboard/vendor-catalog',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'Vendor InstaHelp',
         icon: Icons.flash_on_rounded,
         route: '/dashboard/vendor-instahelp',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
+      ),
+      _NavItem(
+        label: 'Vendor Scheduling',
+        icon: Icons.schedule_rounded,
+        route: '/dashboard/vendor-global-scheduling',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'Subscriptions',
         icon: Icons.workspace_premium_rounded,
         route: '/dashboard/vendor-subscriptions',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'Vendor Tiers',
         icon: Icons.layers_rounded,
         route: '/dashboard/vendor-tiers',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
       _NavItem(
         label: 'Vendor Root Categories',
         icon: Icons.category_rounded,
         route: '/dashboard/vendor-root-categories',
-        requiredPermission: 'vendor.view',
+        requiredPermission: 'vendor.read',
       ),
     ],
   ),
@@ -214,13 +227,13 @@ const _kNavGroups = <_NavGroup>[
         label: 'Customers',
         icon: Icons.people_rounded,
         route: '/dashboard/customers',
-        requiredPermission: 'customer.view',
+        requiredPermission: 'customer.read',
       ),
       _NavItem(
         label: 'Abandoned Carts',
         icon: Icons.shopping_cart_outlined,
         route: '/dashboard/abandoned-carts',
-        requiredPermission: 'customer.view',
+        requiredPermission: 'customer.read',
       ),
     ],
   ),
@@ -232,13 +245,13 @@ const _kNavGroups = <_NavGroup>[
         label: 'Loyalty',
         icon: Icons.stars_rounded,
         route: '/dashboard/loyalty',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Coupons',
         icon: Icons.local_offer_rounded,
         route: '/dashboard/coupons',
-        requiredPermission: 'coupon.view',
+        requiredPermission: 'coupon.read',
       ),
     ],
   ),
@@ -250,13 +263,13 @@ const _kNavGroups = <_NavGroup>[
         label: 'Global Schedule',
         icon: Icons.schedule_rounded,
         route: '/dashboard/global-scheduling',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'scheduling.read',
       ),
       _NavItem(
         label: 'Availability Blocks',
         icon: Icons.event_busy_rounded,
         route: '/dashboard/availability-blocks',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'scheduling.read',
       ),
     ],
   ),
@@ -268,25 +281,25 @@ const _kNavGroups = <_NavGroup>[
         label: 'Dispatch Analytics',
         icon: Icons.insights_rounded,
         route: '/dashboard/dispatch-analytics',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
       _NavItem(
         label: 'GPS Audit',
         icon: Icons.my_location_rounded,
         route: '/dashboard/gps-audit',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
       _NavItem(
         label: 'GPS Analytics',
         icon: Icons.analytics_rounded,
         route: '/dashboard/gps-analytics',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
       _NavItem(
         label: 'Warranty Analytics',
         icon: Icons.analytics_rounded,
         route: '/dashboard/warranty-analytics',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
     ],
   ),
@@ -298,73 +311,73 @@ const _kNavGroups = <_NavGroup>[
         label: 'Tax Settings',
         icon: Icons.receipt_long_rounded,
         route: '/dashboard/tax-settings',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Platform Commission',
         icon: Icons.percent_rounded,
         route: '/dashboard/commission',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Surge Fee',
         icon: Icons.bolt_rounded,
         route: '/dashboard/surge-fees',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Invoice Config',
         icon: Icons.receipt_long_rounded,
         route: '/dashboard/invoice-config',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Online Payments',
         icon: Icons.payment_rounded,
         route: '/dashboard/payment-config',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'UPI QR',
         icon: Icons.qr_code_rounded,
         route: '/dashboard/upi-config',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'WhatsApp Link',
         icon: Icons.chat_rounded,
         route: '/dashboard/whatsapp-config',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Support Bot',
         icon: Icons.smart_toy_rounded,
         route: '/dashboard/bot-config',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Push Notifications',
         icon: Icons.notifications_active_rounded,
         route: '/dashboard/push-config',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'SMS / OTP',
         icon: Icons.sms_rounded,
         route: '/dashboard/sms-config',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Landing Page',
         icon: Icons.web_rounded,
         route: '/dashboard/landing-page',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'App Branding',
         icon: Icons.palette_rounded,
         route: '/dashboard/app-branding',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Call Provider',
@@ -382,13 +395,12 @@ const _kNavGroups = <_NavGroup>[
         label: 'Cancellation Policy',
         icon: Icons.money_off_rounded,
         route: '/dashboard/cancellation-policy',
-        requiredPermission: 'settings.manage',
+        requiredPermission: 'settings.read',
       ),
       _NavItem(
         label: 'Settings',
         icon: Icons.settings_rounded,
         route: '/dashboard/settings',
-        requiredPermission: 'settings.manage',
       ),
     ],
   ),
@@ -400,13 +412,13 @@ const _kNavGroups = <_NavGroup>[
         label: 'Support Chat',
         icon: Icons.support_agent_rounded,
         route: '/dashboard/support',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'support.read',
       ),
       _NavItem(
         label: 'Call Sessions',
         icon: Icons.phone_in_talk_rounded,
         route: '/dashboard/call-sessions',
-        requiredPermission: 'booking.view',
+        requiredPermission: 'booking.read',
       ),
     ],
   ),
@@ -428,6 +440,13 @@ class _SidebarNavState extends ConsumerState<SidebarNav> {
   bool _isActive(String location, String route) {
     if (route == '/dashboard') return location == '/dashboard';
     return location.startsWith(route);
+  }
+
+  int? _badgeFor(String route) {
+    if (route == '/dashboard/vendor-global-scheduling') {
+      return ref.watch(pendingVendorSchedulingCountProvider).valueOrNull;
+    }
+    return null;
   }
 
   @override
@@ -475,13 +494,18 @@ class _SidebarNavState extends ConsumerState<SidebarNav> {
                   item: _kDashboard,
                   isActive: location == '/dashboard',
                 ),
-                if (ref.watch(hasPermissionProvider('settings.manage')))
+                if (ref.watch(hasPermissionProvider('notification.read')))
                   _NavTile(
                     item: _kNotifications,
                     isActive: _isActive(location, '/dashboard/notifications'),
                   ),
                 for (final group in _kNavGroups)
                   _buildGroup(group, location, effectiveExpanded, activeGroupLabels),
+                if (!ref.watch(hasPermissionProvider('settings.read')))
+                  _NavTile(
+                    item: _kSettings,
+                    isActive: _isActive(location, '/dashboard/settings'),
+                  ),
               ],
             ),
           ),
@@ -537,6 +561,7 @@ class _SidebarNavState extends ConsumerState<SidebarNav> {
             item: item,
             isActive: _isActive(location, item.route),
             isChild: true,
+            badgeCount: _badgeFor(item.route),
           ),
       ],
     );
@@ -657,10 +682,12 @@ class _NavTile extends StatefulWidget {
     required this.item,
     required this.isActive,
     this.isChild = false,
+    this.badgeCount,
   });
   final _NavItem item;
   final bool isActive;
   final bool isChild;
+  final int? badgeCount;
 
   @override
   State<_NavTile> createState() => _NavTileState();
@@ -738,6 +765,24 @@ class _NavTileState extends State<_NavTile> {
                   ),
                 ),
               ),
+              if (widget.badgeCount != null && widget.badgeCount! > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE65100),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${widget.badgeCount}',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
               if (active)
                 Container(
                   width: 6,

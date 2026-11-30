@@ -1,10 +1,12 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/services/connectivity_provider.dart';
 import 'core/services/local_notification_service.dart';
 import 'core/services/realtime_sync.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
+import 'core/widgets/no_internet_screen.dart';
 import 'features/notifications/services/notification_router.dart';
 import 'routes/app_router.dart';
 
@@ -72,6 +74,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeProvider);
+    final isOnline = ref.watch(isOnlineProvider);
 
     return MaterialApp.router(
       title: 'DODO Booker',
@@ -80,6 +83,10 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: appRouter,
+      builder: (context, child) {
+        if (!isOnline) return const NoInternetScreen();
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

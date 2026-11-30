@@ -17,14 +17,20 @@ import '../../domain/models/catalog_service.dart';
 import '../../domain/models/vendor_service_request_model.dart';
 import '../../../profile/presentation/providers/profile_provider.dart';
 import '../../../subscription/presentation/providers/subscription_provider.dart';
+import '../../../serving_areas/presentation/providers/serving_areas_provider.dart';
 import '../providers/services_provider.dart';
 import '../widgets/service_card.dart';
+import '../widgets/vendor_availability_dialog.dart';
 import '../widgets/vendor_search_bar.dart';
 import '../widgets/service_content_widgets.dart';
+import '../../data/datasources/services_remote_datasource.dart';
 import '../widgets/vendor_category_picker.dart';
+import '../widgets/vendor_hierarchy_tree.dart';
 import '../widgets/vendor_service_config_dialog.dart';
+import '../../domain/models/catalog_node.dart';
 import '../../domain/models/vendor_category_model.dart';
 import 'vendor_service_detail_dialog.dart';
+import 'dodo_services_sheet.dart';
 
 // ── Category palette — assigned by root-category sort index ───────────────────
 const _kCatColors = [
@@ -129,6 +135,61 @@ _CatalogNode _buildCatalogTree(
   return root;
 }
 
+/// Tree node for Custom Services (vendor_service_requests).
+class _CustomSvcNode {
+  _CustomSvcNode(this.name);
+  final String name;
+  final Map<String, _CustomSvcNode> children = {};
+  final List<VendorServiceRequestModel> leafServices = [];
+  int get totalCount =>
+      leafServices.length +
+      children.values.fold(0, (s, n) => s + n.totalCount);
+  List<VendorServiceRequestModel> get allServices => [
+        ...leafServices,
+        for (final c in children.values) ...c.allServices,
+      ];
+}
+
+/// Builds a hierarchy for custom services using the DODO catalog tree.
+/// Services with [sourceCatalogNodeId] are placed under their catalog ancestor
+/// path; services without it fall back to their vendor category name.
+_CustomSvcNode _buildCustomServicesTree(
+  List<VendorServiceRequestModel> services,
+  Map<String, CatalogNode> nodesById,
+  Map<String, String> catNameMap,
+) {
+  final root = _CustomSvcNode('__root__');
+  for (final svc in services) {
+    List<String> path;
+    if (svc.sourceCatalogNodeId != null) {
+      final sourceNode = nodesById[svc.sourceCatalogNodeId];
+      if (sourceNode != null) {
+        final ancestors = <String>[];
+        String? parentId = sourceNode.parentId;
+        for (int i = 0; i < 20 && parentId != null; i++) {
+          final parent = nodesById[parentId];
+          if (parent == null) break;
+          ancestors.insert(0, parent.name);
+          parentId = parent.parentId;
+        }
+        path = ancestors.isEmpty ? ['Other'] : ancestors;
+      } else {
+        path = [catNameMap[svc.vendorCategoryId ?? ''] ?? 'Other'];
+      }
+    } else {
+      path = svc.vendorCategoryId != null
+          ? [catNameMap[svc.vendorCategoryId!] ?? 'Uncategorized']
+          : ['Uncategorized'];
+    }
+    var node = root;
+    for (final segment in path) {
+      node = node.children.putIfAbsent(segment, () => _CustomSvcNode(segment));
+    }
+    node.leafServices.add(svc);
+  }
+  return root;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Page
 // ─────────────────────────────────────────────────────────────────────────────
@@ -143,25 +204,33 @@ class ServicesPage extends ConsumerStatefulWidget {
 }
 
 class _ServicesPageState extends ConsumerState<ServicesPage> {
-  late int _tab; // 0 = My Services, 1 = All Services, 2 = My Requests
+  late int _tab; // 0 = Added Commission, 1 = Commissioned Services (inner tabs within Commissioned Services)
+  late int _mainTab; // 0 = Commissioned Services, 1 = My Services
+  int _myServicesTab = 0; // 0 = Custom Services, 1 = Questions, 2 = My Requests
   final Set<String> _addingIds = {};
   final Set<String> _bulkAddingKeys = {};
-  final Set<String> _expandedMyParents = {}; // serviceId of expanded parent rows in My Services
+  final Set<String> _expandedMyParents = {};
 
   // Wide-only state
   String _selectedCategory = ''; // root category name filter; '' = all
   final TextEditingController _searchCtrl = TextEditingController();
 
+  // Custom Services search (shared between wide and narrow)
+  final TextEditingController _customSearchCtrl = TextEditingController();
+  String _customSearch = '';
+
   @override
   void initState() {
     super.initState();
     _tab = widget.initialTab;
+    _mainTab = widget.initialSubTab.clamp(0, 1);
     _searchCtrl.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _customSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -178,60 +247,204 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     // catalogAsync also resolves, so an empty map during loading is fine.
     final parentOf = ref.watch(catalogParentMapProvider).valueOrNull ?? const {};
 
+    final vendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final pendingQuestionsCount = vendorId.isEmpty
+        ? 0
+        : ref
+                .watch(vendorQuestionsNotifierProvider(vendorId))
+                .valueOrNull
+                ?.where((q) => q.isPending)
+                .length ??
+            0;
+    final customCount =
+        requestsAsync.valueOrNull?.where((r) => r.isActiveCustomService).length ?? 0;
+
+    final allReqs = requestsAsync.valueOrNull ?? const <VendorServiceRequestModel>[];
+    final vendorCats = ref.watch(myVendorCategoriesProvider).valueOrNull ?? const [];
+    final catalogNodes = ref.watch(catalogTreeForVendorProvider).valueOrNull ?? const [];
+    final vcnNodes = vendorId.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : (ref.watch(_vendorCatalogTreeMapProvider(vendorId)).valueOrNull ?? const []);
+    final groupedReqs = _buildVendorRequestGroups(
+      all: allReqs,
+      vendorCats: vendorCats,
+      catalogNodes: catalogNodes,
+      vcnNodes: vcnNodes,
+    );
+    final requestsCount = groupedReqs.length;
+
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _WideToolbar(
-            tab: _tab,
-            myCount: vendorAsync.valueOrNull?.length ?? 0,
-            allCount: catalogAsync.valueOrNull?.length ?? 0,
-            requestCount: requestsAsync.valueOrNull
-                    ?.where((r) => !r.isActiveCustomService)
-                    .length ??
-                0,
-            searchCtrl: _searchCtrl,
-            onTabSelect: (i) => setState(() {
-              _tab = i;
-              _selectedCategory = '';
-              _searchCtrl.clear();
+          _MainTabBar(
+            selected: _mainTab,
+            commissionedCount: vendorAsync.valueOrNull?.length ?? 0,
+            myServicesCount: customCount,
+            onSelect: (i) => setState(() {
+              _mainTab = i;
+              if (i == 0) { _customSearch = ''; _customSearchCtrl.clear(); }
             }),
-            onCreateService: () => _showCreateServiceDialog(context),
           ),
-          if (_tab == 1)
-            _CategoryChipsBar(
-              catalog: catalogAsync.valueOrNull ?? [],
-              parentOf: parentOf,
-              selected: _selectedCategory,
-              onSelect: (cat) => setState(() => _selectedCategory = cat),
+          if (_mainTab == 0)
+            _WideToolbar(
+              tab: _tab,
+              myCount: vendorAsync.valueOrNull?.length ?? 0,
+              allCount: catalogAsync.valueOrNull?.length ?? 0,
+              requestCount: 0,
+              searchCtrl: _searchCtrl,
+              onTabSelect: (i) => setState(() {
+                _tab = i;
+                _selectedCategory = '';
+                _searchCtrl.clear();
+              }),
+              onCreateService: () => _showCreateServiceDialog(context),
+              showTabs: true,
+              showSearch: _tab == 0,
+              showCreate: false,
+            ),
+          if (_mainTab == 1)
+            _MyServicesInnerTabBar(
+              selected: _myServicesTab,
+              questionsCount: pendingQuestionsCount,
+              requestsCount: requestsCount,
+              onSelect: (i) => setState(() {
+                _myServicesTab = i;
+                if (i != 0) { _customSearch = ''; _customSearchCtrl.clear(); }
+              }),
+              trailing: _myServicesTab == 0
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 200,
+                            height: 32,
+                            child: TextField(
+                              controller: _customSearchCtrl,
+                              onChanged: (v) =>
+                                  setState(() => _customSearch = v),
+                              decoration: InputDecoration(
+                                hintText: 'Search...',
+                                prefixIcon: const Icon(
+                                    Icons.search_rounded,
+                                    size: 17),
+                                isDense: true,
+                                contentPadding:
+                                    const EdgeInsets.symmetric(
+                                        vertical: 7, horizontal: 10),
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                    borderSide: const BorderSide(
+                                        color: AppColors.border)),
+                                enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                    borderSide: const BorderSide(
+                                        color: AppColors.border)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 32,
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  _showDodoServicesSheet(context),
+                              icon: const Icon(Icons.grid_view_rounded,
+                                  size: 14),
+                              label: const Text('Available Services'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.textPrimary,
+                                side: const BorderSide(
+                                    color: AppColors.border),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8)),
+                                textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : null,
             ),
           Expanded(
-            child: IndexedStack(
-              index: _tab,
-              children: [
-                _MyServicesWide(
-                  vendorAsync: vendorAsync,
-                  onSwitchToAll: () => setState(() => _tab = 1),
-                  expandedMyParents: _expandedMyParents,
-                  onToggleMyParent: (sid) => setState(() =>
-                    _expandedMyParents.contains(sid)
-                      ? _expandedMyParents.remove(sid)
-                      : _expandedMyParents.add(sid)),
-                  initialSubTab: widget.initialSubTab,
-                ),
-                _AllServicesWide(
-                  catalogAsync: catalogAsync,
-                  vendorAsync: vendorAsync,
-                  parentOf: parentOf,
-                  addingIds: _addingIds,
-                  bulkAddingKeys: _bulkAddingKeys,
-                  onAdd: _addService,
-                  onAddAll: _addAll,
-                  selectedCategory: _selectedCategory,
-                  searchQuery: _searchCtrl.text.trim(),
-                ),
-                _MyRequestsWide(requestsAsync: requestsAsync),
-              ],
-            ),
+            child: _mainTab == 0
+                ? _tab == 0
+                    ? _AllServicesWide(
+                        catalogAsync: catalogAsync,
+                        vendorAsync: vendorAsync,
+                        parentOf: parentOf,
+                        addingIds: _addingIds,
+                        bulkAddingKeys: _bulkAddingKeys,
+                        onAdd: _addService,
+                        onAddAll: _addAll,
+                        selectedCategory: _selectedCategory,
+                        searchQuery: _searchCtrl.text.trim(),
+                      )
+                    : _MyServicesWide(
+                        vendorAsync: vendorAsync,
+                        onSwitchToAll: () => setState(() { _tab = 0; }),
+                        expandedMyParents: _expandedMyParents,
+                        onToggleMyParent: (sid) => setState(() =>
+                          _expandedMyParents.contains(sid)
+                            ? _expandedMyParents.remove(sid)
+                            : _expandedMyParents.add(sid)),
+                        onCreateService: (names, ids) =>
+                            _showCreateServiceDialog(context,
+                                initialPathNames: names,
+                                initialPathIds: ids),
+                        onBrowseAvailableServices: () =>
+                            _showDodoServicesSheet(context),
+                        onAddServiceToCatalogNode: ({
+                          required sourceCatalogNodeId,
+                          required vendorNodeId,
+                          required vendorCategoryId,
+                          required pathNames,
+                        }) =>
+                            _showCreateServiceDialog(context,
+                                sourceCatalogNodeId: sourceCatalogNodeId,
+                                vendorNodeId: vendorNodeId,
+                                vendorCategoryId: vendorCategoryId,
+                                initialPathNames: pathNames),
+                        subTab: 0,
+                        customSearch: '',
+                      )
+                : _myServicesTab == 2
+                    ? _MyRequestsWide(requestsAsync: requestsAsync)
+                    : _MyServicesWide(
+                        vendorAsync: vendorAsync,
+                        onSwitchToAll: () => setState(() { _mainTab = 0; _tab = 0; }),
+                        expandedMyParents: _expandedMyParents,
+                        onToggleMyParent: (sid) => setState(() =>
+                          _expandedMyParents.contains(sid)
+                            ? _expandedMyParents.remove(sid)
+                            : _expandedMyParents.add(sid)),
+                        onCreateService: (names, ids) =>
+                            _showCreateServiceDialog(context,
+                                initialPathNames: names,
+                                initialPathIds: ids),
+                        onBrowseAvailableServices: () =>
+                            _showDodoServicesSheet(context),
+                        onAddServiceToCatalogNode: ({
+                          required sourceCatalogNodeId,
+                          required vendorNodeId,
+                          required vendorCategoryId,
+                          required pathNames,
+                        }) =>
+                            _showCreateServiceDialog(context,
+                                sourceCatalogNodeId: sourceCatalogNodeId,
+                                vendorNodeId: vendorNodeId,
+                                vendorCategoryId: vendorCategoryId,
+                                initialPathNames: pathNames),
+                        subTab: _myServicesTab + 1,
+                        customSearch: _customSearch,
+                      ),
           ),
         ],
       );
@@ -239,68 +452,139 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
 
   Widget _buildNarrow() {
     final requestsAsync = ref.watch(myServiceRequestsProvider);
+    final vendorAsync = ref.watch(vendorServicesProvider);
+    final narrowVendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final narrowPendingQuestionsCount = narrowVendorId.isEmpty
+        ? 0
+        : ref
+                .watch(vendorQuestionsNotifierProvider(narrowVendorId))
+                .valueOrNull
+                ?.where((q) => q.isPending)
+                .length ??
+            0;
+    final narrowCustomCount =
+        requestsAsync.valueOrNull?.where((r) => r.isActiveCustomService).length ?? 0;
+
+    final allReqs = requestsAsync.valueOrNull ?? const <VendorServiceRequestModel>[];
+    final vendorCats = ref.watch(myVendorCategoriesProvider).valueOrNull ?? const [];
+    final catalogNodes = ref.watch(catalogTreeForVendorProvider).valueOrNull ?? const [];
+    final vcnNodes = narrowVendorId.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : (ref.watch(_vendorCatalogTreeMapProvider(narrowVendorId)).valueOrNull ?? const []);
+    final narrowRequestsCount = _buildVendorRequestGroups(
+      all: allReqs,
+      vendorCats: vendorCats,
+      catalogNodes: catalogNodes,
+      vcnNodes: vcnNodes,
+    ).length;
+
     return Column(
       children: [
-        // Search bar + Create Service row (hidden on My Requests tab).
-        if (_tab != 2)
+        _MainTabBar(
+          selected: _mainTab,
+          commissionedCount: vendorAsync.valueOrNull?.length ?? 0,
+          myServicesCount: narrowCustomCount,
+          onSelect: (i) => setState(() {
+            _mainTab = i;
+            if (i == 0) { _customSearch = ''; _customSearchCtrl.clear(); }
+          }),
+        ),
+        if (_mainTab == 1)
+          _MyServicesInnerTabBar(
+            selected: _myServicesTab,
+            questionsCount: narrowPendingQuestionsCount,
+            requestsCount: narrowRequestsCount,
+            onSelect: (i) => setState(() {
+              _myServicesTab = i;
+              if (i != 0) { _customSearch = ''; _customSearchCtrl.clear(); }
+            }),
+          ),
+        // Search bar row — shown on Commissioned Services and My Services > Services only
+        if (_mainTab == 0 || (_mainTab == 1 && _myServicesTab == 0))
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Row(
               children: [
                 Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => showVendorSearchModal(
-                      context,
-                      _tab == 0
-                          ? VendorSearchMode.myServices
-                          : VendorSearchMode.allServices,
-                    ),
-                    child: Container(
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.background,
-                        borderRadius: BorderRadius.circular(100),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        children: const [
-                          Icon(Icons.search_rounded,
-                              size: 17, color: AppColors.textHint),
-                          SizedBox(width: 8),
-                          Text(
-                            'Search services...',
-                            style: TextStyle(
-                                fontSize: 13.5, color: AppColors.textHint),
+                  child: _mainTab == 1
+                      ? TextField(
+                          controller: _customSearchCtrl,
+                          onChanged: (v) =>
+                              setState(() => _customSearch = v),
+                          decoration: InputDecoration(
+                            hintText: 'Search custom services...',
+                            prefixIcon: const Icon(Icons.search_rounded,
+                                size: 17, color: AppColors.textHint),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                                vertical: 10, horizontal: 12),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(100),
+                                borderSide: const BorderSide(
+                                    color: AppColors.border)),
+                            enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(100),
+                                borderSide: const BorderSide(
+                                    color: AppColors.border)),
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
+                        )
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => showVendorSearchModal(
+                            context,
+                            _tab == 1
+                                ? VendorSearchMode.myServices
+                                : VendorSearchMode.allServices,
+                          ),
+                          child: Container(
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: AppColors.background,
+                              borderRadius: BorderRadius.circular(100),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            child: Row(
+                              children: const [
+                                Icon(Icons.search_rounded,
+                                    size: 17, color: AppColors.textHint),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Search services...',
+                                  style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: AppColors.textHint),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                 ),
-                if (_tab == 0) ...[
+                if (_mainTab == 1) ...[
                   const SizedBox(width: 8),
                   GestureDetector(
-                    onTap: () => _showCreateServiceDialog(context),
+                    onTap: () => _showDodoServicesSheet(context),
                     child: Container(
                       height: 40,
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
-                        color: Colors.black,
                         borderRadius: BorderRadius.circular(100),
+                        border: Border.all(color: AppColors.border),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: const [
-                          Icon(Icons.add_rounded, size: 16, color: Colors.white),
+                          Icon(Icons.grid_view_rounded,
+                              size: 15,
+                              color: AppColors.textPrimary),
                           SizedBox(width: 5),
                           Text(
-                            'Create Service',
+                            'Available Services',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: Colors.white,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                         ],
@@ -311,23 +595,62 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
               ],
             ),
           ),
-        _NarrowTabSwitcher(
-            selected: _tab, onSelect: (i) => setState(() => _tab = i)),
+        if (_mainTab == 0)
+          _NarrowTabSwitcher(
+              selected: _tab,
+              onSelect: (i) => setState(() { _tab = i; _selectedCategory = ''; })),
         Expanded(
-          child: IndexedStack(
-            index: _tab,
-            children: [
-              _MyServicesNarrow(
-                  onSwitchToAllServices: () => setState(() => _tab = 1),
-                  initialSubTab: widget.initialSubTab),
-              _AllServicesNarrow(
-                  addingIds: _addingIds,
-                  bulkAddingKeys: _bulkAddingKeys,
-                  onAdd: _addService,
-                  onAddAll: _addAll),
-              _MyRequestsNarrow(requestsAsync: requestsAsync),
-            ],
-          ),
+          child: _mainTab == 0
+              ? _tab == 0
+                  ? _AllServicesNarrow(
+                      addingIds: _addingIds,
+                      bulkAddingKeys: _bulkAddingKeys,
+                      onAdd: _addService,
+                      onAddAll: _addAll)
+                  : _MyServicesNarrow(
+                      onSwitchToAllServices: () => setState(() { _mainTab = 0; _tab = 0; }),
+                      onCreateService: (names, ids) =>
+                          _showCreateServiceDialog(context,
+                              initialPathNames: names,
+                              initialPathIds: ids),
+                      onBrowseAvailableServices: () =>
+                          _showDodoServicesSheet(context),
+                      onAddServiceToCatalogNode: ({
+                        required sourceCatalogNodeId,
+                        required vendorNodeId,
+                        required vendorCategoryId,
+                        required pathNames,
+                      }) =>
+                          _showCreateServiceDialog(context,
+                              sourceCatalogNodeId: sourceCatalogNodeId,
+                              vendorNodeId: vendorNodeId,
+                              vendorCategoryId: vendorCategoryId,
+                              initialPathNames: pathNames),
+                      subTab: 0,
+                      customSearch: '')
+              : _myServicesTab == 2
+                  ? _MyRequestsNarrow(requestsAsync: requestsAsync)
+                  : _MyServicesNarrow(
+                      onSwitchToAllServices: () => setState(() { _mainTab = 0; _tab = 0; }),
+                      onCreateService: (names, ids) =>
+                          _showCreateServiceDialog(context,
+                              initialPathNames: names,
+                              initialPathIds: ids),
+                      onBrowseAvailableServices: () =>
+                          _showDodoServicesSheet(context),
+                      onAddServiceToCatalogNode: ({
+                        required sourceCatalogNodeId,
+                        required vendorNodeId,
+                        required vendorCategoryId,
+                        required pathNames,
+                      }) =>
+                          _showCreateServiceDialog(context,
+                              sourceCatalogNodeId: sourceCatalogNodeId,
+                              vendorNodeId: vendorNodeId,
+                              vendorCategoryId: vendorCategoryId,
+                              initialPathNames: pathNames),
+                      subTab: _myServicesTab + 1,
+                      customSearch: _customSearch),
         ),
       ],
     );
@@ -423,8 +746,15 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     }
   }
 
-  void _showCreateServiceDialog(BuildContext context) {
-    final sub = ref.read(mySubscriptionProvider).valueOrNull;
+  Future<void> _showCreateServiceDialog(BuildContext context, {
+    List<String> initialPathNames = const [],
+    List<String?> initialPathIds = const [],
+    String? sourceCatalogNodeId,
+    String? vendorNodeId,
+    String? vendorCategoryId,
+  }) async {
+    final sub = await ref.refresh(mySubscriptionProvider.future);
+    if (!mounted) return;
     if (sub == null || !sub.isActive) {
       showDialog<void>(
         context: context,
@@ -486,10 +816,110 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       );
       return;
     }
+    // Gate: plan must allow custom services and limit not reached
+    if (sub.plan?.isMaxCustomServicesEnabled == false) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Plan Restriction'),
+          content: const Text(
+              'Custom service creation is not included in your current plan.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                context.push(RoutePaths.browsePlans);
+              },
+              child: const Text('Upgrade Plan'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     showDialog<void>(
       context: context,
-      builder: (_) => const _CreateServiceDialog(),
+      builder: (_) => _CreateServiceDialog(
+        initialPathNames: initialPathNames,
+        initialPathIds: initialPathIds,
+        sourceCatalogNodeId: sourceCatalogNodeId,
+        vendorNodeId: vendorNodeId,
+        vendorCategoryId: vendorCategoryId,
+      ),
     );
+  }
+
+  Future<void> _showDodoServicesSheet(BuildContext context) async {
+    final sub = await ref.refresh(mySubscriptionProvider.future);
+    if (!mounted) return;
+
+    // Gate 1: active subscription required
+    if (sub == null || !sub.isActive) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          titlePadding: const EdgeInsets.fromLTRB(24, 16, 8, 0),
+          title: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(child: Text('Not included in your plan')),
+              IconButton(
+                icon: const Icon(Icons.close_rounded, size: 20),
+                onPressed: () => Navigator.of(ctx).pop(),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+              ),
+            ],
+          ),
+          content: const Text(
+            'An active subscription is required to add DODO services to your catalog.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                context.push(RoutePaths.browsePlans);
+              },
+              child: const Text('Browse Plans'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    // Gate 2: plan must allow custom services
+    if (sub.plan?.isMaxCustomServicesEnabled == false) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Plan Restriction'),
+          content: const Text(
+            'Adding DODO services to your catalog is not included in your current plan.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                context.push(RoutePaths.browsePlans);
+              },
+              child: const Text('Upgrade Plan'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    await showDodoServicesSheet(context);
   }
 
 }
@@ -507,6 +937,9 @@ class _WideToolbar extends StatelessWidget {
     required this.searchCtrl,
     required this.onTabSelect,
     required this.onCreateService,
+    this.showTabs = true,
+    this.showCreate = true,
+    this.showSearch = true,
   });
 
   final int tab;
@@ -516,6 +949,9 @@ class _WideToolbar extends StatelessWidget {
   final TextEditingController searchCtrl;
   final void Function(int) onTabSelect;
   final VoidCallback onCreateService;
+  final bool showTabs;
+  final bool showCreate;
+  final bool showSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -526,87 +962,84 @@ class _WideToolbar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _TabPill(
-            label: 'My Services',
-            count: myCount,
-            isSelected: tab == 0,
-            onTap: () => onTabSelect(0),
-          ),
-          const SizedBox(width: 8),
-          _TabPill(
-            label: 'All Services',
-            count: allCount,
-            isSelected: tab == 1,
-            onTap: () => onTabSelect(1),
-          ),
-          const SizedBox(width: 8),
-          _TabPill(
-            label: 'My Requests',
-            count: requestCount,
-            isSelected: tab == 2,
-            onTap: () => onTabSelect(2),
-          ),
+          if (showTabs) ...[
+            _TabPill(
+              label: 'Commissioned Services',
+              count: allCount,
+              isSelected: tab == 0,
+              onTap: () => onTabSelect(0),
+            ),
+            const SizedBox(width: 8),
+            _TabPill(
+              label: 'My Commissioned Services',
+              count: myCount,
+              isSelected: tab == 1,
+              onTap: () => onTabSelect(1),
+            ),
+          ],
           const Spacer(),
-          SizedBox(
-            width: 260,
-            height: 38,
-            child: TextField(
-              controller: searchCtrl,
-              style:
-                  const TextStyle(fontSize: 13, color: AppColors.textPrimary),
-              decoration: InputDecoration(
-                hintText: 'Search services...',
-                hintStyle:
-                    const TextStyle(fontSize: 13, color: AppColors.textHint),
-                prefixIcon: const Icon(Icons.search_rounded,
-                    size: 18, color: AppColors.textHint),
-                suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: searchCtrl,
-                  builder: (_, val, _) => val.text.isEmpty
-                      ? const SizedBox.shrink()
-                      : GestureDetector(
-                          onTap: searchCtrl.clear,
-                          child: const Icon(Icons.close_rounded,
-                              size: 16, color: AppColors.textHint),
-                        ),
-                ),
-                filled: true,
-                fillColor: AppColors.background,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AppColors.primary),
+          if (showSearch) ...[
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 260,
+              height: 38,
+              child: TextField(
+                controller: searchCtrl,
+                style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                decoration: InputDecoration(
+                  hintText: 'Search services...',
+                  hintStyle: const TextStyle(fontSize: 13, color: AppColors.textHint),
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      size: 18, color: AppColors.textHint),
+                  suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: searchCtrl,
+                    builder: (_, val, _) => val.text.isEmpty
+                        ? const SizedBox.shrink()
+                        : GestureDetector(
+                            onTap: searchCtrl.clear,
+                            child: const Icon(Icons.close_rounded,
+                                size: 16, color: AppColors.textHint),
+                          ),
+                  ),
+                  filled: true,
+                  fillColor: AppColors.background,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AppColors.primary),
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 148,
-            height: 38,
-            child: FilledButton.icon(
-              onPressed: onCreateService,
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Create Service'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-                textStyle: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600),
+          ],
+          if (showTabs) const SizedBox(width: 8),
+          if (showCreate)
+            SizedBox(
+              width: 148,
+              height: 38,
+              child: FilledButton.icon(
+                onPressed: onCreateService,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('Create Service'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
+                  textStyle: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -824,13 +1257,13 @@ class _AllServicesWide extends StatelessWidget {
           onRefresh: () async {},
           child: ListView.builder(
             key: const PageStorageKey<String>('vendor_services_list'),
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(16),
             itemCount: rootEntries.length,
             itemBuilder: (_, i) {
               final entry = rootEntries[i];
               final catColor = _kCatColors[i % _kCatColors.length];
               return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: 4),
                 child: _AllWideTreeSection(
                   node: entry.value,
                   catColor: catColor,
@@ -916,7 +1349,7 @@ class _AllWideTreeSectionState extends State<_AllWideTreeSection> {
           ),
         if (hasLeaves) ...[
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: const [
                 Expanded(flex: 3, child: _ColHeader('SERVICE NAME')),
@@ -958,7 +1391,7 @@ class _AllWideTreeSectionState extends State<_AllWideTreeSection> {
       return Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppColors.border),
         ),
         clipBehavior: Clip.antiAlias,
@@ -974,26 +1407,26 @@ class _AllWideTreeSectionState extends State<_AllWideTreeSection> {
                         : () => setState(() => _expanded = !_expanded),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 15),
+                          horizontal: 12, vertical: 10),
                       child: Row(
                         children: [
                           Container(
-                            width: 34,
-                            height: 34,
+                            width: 28,
+                            height: 28,
                             decoration: BoxDecoration(
                               color: widget.catColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(6),
                             ),
                             child: Icon(_iconForCategory(node.name),
-                                size: 17, color: widget.catColor),
+                                size: 16, color: widget.catColor),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               node.name,
                               style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.textPrimary,
                               ),
                             ),
@@ -1001,17 +1434,17 @@ class _AllWideTreeSectionState extends State<_AllWideTreeSection> {
                           Text(
                             '$totalCount services',
                             style: const TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 color: AppColors.textSecondary),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
                           if (!widget.autoExpand)
                             AnimatedRotation(
                               turns: isExpanded ? 0.5 : 0,
                               duration: const Duration(milliseconds: 200),
                               child: const Icon(
                                   Icons.keyboard_arrow_down_rounded,
-                                  size: 20,
+                                  size: 18,
                                   color: AppColors.textHint),
                             ),
                         ],
@@ -1028,7 +1461,7 @@ class _AllWideTreeSectionState extends State<_AllWideTreeSection> {
                   onTap: () =>
                       widget.onAddAll(bulkKey, allLeaves, widget.assignedIds),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
               ],
             ),
             if (isExpanded) ...[
@@ -1053,25 +1486,26 @@ class _AllWideTreeSectionState extends State<_AllWideTreeSection> {
                     : () => setState(() => _expanded = !_expanded),
                 child: Padding(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Row(
                     children: [
-                      SizedBox(width: (widget.depth - 1) * 12.0),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: AppColors.textHint,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
+                      SizedBox(width: (widget.depth - 1) * 16.0),
+                      AnimatedRotation(
+                        turns: isExpanded ? 0.25 : 0,
+                        duration: const Duration(milliseconds: 150),
+                        child: const Icon(Icons.chevron_right,
+                            size: 16, color: AppColors.textSecondary),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 6),
+                      Icon(_iconForCategory(node.name),
+                          size: 15, color: AppColors.textSecondary),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           node.name,
                           style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
                             color: AppColors.textPrimary,
                           ),
                         ),
@@ -1079,16 +1513,9 @@ class _AllWideTreeSectionState extends State<_AllWideTreeSection> {
                       Text(
                         '$totalCount services',
                         style: const TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary),
+                            fontSize: 11.5, color: AppColors.textSecondary),
                       ),
-                      const SizedBox(width: 10),
-                      if (!widget.autoExpand)
-                        AnimatedRotation(
-                          turns: isExpanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 200),
-                          child: const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 18, color: AppColors.textHint),
-                        ),
+                      const SizedBox(width: 8),
                     ],
                   ),
                 ),
@@ -1157,7 +1584,7 @@ class _ServiceRowState extends State<_ServiceRow> {
       cursor: SystemMouseCursors.click,
       child: Container(
         color: Colors.transparent,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -1305,32 +1732,41 @@ class _MyServicesWide extends ConsumerStatefulWidget {
     required this.onSwitchToAll,
     required this.expandedMyParents,
     required this.onToggleMyParent,
-    this.initialSubTab = 0,
+    required this.onCreateService,
+    this.onBrowseAvailableServices,
+    this.onAddServiceToCatalogNode,
+    this.subTab = 0,
+    this.customSearch = '',
   });
 
   final AsyncValue<List<AssignedService>> vendorAsync;
   final VoidCallback onSwitchToAll;
   final Set<String> expandedMyParents;
   final void Function(String) onToggleMyParent;
-  final int initialSubTab;
+  final void Function(List<String> pathNames, List<String?> pathIds) onCreateService;
+  final VoidCallback? onBrowseAvailableServices;
+  final void Function({
+    required String? sourceCatalogNodeId,
+    required String? vendorNodeId,
+    required String? vendorCategoryId,
+    required List<String> pathNames,
+  })? onAddServiceToCatalogNode;
+  final int subTab;
+  final String customSearch;
 
   @override
   ConsumerState<_MyServicesWide> createState() => _MyServicesWideState();
 }
 
 class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
-  late int _subTab;
-
-  @override
-  void initState() {
-    super.initState();
-    _subTab = widget.initialSubTab;
-  }
-
   @override
   Widget build(BuildContext context) {
     final allRequests = ref.watch(myServiceRequestsProvider).valueOrNull ?? [];
     final vendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final subEnabled = ref.watch(subscriptionEnabledProvider);
+    final activeSub = ref.watch(mySubscriptionProvider).valueOrNull;
+    final hasActiveSub = !subEnabled || (activeSub?.isActive == true);
+    final serviceLimit = subEnabled ? activeSub?.plan?.maxCustomServices : null;
     final parentOf =
         ref.watch(catalogParentMapProvider).valueOrNull ?? const <String, String?>{};
 
@@ -1338,44 +1774,37 @@ class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
         allRequests.where((r) => r.isActiveCustomService).toList();
 
     final pendingActionFor = {
-      // Pending price_change, slot_config or legacy delete_service rows (via parentRequestId)
+      // Pending price_change, slot_config, disable_request or legacy delete_service rows (via parentRequestId)
       ...allRequests
-          .where((r) => (r.isPriceChange || r.isDeleteService || r.isSlotConfig) && r.isPending)
+          .where((r) =>
+              (r.isPriceChange ||
+               r.isDeleteService ||
+               r.isSlotConfig ||
+               r.isDisableRequest) &&
+              r.isPending)
           .map((r) => r.parentRequestId)
           .whereType<String>(),
       // Inline deletion: the service itself is pending admin review
       ...customServices.where((r) => r.isPendingDeletion).map((r) => r.id),
+      // Pending new_service (cloned DODO services awaiting admin approval)
+      ...allRequests.where((r) => r.isNewService && r.isPending).map((r) => r.id),
     };
 
     final vendorCategories =
         ref.watch(myVendorCategoriesProvider).valueOrNull ?? [];
     final catNameMap = {for (final c in vendorCategories) c.id: c.name};
 
-    final pendingQuestionsCount = vendorId.isEmpty
-        ? 0
-        : ref
-                .watch(vendorQuestionsNotifierProvider(vendorId))
-                .valueOrNull
-                ?.where((q) => q.isPending)
-                .length ??
-            0;
+    final catalogTreeNodes =
+        ref.watch(catalogTreeForVendorProvider).valueOrNull ?? const [];
+    final nodesById = {for (final n in catalogTreeNodes) n.id: n};
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // ── Sub-tab bar ──────────────────────────────────────────────────────
-        _MyServicesSubTabBar(
-          selected: _subTab,
-          dodoCount: widget.vendorAsync.valueOrNull?.length ?? 0,
-          customCount: customServices.length,
-          questionsCount: pendingQuestionsCount,
-          onSelect: (i) => setState(() => _subTab = i),
-        ),
-
         // ── Content ─────────────────────────────────────────────────────────
         Expanded(
           child: IndexedStack(
-            index: _subTab,
+            index: widget.subTab,
             children: [
               // ── 0: DODO Services ──────────────────────────────────────────
               widget.vendorAsync.when(
@@ -1391,8 +1820,8 @@ class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
                       icon: Icons.home_repair_service_outlined,
                       title: 'No DODO services yet',
                       subtitle:
-                          'Browse All Services to add catalog services you offer.',
-                      actionLabel: 'Browse All Services',
+                          'Browse Commissioned Services to add catalog services you offer.',
+                      actionLabel: 'Browse Commissioned Services',
                       action: widget.onSwitchToAll,
                     );
                   }
@@ -1406,13 +1835,13 @@ class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
                     });
 
                   return ListView.builder(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(16),
                     itemCount: rootEntries.length,
                     itemBuilder: (_, i) {
                       final entry = rootEntries[i];
                       final catColor = _kCatColors[i % _kCatColors.length];
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.only(bottom: 4),
                         child: _MyWideTreeSection(
                           node: entry.value,
                           catColor: catColor,
@@ -1425,8 +1854,30 @@ class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
               ),
 
               // ── 1: Custom Services ────────────────────────────────────────
-              _buildWideCustomServices(
-                  customServices, pendingActionFor, catNameMap),
+              vendorId.isEmpty
+                  ? const SizedBox.shrink()
+                  : !hasActiveSub
+                      ? const _VcsSubscriptionGate()
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _VcsUsageBanner(
+                              vendorId: vendorId,
+                              limit: serviceLimit,
+                            ),
+                            Expanded(
+                              child: VendorHierarchyTree(
+                                vendorId: vendorId,
+                                onAddService: ({required pathNames, required pathIds}) =>
+                                    widget.onCreateService(pathNames, pathIds),
+                                onBrowseAvailableServices:
+                                    widget.onBrowseAvailableServices,
+                                onAddServiceToCatalogNode:
+                                    widget.onAddServiceToCatalogNode,
+                              ),
+                            ),
+                          ],
+                        ),
 
               // ── 2: Questions ──────────────────────────────────────────────
               vendorId.isEmpty
@@ -1443,6 +1894,7 @@ class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
     List<VendorServiceRequestModel> services,
     Set<String> pendingActionFor,
     Map<String, String> catNameMap,
+    Map<String, CatalogNode> nodesById,
   ) {
     if (services.isEmpty) {
       return EmptyStateView(
@@ -1452,39 +1904,76 @@ class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
             'Use "Create Service" to submit a new custom service for admin approval.',
       );
     }
-    final grouped = <String, List<VendorServiceRequestModel>>{};
-    final uncategorized = <VendorServiceRequestModel>[];
-    for (final s in services) {
-      if (s.vendorCategoryId != null) {
-        grouped.putIfAbsent(s.vendorCategoryId!, () => []).add(s);
-      } else {
-        uncategorized.add(s);
-      }
-    }
-    final entries = grouped.entries.toList()
-      ..sort((a, b) =>
-          (catNameMap[a.key] ?? '').compareTo(catNameMap[b.key] ?? ''));
 
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        for (int i = 0; i < entries.length; i++) ...[
-          _CustomWideCategorySection(
-            categoryName: catNameMap[entries[i].key] ?? entries[i].key,
-            catColor: _kCatColors[i % _kCatColors.length],
-            services: entries[i].value,
-            pendingActionFor: pendingActionFor,
+    final filtered = widget.customSearch.isEmpty
+        ? services
+        : services
+            .where((s) => s.serviceName
+                .toLowerCase()
+                .contains(widget.customSearch.toLowerCase()))
+            .toList();
+
+    if (widget.customSearch.isNotEmpty) {
+      if (filtered.isEmpty) {
+        return const Center(
+          child: Text('No matching services',
+              style: TextStyle(color: AppColors.textHint)),
+        );
+      }
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (int i = 0; i < filtered.length; i++) ...[
+                  _CustomServiceRow(
+                    service: filtered[i],
+                    hasPendingAction: pendingActionFor.contains(filtered[i].id),
+                  ),
+                  if (i < filtered.length - 1)
+                    const Divider(
+                        height: 1,
+                        color: AppColors.border,
+                        indent: 12,
+                        endIndent: 12),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
         ],
-        if (uncategorized.isNotEmpty)
-          _CustomWideCategorySection(
-            categoryName: 'Uncategorized',
-            catColor: _kCatColors[entries.length % _kCatColors.length],
-            services: uncategorized,
+      );
+    }
+
+    final tree = _buildCustomServicesTree(filtered, nodesById, catNameMap);
+    final rootEntries = tree.children.entries.toList()
+      ..sort((a, b) {
+        if (a.key == 'Uncategorized' || a.key == 'Other') return 1;
+        if (b.key == 'Uncategorized' || b.key == 'Other') return -1;
+        return a.key.compareTo(b.key);
+      });
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: rootEntries.length,
+      itemBuilder: (_, i) {
+        final entry = rootEntries[i];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: _CustomWideTreeSection(
+            node: entry.value,
+            catColor: _kCatColors[i % _kCatColors.length],
+            depth: 0,
             pendingActionFor: pendingActionFor,
           ),
-      ],
+        );
+      },
     );
   }
 }
@@ -1529,7 +2018,7 @@ class _MyServiceRowState extends ConsumerState<_MyServiceRow> {
       cursor: SystemMouseCursors.click,
       child: Container(
         color: Colors.transparent,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
             Expanded(
@@ -1539,7 +2028,7 @@ class _MyServiceRowState extends ConsumerState<_MyServiceRow> {
                 children: [
                   Text(s.serviceName,
                       style: const TextStyle(
-                          fontSize: 13.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary),
                       maxLines: 1,
@@ -1680,7 +2169,7 @@ class _MyParentGroupRowState extends ConsumerState<_MyParentGroupRow> {
             child: Container(
               color: Colors.transparent,
               padding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(
                 children: [
                   Expanded(
@@ -1694,7 +2183,7 @@ class _MyParentGroupRowState extends ConsumerState<_MyParentGroupRow> {
                               Text(
                                 s.serviceName,
                                 style: const TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textPrimary,
                                 ),
@@ -1830,7 +2319,7 @@ class _MyParentChildRowState extends ConsumerState<_MyParentChildRow> {
     final c = widget.child;
     return Container(
       color: AppColors.background.withAlpha(120),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         children: [
           Expanded(
@@ -2015,7 +2504,7 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
           ),
         if (hasLeaves) ...[
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: const [
                 Expanded(flex: 3, child: _ColHeader('SERVICE NAME')),
@@ -2032,8 +2521,8 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
               const Divider(
                   height: 1,
                   color: AppColors.border,
-                  indent: 20,
-                  endIndent: 20),
+                  indent: 12,
+                  endIndent: 12),
           ],
           const SizedBox(height: 4),
         ],
@@ -2050,7 +2539,7 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
       return Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppColors.border),
         ),
         clipBehavior: Clip.antiAlias,
@@ -2064,26 +2553,26 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
                     onTap: () => setState(() => _expanded = !_expanded),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 15),
+                          horizontal: 12, vertical: 10),
                       child: Row(
                         children: [
                           Container(
-                            width: 34,
-                            height: 34,
+                            width: 28,
+                            height: 28,
                             decoration: BoxDecoration(
                               color: widget.catColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(6),
                             ),
                             child: Icon(_iconForCategory(node.name),
-                                size: 17, color: widget.catColor),
+                                size: 16, color: widget.catColor),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               node.name,
                               style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.textPrimary,
                               ),
                             ),
@@ -2091,16 +2580,16 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
                           Text(
                             '$totalCount service${totalCount == 1 ? '' : 's'}',
                             style: const TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 color: AppColors.textSecondary),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
                           AnimatedRotation(
                             turns: _expanded ? 0.5 : 0,
                             duration: const Duration(milliseconds: 200),
                             child: const Icon(
                                 Icons.keyboard_arrow_down_rounded,
-                                size: 20,
+                                size: 18,
                                 color: AppColors.textHint),
                           ),
                         ],
@@ -2110,7 +2599,7 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
                 ),
                 _BulkRemoveButton(
                     services: node.allServices, label: node.name),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
               ],
             ),
             if (_expanded) ...[
@@ -2133,25 +2622,26 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
                 onTap: () => setState(() => _expanded = !_expanded),
                 child: Padding(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Row(
                     children: [
-                      SizedBox(width: (widget.depth - 1) * 12.0),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: AppColors.textHint,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
+                      SizedBox(width: (widget.depth - 1) * 16.0),
+                      AnimatedRotation(
+                        turns: _expanded ? 0.25 : 0,
+                        duration: const Duration(milliseconds: 150),
+                        child: const Icon(Icons.chevron_right,
+                            size: 16, color: AppColors.textSecondary),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 6),
+                      Icon(_iconForCategory(node.name),
+                          size: 15, color: AppColors.textSecondary),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           node.name,
                           style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
                             color: AppColors.textPrimary,
                           ),
                         ),
@@ -2159,15 +2649,9 @@ class _MyWideTreeSectionState extends State<_MyWideTreeSection> {
                       Text(
                         '$totalCount service${totalCount == 1 ? '' : 's'}',
                         style: const TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary),
+                            fontSize: 11.5, color: AppColors.textSecondary),
                       ),
-                      const SizedBox(width: 10),
-                      AnimatedRotation(
-                        turns: _expanded ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        child: const Icon(Icons.keyboard_arrow_down_rounded,
-                            size: 18, color: AppColors.textHint),
-                      ),
+                      const SizedBox(width: 8),
                     ],
                   ),
                 ),
@@ -2234,19 +2718,14 @@ class _NarrowTabSwitcher extends StatelessWidget {
         child: Row(
           children: [
             _NarrowTabBtn(
-                label: 'My Services',
+                label: 'Commissioned Services',
                 isSelected: selected == 0,
                 onTap: () => onSelect(0)),
             const SizedBox(width: 8),
             _NarrowTabBtn(
-                label: 'All Services',
+                label: 'My Commissioned Services',
                 isSelected: selected == 1,
                 onTap: () => onSelect(1)),
-            const SizedBox(width: 8),
-            _NarrowTabBtn(
-                label: 'My Requests',
-                isSelected: selected == 2,
-                onTap: () => onSelect(2)),
           ],
         ),
       ),
@@ -2291,29 +2770,38 @@ class _NarrowTabBtn extends StatelessWidget {
 class _MyServicesNarrow extends ConsumerStatefulWidget {
   const _MyServicesNarrow({
     required this.onSwitchToAllServices,
-    this.initialSubTab = 0,
+    required this.onCreateService,
+    this.onBrowseAvailableServices,
+    this.onAddServiceToCatalogNode,
+    this.subTab = 0,
+    this.customSearch = '',
   });
   final VoidCallback onSwitchToAllServices;
-  final int initialSubTab;
+  final void Function(List<String> pathNames, List<String?> pathIds) onCreateService;
+  final VoidCallback? onBrowseAvailableServices;
+  final void Function({
+    required String? sourceCatalogNodeId,
+    required String? vendorNodeId,
+    required String? vendorCategoryId,
+    required List<String> pathNames,
+  })? onAddServiceToCatalogNode;
+  final int subTab;
+  final String customSearch;
 
   @override
   ConsumerState<_MyServicesNarrow> createState() => _MyServicesNarrowState();
 }
 
 class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
-  late int _subTab;
-
-  @override
-  void initState() {
-    super.initState();
-    _subTab = widget.initialSubTab;
-  }
-
   @override
   Widget build(BuildContext context) {
     final servicesAsync = ref.watch(vendorServicesProvider);
     final allRequests = ref.watch(myServiceRequestsProvider).valueOrNull ?? [];
     final vendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final subEnabled = ref.watch(subscriptionEnabledProvider);
+    final activeSub = ref.watch(mySubscriptionProvider).valueOrNull;
+    final hasActiveSub = !subEnabled || (activeSub?.isActive == true);
+    final serviceLimit = subEnabled ? activeSub?.plan?.maxCustomServices : null;
     final parentOf =
         ref.watch(catalogParentMapProvider).valueOrNull ?? const <String, String?>{};
 
@@ -2321,44 +2809,36 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
         allRequests.where((r) => r.isActiveCustomService).toList();
 
     final pendingActionFor = {
-      // Pending price_change, slot_config or legacy delete_service rows (via parentRequestId)
+      // Pending price_change, slot_config, disable_request or legacy delete_service rows (via parentRequestId)
       ...allRequests
-          .where((r) => (r.isPriceChange || r.isDeleteService || r.isSlotConfig) && r.isPending)
+          .where((r) =>
+              (r.isPriceChange ||
+               r.isDeleteService ||
+               r.isSlotConfig ||
+               r.isDisableRequest) &&
+              r.isPending)
           .map((r) => r.parentRequestId)
           .whereType<String>(),
       // Inline deletion: the service itself is pending admin review
       ...customServices.where((r) => r.isPendingDeletion).map((r) => r.id),
+      // Pending new_service (cloned DODO services awaiting admin approval)
+      ...allRequests.where((r) => r.isNewService && r.isPending).map((r) => r.id),
     };
 
     final vendorCategories =
         ref.watch(myVendorCategoriesProvider).valueOrNull ?? [];
     final catNameMap = {for (final c in vendorCategories) c.id: c.name};
 
-    final dodoCount = servicesAsync.valueOrNull?.length ?? 0;
-    final pendingQuestionsCount = vendorId.isEmpty
-        ? 0
-        : ref
-                .watch(vendorQuestionsNotifierProvider(vendorId))
-                .valueOrNull
-                ?.where((q) => q.isPending)
-                .length ??
-            0;
+    final catalogTreeNodes =
+        ref.watch(catalogTreeForVendorProvider).valueOrNull ?? const [];
+    final nodesById = {for (final n in catalogTreeNodes) n.id: n};
 
     return Column(
       children: [
-        // ── Sub-tab bar ────────────────────────────────────────────────────
-        _MyServicesSubTabBar(
-          selected: _subTab,
-          dodoCount: dodoCount,
-          customCount: customServices.length,
-          questionsCount: pendingQuestionsCount,
-          onSelect: (i) => setState(() => _subTab = i),
-        ),
-
         // ── Content ───────────────────────────────────────────────────────
         Expanded(
           child: IndexedStack(
-            index: _subTab,
+            index: widget.subTab,
             children: [
               // ── 0: DODO Services ──────────────────────────────────────
               servicesAsync.when(
@@ -2374,8 +2854,8 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
                       icon: Icons.home_repair_service_outlined,
                       title: 'No DODO services yet',
                       subtitle:
-                          'Browse All Services to add catalog services you offer.',
-                      actionLabel: 'Browse All Services',
+                          'Browse Commissioned Services to add catalog services you offer.',
+                      actionLabel: 'Browse Commissioned Services',
                       action: widget.onSwitchToAllServices,
                     );
                   }
@@ -2410,8 +2890,30 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
               ),
 
               // ── 1: Custom Services ────────────────────────────────────
-              _buildNarrowCustomServices(
-                  customServices, pendingActionFor, catNameMap),
+              vendorId.isEmpty
+                  ? const SizedBox.shrink()
+                  : !hasActiveSub
+                      ? const _VcsSubscriptionGate()
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _VcsUsageBanner(
+                              vendorId: vendorId,
+                              limit: serviceLimit,
+                            ),
+                            Expanded(
+                              child: VendorHierarchyTree(
+                                vendorId: vendorId,
+                                onAddService: ({required pathNames, required pathIds}) =>
+                                    widget.onCreateService(pathNames, pathIds),
+                                onBrowseAvailableServices:
+                                    widget.onBrowseAvailableServices,
+                                onAddServiceToCatalogNode:
+                                    widget.onAddServiceToCatalogNode,
+                              ),
+                            ),
+                          ],
+                        ),
 
               // ── 2: Questions ──────────────────────────────────────────────
               vendorId.isEmpty
@@ -2428,6 +2930,7 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
     List<VendorServiceRequestModel> services,
     Set<String> pendingActionFor,
     Map<String, String> catNameMap,
+    Map<String, CatalogNode> nodesById,
   ) {
     if (services.isEmpty) {
       return EmptyStateView(
@@ -2437,45 +2940,31 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
             'Use "Create Service" to submit a new service for admin approval.',
       );
     }
-    final grouped = <String, List<VendorServiceRequestModel>>{};
-    final uncategorized = <VendorServiceRequestModel>[];
-    for (final s in services) {
-      if (s.vendorCategoryId != null) {
-        grouped.putIfAbsent(s.vendorCategoryId!, () => []).add(s);
-      } else {
-        uncategorized.add(s);
+
+    final filtered = widget.customSearch.isEmpty
+        ? services
+        : services
+            .where((s) => s.serviceName
+                .toLowerCase()
+                .contains(widget.customSearch.toLowerCase()))
+            .toList();
+
+    if (widget.customSearch.isNotEmpty) {
+      if (filtered.isEmpty) {
+        return const Center(
+          child: Text('No matching services',
+              style: TextStyle(color: AppColors.textHint)),
+        );
       }
-    }
-    final entries = grouped.entries.toList()
-      ..sort((a, b) =>
-          (catNameMap[a.key] ?? '').compareTo(catNameMap[b.key] ?? ''));
-
-    final allGroups = [
-      ...entries.asMap().entries.map((e) => (
-            name: catNameMap[e.value.key] ?? e.value.key,
-            color: _kCatColors[e.key % _kCatColors.length],
-            services: e.value.value,
-          )),
-      if (uncategorized.isNotEmpty)
-        (
-          name: 'Uncategorized',
-          color: _kCatColors[entries.length % _kCatColors.length],
-          services: uncategorized,
-        ),
-    ];
-
-    return RefreshIndicator(
-      onRefresh: () async => ref.invalidate(myServiceRequestsProvider),
-      child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          for (final group in allGroups) ...[
-            _CustomNarrowCategoryHeader(
-                name: group.name, color: group.color),
-            for (final s in group.services) ...[
+      return RefreshIndicator(
+        onRefresh: () async => ref.invalidate(myServiceRequestsProvider),
+        child: ListView(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            for (int i = 0; i < filtered.length; i++) ...[
               _CustomServiceNarrowCard(
-                service: s,
-                hasPendingAction: pendingActionFor.contains(s.id),
+                service: filtered[i],
+                hasPendingAction: pendingActionFor.contains(filtered[i].id),
               ),
               const Divider(
                   height: 1,
@@ -2483,32 +2972,83 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
                   indent: 16,
                   endIndent: 16),
             ],
-            const SizedBox(height: 8),
           ],
-        ],
+        ),
+      );
+    }
+
+    final tree = _buildCustomServicesTree(filtered, nodesById, catNameMap);
+    final rootEntries = tree.children.entries.toList()
+      ..sort((a, b) {
+        if (a.key == 'Uncategorized' || a.key == 'Other') return 1;
+        if (b.key == 'Uncategorized' || b.key == 'Other') return -1;
+        return a.key.compareTo(b.key);
+      });
+
+    return RefreshIndicator(
+      onRefresh: () async => ref.invalidate(myServiceRequestsProvider),
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+        itemCount: rootEntries.length,
+        itemBuilder: (_, i) {
+          final entry = rootEntries[i];
+          return _CustomNarrowTreeSection(
+            node: entry.value,
+            catColor: _kCatColors[i % _kCatColors.length],
+            pendingActionFor: pendingActionFor,
+            depth: 0,
+          );
+        },
       ),
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// My Services sub-tab bar: DODO Services | Custom Services | Questions
+// Main tab bar: Commissioned Services | My Services
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _MyServicesSubTabBar extends StatelessWidget {
-  const _MyServicesSubTabBar({
+class _MainTabBar extends StatelessWidget {
+  const _MainTabBar({
     required this.selected,
-    required this.dodoCount,
-    required this.customCount,
-    required this.questionsCount,
+    required this.commissionedCount,
+    required this.myServicesCount,
     required this.onSelect,
   });
 
   final int selected;
-  final int dodoCount;
-  final int customCount;
-  final int questionsCount;
+  final int commissionedCount;
+  final int myServicesCount;
   final void Function(int) onSelect;
+
+  Widget _tab(String label, int count, bool isSelected, VoidCallback onTap) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border(
+              bottom: BorderSide(
+                color: isSelected ? AppColors.primary : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: Text(
+            count > 0 ? '$label ($count)' : label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: isSelected ? AppColors.primary : AppColors.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2517,30 +3057,73 @@ class _MyServicesSubTabBar extends StatelessWidget {
         color: Colors.white,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            _SubTab(
-              label: 'DODO Services',
-              count: dodoCount,
-              isSelected: selected == 0,
-              onTap: () => onSelect(0),
+      child: Row(
+        children: [
+          _tab('Commissioned Services', commissionedCount, selected == 0, () => onSelect(0)),
+          _tab('My Services', myServicesCount, selected == 1, () => onSelect(1)),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Inner tab bar shown within My Services: Services | Questions | Requests
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _MyServicesInnerTabBar extends StatelessWidget {
+  const _MyServicesInnerTabBar({
+    required this.selected,
+    required this.questionsCount,
+    required this.requestsCount,
+    required this.onSelect,
+    this.trailing,
+  });
+
+  final int selected;
+  final int questionsCount;
+  final int requestsCount;
+  final void Function(int) onSelect;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        border: Border(bottom: BorderSide(color: AppColors.border.withValues(alpha: 0.6))),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _SubTab(
+                    label: 'Services',
+                    count: 0,
+                    isSelected: selected == 0,
+                    onTap: () => onSelect(0),
+                  ),
+                  _SubTab(
+                    label: 'Questions',
+                    count: questionsCount,
+                    isSelected: selected == 1,
+                    onTap: () => onSelect(1),
+                  ),
+                  _SubTab(
+                    label: 'Requests',
+                    count: requestsCount,
+                    isSelected: selected == 2,
+                    onTap: () => onSelect(2),
+                  ),
+                ],
+              ),
             ),
-            _SubTab(
-              label: 'Custom Services',
-              count: customCount,
-              isSelected: selected == 1,
-              onTap: () => onSelect(1),
-            ),
-            _SubTab(
-              label: 'Questions',
-              count: questionsCount,
-              isSelected: selected == 2,
-              onTap: () => onSelect(2),
-            ),
-          ],
-        ),
+          ),
+          if (trailing != null) trailing!,
+        ],
       ),
     );
   }
@@ -2619,7 +3202,7 @@ class _CustomWideCategorySectionState
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -2630,26 +3213,26 @@ class _CustomWideCategorySectionState
             onTap: () => setState(() => _expanded = !_expanded),
             child: Padding(
               padding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 children: [
                   Container(
-                    width: 34,
-                    height: 34,
+                    width: 28,
+                    height: 28,
                     decoration: BoxDecoration(
                       color: widget.catColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(6),
                     ),
                     child: Icon(Icons.tune_rounded,
-                        size: 17, color: widget.catColor),
+                        size: 16, color: widget.catColor),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       widget.categoryName,
                       style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                         color: AppColors.textPrimary,
                       ),
                     ),
@@ -2657,14 +3240,14 @@ class _CustomWideCategorySectionState
                   Text(
                     '$count service${count == 1 ? '' : 's'}',
                     style: const TextStyle(
-                        fontSize: 12.5, color: AppColors.textSecondary),
+                        fontSize: 12, color: AppColors.textSecondary),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   AnimatedRotation(
                     turns: _expanded ? 0.5 : 0,
                     duration: const Duration(milliseconds: 200),
                     child: const Icon(Icons.keyboard_arrow_down_rounded,
-                        size: 20, color: AppColors.textHint),
+                        size: 18, color: AppColors.textHint),
                   ),
                 ],
               ),
@@ -2674,7 +3257,7 @@ class _CustomWideCategorySectionState
             const Divider(height: 1, color: AppColors.border),
             Padding(
               padding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
                 children: const [
                   Expanded(flex: 3, child: _ColHeader('SERVICE NAME')),
@@ -2689,8 +3272,8 @@ class _CustomWideCategorySectionState
                 const Divider(
                     height: 1,
                     color: AppColors.border,
-                    indent: 20,
-                    endIndent: 20),
+                    indent: 12,
+                    endIndent: 12),
               _CustomServiceRow(
                 service: widget.services[i],
                 hasPendingAction:
@@ -2701,6 +3284,205 @@ class _CustomWideCategorySectionState
           ],
         ],
       ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Custom Services — wide tree section (recursive, mirrors _MyWideTreeSection)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _CustomWideTreeSection extends StatefulWidget {
+  const _CustomWideTreeSection({
+    required this.node,
+    required this.catColor,
+    required this.depth,
+    required this.pendingActionFor,
+    this.isLast = false,
+  });
+
+  final _CustomSvcNode node;
+  final Color catColor;
+  final int depth;
+  final Set<String> pendingActionFor;
+  final bool isLast;
+
+  @override
+  State<_CustomWideTreeSection> createState() => _CustomWideTreeSectionState();
+}
+
+class _CustomWideTreeSectionState extends State<_CustomWideTreeSection> {
+  bool _expanded = false;
+
+  List<_CustomSvcNode> get _sortedChildren {
+    final entries = widget.node.children.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return entries.map((e) => e.value).toList();
+  }
+
+  Widget _buildContent() {
+    final node = widget.node;
+    final children = _sortedChildren;
+    final hasLeaves = node.leafServices.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int i = 0; i < children.length; i++)
+          _CustomWideTreeSection(
+            node: children[i],
+            catColor: widget.catColor,
+            depth: widget.depth + 1,
+            pendingActionFor: widget.pendingActionFor,
+            isLast: i == children.length - 1 && !hasLeaves,
+          ),
+        if (hasLeaves) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              children: const [
+                Expanded(flex: 3, child: _ColHeader('SERVICE NAME')),
+                SizedBox(width: 120, child: _ColHeader('PRICE')),
+                SizedBox(width: 160, child: _ColHeader('')),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: AppColors.border),
+          for (int i = 0; i < node.leafServices.length; i++) ...[
+            if (i > 0)
+              const Divider(
+                  height: 1,
+                  color: AppColors.border,
+                  indent: 12,
+                  endIndent: 12),
+            _CustomServiceRow(
+              service: node.leafServices[i],
+              hasPendingAction:
+                  widget.pendingActionFor.contains(node.leafServices[i].id),
+            ),
+          ],
+          const SizedBox(height: 4),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final node = widget.node;
+    final totalCount = node.totalCount;
+
+    if (widget.depth == 0) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: widget.catColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Icon(_iconForCategory(node.name),
+                          size: 16, color: widget.catColor),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        node.name,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '$totalCount service${totalCount == 1 ? '' : 's'}',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(width: 8),
+                    AnimatedRotation(
+                      turns: _expanded ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: const Icon(Icons.keyboard_arrow_down_rounded,
+                          size: 18, color: AppColors.textHint),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_expanded) ...[
+              const Divider(height: 1, color: AppColors.border),
+              _buildContent(),
+            ],
+          ],
+        ),
+      );
+    }
+
+    // Depth > 0: rendered inline inside parent card
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                SizedBox(width: (widget.depth - 1) * 16.0),
+                AnimatedRotation(
+                  turns: _expanded ? 0.25 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: const Icon(Icons.chevron_right,
+                      size: 16, color: AppColors.textSecondary),
+                ),
+                const SizedBox(width: 6),
+                Icon(_iconForCategory(node.name),
+                    size: 15, color: AppColors.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    node.name,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$totalCount service${totalCount == 1 ? '' : 's'}',
+                  style: const TextStyle(
+                      fontSize: 11.5, color: AppColors.textSecondary),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          const Divider(height: 1, color: AppColors.border),
+          _buildContent(),
+        ],
+        if (!widget.isLast) const Divider(height: 1, color: AppColors.border),
+      ],
     );
   }
 }
@@ -2819,12 +3601,31 @@ class _CustomServiceRowState extends ConsumerState<_CustomServiceRow> {
     }
     if (!mounted) return;
 
+    final vendor = ref.read(currentVendorUserProvider);
+    if (vendor == null) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+
     try {
-      await ref.read(servicesDatasourceProvider).toggleCustomServiceActive(
-            s.id,
-            isActive: activate,
+      await ref.read(servicesDatasourceProvider).submitDisableRequest(
+            vendorId: vendor.id,
+            parentRequestId: s.id,
+            serviceName: s.serviceName,
+            targetActive: activate,
           );
-      if (mounted) ref.invalidate(myServiceRequestsProvider);
+      if (mounted) {
+        ref.invalidate(myServiceRequestsProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              activate
+                  ? 'Activation request submitted for admin review.'
+                  : 'Deactivation request submitted for admin review.',
+            ),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2924,6 +3725,42 @@ class _CustomServiceRowState extends ConsumerState<_CustomServiceRow> {
     }
   }
 
+  Future<void> _showAvailabilityMenu() async {
+    final s = widget.service;
+    final ds = ref.read(servicesDatasourceProvider);
+    final areasDs = ref.read(servingAreasDatasourceProvider);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => VendorAvailabilityDialog(
+        itemName: s.serviceName,
+        isCategoryNode: false,
+        fetchCurrentState: () => ds.fetchServiceAvailability(s.id),
+        fetchAreas: () => areasDs.fetchActive(),
+        fetchLocationRestrictions: () =>
+            ds.fetchServiceLocationRestrictions(s.id),
+        onSave: (status, message) async {
+          await ds.updateAvailabilityStatus(
+            requestId: s.id,
+            status: status,
+            message: message,
+          );
+        },
+        onSaveLocationRestrictions: (areaIds) async {
+          await ds.saveServiceLocationRestrictions(
+            requestId: s.id,
+            disabledAreaIds: areaIds,
+          );
+        },
+      ),
+    );
+    if (saved == true && mounted) {
+      ref.invalidate(myServiceRequestsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Availability updated.')),
+      );
+    }
+  }
+
   Future<void> _requestDeletion() async {
     final s = widget.service;
     final vendor = ref.read(currentVendorUserProvider);
@@ -2973,7 +3810,7 @@ class _CustomServiceRowState extends ConsumerState<_CustomServiceRow> {
     final canCustomPrice = sub != null && sub.isActive && (sub.plan?.allowCustomPrice ?? false);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         children: [
           // Service name
@@ -2985,7 +3822,7 @@ class _CustomServiceRowState extends ConsumerState<_CustomServiceRow> {
                 Text(
                   s.serviceName,
                   style: const TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary,
                   ),
@@ -3015,59 +3852,107 @@ class _CustomServiceRowState extends ConsumerState<_CustomServiceRow> {
             ),
           ),
           // Action buttons
-          SizedBox(
-            width: 200,
-            child: _busy
-                ? const Center(
-                    child: SizedBox(
-                        width: 26,
-                        height: 26,
-                        child: CircularProgressIndicator(strokeWidth: 2.5)))
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        icon: Icon(
-                          s.isActive
-                              ? Icons.toggle_on_rounded
-                              : Icons.toggle_off_rounded,
-                          size: 36,
-                        ),
-                        tooltip: pending
-                            ? 'Unavailable while deletion is pending'
-                            : s.isActive ? 'Deactivate' : 'Activate',
-                        color: (pending || !s.isActive) ? AppColors.textHint : AppColors.success,
-                        onPressed: pending ? null : _toggleActive,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.tune_rounded, size: 26),
-                        tooltip: 'Configure service',
-                        color: AppColors.textSecondary,
-                        onPressed: () => showDialog(
-                          context: context,
-                          builder: (_) => VendorServiceConfigDialog(
-                            serviceId: s.id,
-                            serviceName: s.serviceName,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined, size: 26),
-                        tooltip: pending ? 'Request pending' : 'Edit service',
-                        color: (pending || !canCustomPrice)
-                            ? AppColors.textHint
-                            : AppColors.textSecondary,
-                        onPressed: (pending || !canCustomPrice) ? null : _requestPriceChange,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded, size: 26),
-                        tooltip: pending ? 'Request pending' : 'Request deletion',
-                        color: pending ? AppColors.textHint : AppColors.error,
-                        onPressed: pending ? null : _requestDeletion,
-                      ),
-                    ],
+          if (_busy)
+            const SizedBox(
+              width: 26, height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            )
+          else
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _SvcActionBtn(
+                  icon: s.isActive
+                      ? Icons.toggle_on_rounded
+                      : Icons.toggle_off_rounded,
+                  tooltip: pending
+                      ? 'Unavailable while deletion is pending'
+                      : s.isActive ? 'Deactivate' : 'Activate',
+                  onTap: pending ? null : _toggleActive,
+                  iconColor: s.isActive
+                      ? AppColors.success
+                      : AppColors.textHint,
+                  bgColor: s.isActive
+                      ? const Color(0xFFE8F5E9)
+                      : const Color(0xFFF0F0F0),
+                  containerWidth: 38,
+                  iconSize: 22,
+                ),
+                const SizedBox(width: 6),
+                _SvcActionBtn(
+                  icon: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? Icons.location_on_rounded
+                      : s.availabilityStatus == 'active'
+                          ? Icons.check_circle_outline_rounded
+                          : s.availabilityStatus == 'hidden'
+                              ? Icons.visibility_off_outlined
+                              : Icons.pause_circle_outline_rounded,
+                  tooltip: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? 'Location-wise Availability — click to change'
+                      : 'Availability: ${s.availabilityStatus == 'active' ? 'Active' : s.availabilityStatus == 'hidden' ? 'Hidden' : 'Temp. Unavailable'}',
+                  onTap: pending ? null : _showAvailabilityMenu,
+                  iconColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? const Color(0xFF6366F1)
+                      : s.availabilityStatus == 'active'
+                          ? AppColors.success
+                          : s.availabilityStatus == 'hidden'
+                              ? AppColors.textSecondary
+                              : const Color(0xFFF59E0B),
+                  bgColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? const Color(0xFFEEF2FF)
+                      : s.availabilityStatus == 'active'
+                          ? const Color(0xFFE8F5E9)
+                          : s.availabilityStatus == 'hidden'
+                              ? const Color(0xFFF0F0F0)
+                              : const Color(0xFFFFFBEB),
+                ),
+                const SizedBox(width: 6),
+                _SvcActionBtn(
+                  icon: Icons.schedule_rounded,
+                  tooltip: pending ? 'Request pending' : 'Scheduling',
+                  onTap: pending ? null : () => showDialog(
+                    context: context,
+                    builder: (_) => VendorServiceConfigDialog(
+                      serviceId: s.id,
+                      serviceName: s.serviceName,
+                      initialTab: 5,
+                    ),
                   ),
-          ),
+                  iconColor: const Color(0xFF0369A1),
+                  bgColor: const Color(0xFFE0F2FE),
+                ),
+                const SizedBox(width: 6),
+                _SvcActionBtn(
+                  icon: Icons.tune_rounded,
+                  tooltip: pending ? 'Request pending' : 'Configure service',
+                  onTap: pending ? null : () => showDialog(
+                    context: context,
+                    builder: (_) => VendorServiceConfigDialog(
+                      serviceId: s.id,
+                      serviceName: s.serviceName,
+                    ),
+                  ),
+                  iconColor: const Color(0xFF4F46E5),
+                  bgColor: const Color(0xFFEEF0FD),
+                ),
+                const SizedBox(width: 6),
+                _SvcActionBtn(
+                  icon: Icons.edit_outlined,
+                  tooltip: pending ? 'Request pending' : 'Edit service',
+                  onTap: (pending || !canCustomPrice) ? null : _requestPriceChange,
+                  iconColor: AppColors.textSecondary,
+                  bgColor: const Color(0xFFF0F0F0),
+                ),
+                const SizedBox(width: 6),
+                _SvcActionBtn(
+                  icon: Icons.delete_outline_rounded,
+                  tooltip: pending ? 'Request pending' : 'Request deletion',
+                  onTap: pending ? null : _requestDeletion,
+                  iconColor: AppColors.error,
+                  bgColor: const Color(0xFFFEF2F2),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -3147,12 +4032,31 @@ class _CustomServiceNarrowCardState
     }
     if (!mounted) return;
 
+    final vendor = ref.read(currentVendorUserProvider);
+    if (vendor == null) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+
     try {
-      await ref.read(servicesDatasourceProvider).toggleCustomServiceActive(
-            s.id,
-            isActive: activate,
+      await ref.read(servicesDatasourceProvider).submitDisableRequest(
+            vendorId: vendor.id,
+            parentRequestId: s.id,
+            serviceName: s.serviceName,
+            targetActive: activate,
           );
-      if (mounted) ref.invalidate(myServiceRequestsProvider);
+      if (mounted) {
+        ref.invalidate(myServiceRequestsProvider);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              activate
+                  ? 'Activation request submitted for admin review.'
+                  : 'Deactivation request submitted for admin review.',
+            ),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3249,6 +4153,42 @@ class _CustomServiceNarrowCardState
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showAvailabilityMenu() async {
+    final s = widget.service;
+    final ds = ref.read(servicesDatasourceProvider);
+    final areasDs = ref.read(servingAreasDatasourceProvider);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => VendorAvailabilityDialog(
+        itemName: s.serviceName,
+        isCategoryNode: false,
+        fetchCurrentState: () => ds.fetchServiceAvailability(s.id),
+        fetchAreas: () => areasDs.fetchActive(),
+        fetchLocationRestrictions: () =>
+            ds.fetchServiceLocationRestrictions(s.id),
+        onSave: (status, message) async {
+          await ds.updateAvailabilityStatus(
+            requestId: s.id,
+            status: status,
+            message: message,
+          );
+        },
+        onSaveLocationRestrictions: (areaIds) async {
+          await ds.saveServiceLocationRestrictions(
+            requestId: s.id,
+            disabledAreaIds: areaIds,
+          );
+        },
+      ),
+    );
+    if (saved == true && mounted) {
+      ref.invalidate(myServiceRequestsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Availability updated.')),
+      );
     }
   }
 
@@ -3339,50 +4279,118 @@ class _CustomServiceNarrowCardState
           ),
           if (_busy)
             const SizedBox(
-              width: 20,
-              height: 20,
+              width: 20, height: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           else
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  icon: Icon(
-                    s.isActive
-                        ? Icons.toggle_on_rounded
-                        : Icons.toggle_off_rounded,
-                    size: 22,
-                  ),
+                _SvcActionBtn(
+                  icon: s.isActive
+                      ? Icons.toggle_on_rounded
+                      : Icons.toggle_off_rounded,
                   tooltip: pending
                       ? 'Unavailable while deletion is pending'
                       : s.isActive ? 'Deactivate' : 'Activate',
-                  color: (pending || !s.isActive) ? AppColors.textHint : AppColors.success,
-                  onPressed: pending ? null : _toggleActive,
+                  onTap: pending ? null : _toggleActive,
+                  iconColor: s.isActive
+                      ? AppColors.success
+                      : AppColors.textHint,
+                  bgColor: s.isActive
+                      ? const Color(0xFFE8F5E9)
+                      : const Color(0xFFF0F0F0),
+                  containerWidth: 34,
+                  containerHeight: 28,
+                  iconSize: 20,
                 ),
-                IconButton(
-                  icon: const Icon(Icons.tune_rounded, size: 18),
-                  tooltip: 'Configure service',
-                  color: AppColors.textSecondary,
-                  onPressed: () => showDialog(
+                const SizedBox(width: 5),
+                _SvcActionBtn(
+                  icon: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? Icons.location_on_rounded
+                      : s.availabilityStatus == 'active'
+                          ? Icons.check_circle_outline_rounded
+                          : s.availabilityStatus == 'hidden'
+                              ? Icons.visibility_off_outlined
+                              : Icons.pause_circle_outline_rounded,
+                  tooltip: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? 'Location-wise Availability — click to change'
+                      : 'Availability',
+                  onTap: pending ? null : _showAvailabilityMenu,
+                  iconColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? const Color(0xFF6366F1)
+                      : s.availabilityStatus == 'active'
+                          ? AppColors.success
+                          : s.availabilityStatus == 'hidden'
+                              ? AppColors.textSecondary
+                              : const Color(0xFFF59E0B),
+                  bgColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                      ? const Color(0xFFEEF2FF)
+                      : s.availabilityStatus == 'active'
+                          ? const Color(0xFFE8F5E9)
+                          : s.availabilityStatus == 'hidden'
+                              ? const Color(0xFFF0F0F0)
+                              : const Color(0xFFFFFBEB),
+                  containerWidth: 28,
+                  containerHeight: 28,
+                  iconSize: 14,
+                ),
+                const SizedBox(width: 5),
+                _SvcActionBtn(
+                  icon: Icons.schedule_rounded,
+                  tooltip: pending ? 'Request pending' : 'Scheduling',
+                  onTap: pending ? null : () => showDialog(
+                    context: context,
+                    builder: (_) => VendorServiceConfigDialog(
+                      serviceId: s.id,
+                      serviceName: s.serviceName,
+                      initialTab: 5,
+                    ),
+                  ),
+                  iconColor: const Color(0xFF0369A1),
+                  bgColor: const Color(0xFFE0F2FE),
+                  containerWidth: 28,
+                  containerHeight: 28,
+                  iconSize: 14,
+                ),
+                const SizedBox(width: 5),
+                _SvcActionBtn(
+                  icon: Icons.tune_rounded,
+                  tooltip: pending ? 'Request pending' : 'Configure service',
+                  onTap: pending ? null : () => showDialog(
                     context: context,
                     builder: (_) => VendorServiceConfigDialog(
                       serviceId: s.id,
                       serviceName: s.serviceName,
                     ),
                   ),
+                  iconColor: const Color(0xFF4F46E5),
+                  bgColor: const Color(0xFFEEF0FD),
+                  containerWidth: 28,
+                  containerHeight: 28,
+                  iconSize: 14,
                 ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 18),
+                const SizedBox(width: 5),
+                _SvcActionBtn(
+                  icon: Icons.edit_outlined,
                   tooltip: pending ? 'Request pending' : 'Edit service',
-                  color: (pending || !canCustomPrice) ? AppColors.textHint : AppColors.textSecondary,
-                  onPressed: (pending || !canCustomPrice) ? null : _requestPriceChange,
+                  onTap: (pending || !canCustomPrice) ? null : _requestPriceChange,
+                  iconColor: AppColors.textSecondary,
+                  bgColor: const Color(0xFFF0F0F0),
+                  containerWidth: 28,
+                  containerHeight: 28,
+                  iconSize: 14,
                 ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                const SizedBox(width: 5),
+                _SvcActionBtn(
+                  icon: Icons.delete_outline_rounded,
                   tooltip: pending ? 'Request pending' : 'Request deletion',
-                  color: pending ? AppColors.textHint : AppColors.error,
-                  onPressed: pending ? null : _requestDeletion,
+                  onTap: pending ? null : _requestDeletion,
+                  iconColor: AppColors.error,
+                  bgColor: const Color(0xFFFEF2F2),
+                  containerWidth: 28,
+                  containerHeight: 28,
+                  iconSize: 14,
                 ),
               ],
             ),
@@ -3805,10 +4813,10 @@ class _MyNarrowTreeSectionState extends ConsumerState<_MyNarrowTreeSection> {
 
     if (widget.depth == 0) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: const EdgeInsets.only(bottom: 4),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppColors.border),
         ),
         clipBehavior: Clip.antiAlias,
@@ -3896,25 +4904,26 @@ class _MyNarrowTreeSectionState extends ConsumerState<_MyNarrowTreeSection> {
                 child: InkWell(
                   onTap: () => setState(() => _expanded = !_expanded),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 11, 8, 11),
+                    padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
                     child: Row(
                       children: [
-                        SizedBox(width: (widget.depth - 1) * 10.0),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: AppColors.textHint,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
+                        SizedBox(width: (widget.depth - 1) * 12.0),
+                        AnimatedRotation(
+                          turns: _expanded ? 0.25 : 0.0,
+                          duration: const Duration(milliseconds: 150),
+                          child: const Icon(Icons.chevron_right,
+                              size: 16, color: AppColors.textSecondary),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 6),
+                        Icon(_iconForCategory(node.name),
+                            size: 14, color: AppColors.textSecondary),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             node.name,
                             style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.textPrimary,
                             ),
                           ),
@@ -3922,15 +4931,9 @@ class _MyNarrowTreeSectionState extends ConsumerState<_MyNarrowTreeSection> {
                         Text(
                           '$totalCount',
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary),
+                              fontSize: 11.5, color: AppColors.textSecondary),
                         ),
                         const SizedBox(width: 6),
-                        AnimatedRotation(
-                          turns: _expanded ? 0.5 : 0.0,
-                          duration: const Duration(milliseconds: 200),
-                          child: const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 18, color: AppColors.textHint),
-                        ),
                       ],
                     ),
                   ),
@@ -3938,8 +4941,199 @@ class _MyNarrowTreeSectionState extends ConsumerState<_MyNarrowTreeSection> {
               ),
             ),
             _BulkRemoveButton(services: node.allServices, label: node.name),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
           ],
+        ),
+        if (_expanded) ...[
+          const Divider(height: 1, color: AppColors.border),
+          _buildContent(),
+        ],
+        if (!widget.isLast) const Divider(height: 1, color: AppColors.border),
+      ],
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Custom Services Narrow — recursive tree section
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _CustomNarrowTreeSection extends StatefulWidget {
+  const _CustomNarrowTreeSection({
+    required this.node,
+    required this.catColor,
+    required this.pendingActionFor,
+    required this.depth,
+    this.isLast = false,
+  });
+
+  final _CustomSvcNode node;
+  final Color catColor;
+  final Set<String> pendingActionFor;
+  final int depth;
+  final bool isLast;
+
+  @override
+  State<_CustomNarrowTreeSection> createState() =>
+      _CustomNarrowTreeSectionState();
+}
+
+class _CustomNarrowTreeSectionState extends State<_CustomNarrowTreeSection> {
+  bool _expanded = false;
+
+  List<_CustomSvcNode> get _sortedChildren {
+    final entries = widget.node.children.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return entries.map((e) => e.value).toList();
+  }
+
+  Widget _buildContent() {
+    final node = widget.node;
+    final children = _sortedChildren;
+    final hasLeaves = node.leafServices.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int i = 0; i < children.length; i++)
+          _CustomNarrowTreeSection(
+            node: children[i],
+            catColor: widget.catColor,
+            pendingActionFor: widget.pendingActionFor,
+            depth: widget.depth + 1,
+            isLast: i == children.length - 1 && !hasLeaves,
+          ),
+        if (hasLeaves)
+          for (int i = 0; i < node.leafServices.length; i++) ...[
+            _CustomServiceNarrowCard(
+              service: node.leafServices[i],
+              hasPendingAction:
+                  widget.pendingActionFor.contains(node.leafServices[i].id),
+            ),
+            if (i < node.leafServices.length - 1)
+              const Divider(height: 1, color: AppColors.border),
+          ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final node = widget.node;
+    final totalCount = node.totalCount;
+
+    if (widget.depth == 0) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => setState(() => _expanded = !_expanded),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: widget.catColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(Icons.tune_rounded,
+                            size: 18, color: widget.catColor),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          node.name,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '$totalCount',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: widget.catColor,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      AnimatedRotation(
+                        turns: _expanded ? 0.5 : 0.0,
+                        duration: const Duration(milliseconds: 200),
+                        child: const Icon(Icons.keyboard_arrow_down_rounded,
+                            size: 20, color: AppColors.textHint),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_expanded) ...[
+              const Divider(height: 1, color: AppColors.border),
+              _buildContent(),
+            ],
+          ],
+        ),
+      );
+    }
+
+    // Depth > 0: inline nested header
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+              child: Row(
+                children: [
+                  SizedBox(width: (widget.depth - 1) * 12.0),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.25 : 0.0,
+                    duration: const Duration(milliseconds: 150),
+                    child: const Icon(Icons.chevron_right,
+                        size: 16, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(Icons.tune_rounded,
+                      size: 14, color: AppColors.textSecondary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      node.name,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '$totalCount',
+                    style: const TextStyle(
+                        fontSize: 11.5, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ),
+            ),
+          ),
         ),
         if (_expanded) ...[
           const Divider(height: 1, color: AppColors.border),
@@ -4043,10 +5237,10 @@ class _AllNarrowTreeSectionState extends State<_AllNarrowTreeSection> {
 
     if (widget.depth == 0) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: const EdgeInsets.only(bottom: 4),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppColors.border),
         ),
         clipBehavior: Clip.antiAlias,
@@ -4141,25 +5335,26 @@ class _AllNarrowTreeSectionState extends State<_AllNarrowTreeSection> {
                 child: InkWell(
                   onTap: () => setState(() => _expanded = !_expanded),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 11, 8, 11),
+                    padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
                     child: Row(
                       children: [
-                        SizedBox(width: (widget.depth - 1) * 10.0),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: AppColors.textHint,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
+                        SizedBox(width: (widget.depth - 1) * 12.0),
+                        AnimatedRotation(
+                          turns: _expanded ? 0.25 : 0.0,
+                          duration: const Duration(milliseconds: 150),
+                          child: const Icon(Icons.chevron_right,
+                              size: 16, color: AppColors.textSecondary),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 6),
+                        Icon(_iconForCategory(node.name),
+                            size: 14, color: AppColors.textSecondary),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             node.name,
                             style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.textPrimary,
                             ),
                           ),
@@ -4167,15 +5362,9 @@ class _AllNarrowTreeSectionState extends State<_AllNarrowTreeSection> {
                         Text(
                           '$totalCount',
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary),
+                              fontSize: 11.5, color: AppColors.textSecondary),
                         ),
                         const SizedBox(width: 6),
-                        AnimatedRotation(
-                          turns: _expanded ? 0.5 : 0.0,
-                          duration: const Duration(milliseconds: 200),
-                          child: const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 18, color: AppColors.textHint),
-                        ),
                       ],
                     ),
                   ),
@@ -4191,7 +5380,7 @@ class _AllNarrowTreeSectionState extends State<_AllNarrowTreeSection> {
               onTap: () =>
                   widget.onAddAll(bulkKey, allLeaves, widget.assignedIds),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
           ],
         ),
         if (_expanded) ...[
@@ -4498,28 +5687,273 @@ class _NarrowDot extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// My Requests — wide layout
+// Grouped Vendor Requests (Root Category -> View Dialog with All Services)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _MyRequestsWide extends StatelessWidget {
+final _vendorCatalogTreeMapProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, vendorId) async {
+  if (vendorId.isEmpty) return const [];
+  return ref
+      .read(servicesDatasourceProvider)
+      .fetchVendorCatalogTree(vendorId);
+});
+
+class _VendorRequestGroup {
+  _VendorRequestGroup({
+    required this.key,
+    required this.rootName,
+    required this.requestType,
+    required this.status,
+    required this.submittedAt,
+    required this.requests,
+  });
+
+  final String key;
+  final String rootName;
+  final String requestType;
+  final String status;
+  DateTime submittedAt;
+  final List<VendorServiceRequestModel> requests;
+
+  int get serviceCount => requests.length;
+
+  bool get isDeletionType =>
+      requestType == 'delete_service' ||
+      status == 'deleted' ||
+      status == 'pending_deletion';
+
+  bool get isPending =>
+      status == 'pending' ||
+      status == 'needs_catalog' ||
+      status == 'pending_deletion';
+
+  String get requestActionLabel => switch (requestType) {
+        'delete_service' => 'Delete Request',
+        'price_change' => 'Price Change Request',
+        'edit_service' => 'Edit Proposal',
+        'slot_config' => 'Slot Config Request',
+        'config_change' => 'Config Change Request',
+        'disable_request' => 'Availability Request',
+        'calendar_override' => 'Calendar Override',
+        _ => (status == 'deleted' || status == 'pending_deletion')
+            ? 'Delete Request'
+            : 'Addition Request',
+      };
+
+  String get statusLabel {
+    if (requestType == 'delete_service') {
+      return switch (status) {
+        'pending' => 'Pending Delete Request',
+        'completed' => 'Delete Approved',
+        'rejected' => 'Delete Rejected',
+        _ => 'Delete Request',
+      };
+    }
+    if (requestType == 'new_service') {
+      return switch (status) {
+        'pending' => 'Pending Addition Request',
+        'needs_catalog' => 'Needs Catalog',
+        'completed' => 'Addition Approved',
+        'rejected' => 'Addition Rejected',
+        'pending_deletion' => 'Pending Delete Request',
+        'deleted' => 'Deleted',
+        _ => 'Pending Request',
+      };
+    }
+    return switch (status) {
+      'pending' => 'Pending Request',
+      'completed' => 'Approved',
+      'rejected' => 'Rejected',
+      'deleted' => 'Deleted',
+      _ => 'Pending',
+    };
+  }
+
+  String get formattedDate {
+    final d = submittedAt.toLocal();
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${d.day} ${months[d.month - 1]} ${d.year}';
+  }
+}
+
+List<_VendorRequestGroup> _buildVendorRequestGroups({
+  required List<VendorServiceRequestModel> all,
+  required List<VendorCategoryModel> vendorCats,
+  required List<CatalogNode> catalogNodes,
+  required List<Map<String, dynamic>> vcnNodes,
+}) {
+  final byId = <String, VendorServiceRequestModel>{
+    for (final r in all) r.id: r,
+  };
+  final catNameById = <String, String>{
+    for (final c in vendorCats) c.id: c.name,
+  };
+  final catalogById = <String, CatalogNode>{
+    for (final n in catalogNodes) n.id: n,
+  };
+  final vcnById = <String, Map<String, dynamic>>{
+    for (final n in vcnNodes) (n['id'] as String): n,
+  };
+
+  // Parents that already have an explicit delete_service child request
+  // don't need to be duplicated as a separate 'deleted' new_service row
+  // in the same root group.
+  final parentsWithDeleteChild = <String>{
+    for (final r in all)
+      if (r.isDeleteService && r.parentRequestId != null) r.parentRequestId!,
+  };
+
+  String resolveRootName(VendorServiceRequestModel r) {
+    final parent =
+        r.parentRequestId != null ? byId[r.parentRequestId!] : null;
+
+    // 1. Direct or parent request_data vendor_category_name
+    final reqDataCat =
+        (r.requestData?['vendor_category_name'] as String?)?.trim() ??
+            (parent?.requestData?['vendor_category_name'] as String?)?.trim();
+    if (reqDataCat != null && reqDataCat.isNotEmpty) return reqDataCat;
+
+    // 2. vendor_category_id lookup
+    final catId = r.vendorCategoryId ?? parent?.vendorCategoryId;
+    if (catId != null && catNameById.containsKey(catId)) {
+      return catNameById[catId]!;
+    }
+
+    // 3. Walk vendor_catalog_nodes up to root
+    String? vcnId = r.vendorNodeId ?? parent?.vendorNodeId;
+    for (int i = 0; i < 20 && vcnId != null; i++) {
+      final node = vcnById[vcnId];
+      if (node == null) break;
+      final pId = node['parent_id'] as String?;
+      if (pId == null) {
+        final name = (node['name'] as String?)?.trim();
+        if (name != null && name.isNotEmpty) return name;
+        break;
+      }
+      vcnId = pId;
+    }
+
+    // 4. Walk DODO catalog_nodes up to root
+    String? srcId = r.sourceCatalogNodeId ?? parent?.sourceCatalogNodeId;
+    for (int i = 0; i < 20 && srcId != null; i++) {
+      final node = catalogById[srcId];
+      if (node == null) break;
+      if (node.parentId == null) {
+        if (node.name.trim().isNotEmpty) return node.name.trim();
+        break;
+      }
+      srcId = node.parentId;
+    }
+
+    return 'Custom Services';
+  }
+
+  // Include:
+  // - All pending/needs_catalog/pending_deletion requests (including pending new_service additions!)
+  // - All non-active historical requests (rejected, deleted, completed child requests)
+  // Exclude:
+  // - Active completed new_service rows (unless pending deletion)
+  // - Deleted parent new_service rows that already have a delete_service child row
+  final visibleRequests = all.where((r) {
+    if (r.isNewService && r.isCompleted) return false;
+    if (r.isNewService &&
+        r.isDeleted &&
+        parentsWithDeleteChild.contains(r.id)) {
+      return false;
+    }
+    return true;
+  }).toList();
+
+  final groupsMap = <String, _VendorRequestGroup>{};
+  for (final r in visibleRequests) {
+    final rootName = resolveRootName(r);
+    // Normalize deleted new_service rows and completed delete_service rows into clear group keys
+    final effectiveType =
+        (r.isNewService && (r.isDeleted || r.isPendingDeletion))
+            ? 'delete_service'
+            : r.requestType;
+    final effectiveStatus = (r.isNewService && r.isDeleted)
+        ? 'deleted'
+        : (r.isNewService && r.isPendingDeletion)
+            ? 'pending'
+            : r.status;
+    final groupKey = '$rootName|$effectiveType|$effectiveStatus';
+    final submitted = r.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final existing = groupsMap[groupKey];
+    if (existing == null) {
+      groupsMap[groupKey] = _VendorRequestGroup(
+        key: groupKey,
+        rootName: rootName,
+        requestType: effectiveType,
+        status: effectiveStatus,
+        submittedAt: submitted,
+        requests: [r],
+      );
+    } else {
+      existing.requests.add(r);
+      if (submitted.isAfter(existing.submittedAt)) {
+        existing.submittedAt = submitted;
+      }
+    }
+  }
+
+  final groups = groupsMap.values.toList()
+    ..sort((a, b) {
+      if (a.isPending != b.isPending) return a.isPending ? -1 : 1;
+      return b.submittedAt.compareTo(a.submittedAt);
+    });
+  return groups;
+}
+
+void _showVendorRequestGroupDialog(
+  BuildContext context,
+  _VendorRequestGroup group,
+) {
+  showDialog<void>(
+    context: context,
+    builder: (_) => _VendorRequestGroupDetailDialog(group: group),
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// My Requests — wide layout (grouped by root category)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _MyRequestsWide extends ConsumerWidget {
   const _MyRequestsWide({required this.requestsAsync});
 
   final AsyncValue<List<VendorServiceRequestModel>> requestsAsync;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final vendorCats =
+        ref.watch(myVendorCategoriesProvider).valueOrNull ?? const [];
+    final catalogNodes =
+        ref.watch(catalogTreeForVendorProvider).valueOrNull ?? const [];
+    final vcnNodes = ref
+            .watch(_vendorCatalogTreeMapProvider(vendorId))
+            .valueOrNull ??
+        const [];
+
     return requestsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => ErrorView(message: e.toString(), onRetry: () {}),
       data: (all) {
-        // Active custom services are shown in My Services → Custom Services.
-        // Exclude them here to avoid showing the same service twice.
-        final requests = all.where((r) => !r.isActiveCustomService).toList();
-        if (requests.isEmpty) {
+        final groups = _buildVendorRequestGroups(
+          all: all,
+          vendorCats: vendorCats,
+          catalogNodes: catalogNodes,
+          vcnNodes: vcnNodes,
+        );
+        if (groups.isEmpty) {
           return const EmptyStateView(
             icon: Icons.inbox_outlined,
             title: 'No requests yet',
-            subtitle: 'Use "Create Service" to request a new service.',
+            subtitle: 'Use "Available Services" or "Add Item" to submit a service request.',
           );
         }
         return ListView(
@@ -4528,7 +5962,7 @@ class _MyRequestsWide extends StatelessWidget {
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: AppColors.border),
               ),
               clipBehavior: Clip.antiAlias,
@@ -4536,24 +5970,30 @@ class _MyRequestsWide extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     child: Row(children: [
-                      Expanded(flex: 3, child: _ColHeader('SERVICE NAME')),
-                      SizedBox(width: 120, child: _ColHeader('PRICE')),
-                      SizedBox(width: 140, child: _ColHeader('SUBMITTED')),
-                      SizedBox(width: 140, child: _ColHeader('STATUS')),
-                      SizedBox(width: 48, child: _ColHeader('')),
+                      Expanded(flex: 3, child: _ColHeader('ROOT CATEGORY')),
+                      SizedBox(width: 170, child: _ColHeader('REQUEST TYPE')),
+                      SizedBox(width: 120, child: _ColHeader('SERVICES')),
+                      SizedBox(width: 130, child: _ColHeader('SUBMITTED')),
+                      SizedBox(width: 190, child: _ColHeader('STATUS')),
+                      SizedBox(width: 80, child: _ColHeader('ACTION')),
                     ]),
                   ),
                   const Divider(height: 1, color: AppColors.border),
-                  for (int i = 0; i < requests.length; i++) ...[
-                    _RequestRow(request: requests[i]),
-                    if (i < requests.length - 1)
+                  for (int i = 0; i < groups.length; i++) ...[
+                    _RequestGroupRow(
+                      group: groups[i],
+                      onView: () =>
+                          _showVendorRequestGroupDialog(context, groups[i]),
+                    ),
+                    if (i < groups.length - 1)
                       const Divider(
-                          height: 1,
-                          color: AppColors.border,
-                          indent: 20,
-                          endIndent: 20),
+                        height: 1,
+                        color: AppColors.border,
+                        indent: 16,
+                        endIndent: 16,
+                      ),
                   ],
                 ],
               ),
@@ -4565,175 +6005,159 @@ class _MyRequestsWide extends StatelessWidget {
   }
 }
 
-class _RequestRow extends ConsumerStatefulWidget {
-  const _RequestRow({required this.request});
-  final VendorServiceRequestModel request;
-
-  @override
-  ConsumerState<_RequestRow> createState() => _RequestRowState();
-}
-
-class _RequestRowState extends ConsumerState<_RequestRow> {
-  bool _deleting = false;
-
-  Future<void> _handleDelete() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => ConfirmationDialog(
-        title: 'Delete Request',
-        message: 'Are you sure you want to delete this service request?',
-        confirmLabel: 'Delete',
-        isDestructive: true,
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final vendorId = ref.read(currentVendorUserProvider)?.id;
-    if (vendorId == null || !mounted) return;
-    setState(() => _deleting = true);
-    try {
-      await ref
-          .read(servicesDatasourceProvider)
-          .deleteServiceRequest(widget.request.id, vendorId);
-      if (mounted) ref.invalidate(myServiceRequestsProvider);
-    } finally {
-      if (mounted) setState(() => _deleting = false);
-    }
-  }
+class _RequestGroupRow extends StatelessWidget {
+  const _RequestGroupRow({required this.group, required this.onView});
+  final _VendorRequestGroup group;
+  final VoidCallback onView;
 
   @override
   Widget build(BuildContext context) {
-    final r = widget.request;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Service name + type badge + rejection reason
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        r.serviceName,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textPrimary,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+    final g = group;
+    return InkWell(
+      onTap: onView,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: g.isDeletionType
+                          ? AppColors.error.withAlpha(18)
+                          : AppColors.primary.withAlpha(18),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    if (!r.isNewService) ...[
-                      const SizedBox(width: 8),
-                      _RequestTypeBadge(label: r.requestTypeLabel),
-                    ],
-                  ],
-                ),
-                if (r.isRejected &&
-                    r.rejectionReason != null &&
-                    r.rejectionReason!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.info_outline_rounded,
-                          size: 12, color: AppColors.error),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          r.rejectionReason!,
-                          style: const TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.error),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    child: Icon(
+                      Icons.folder_rounded,
+                      size: 16,
+                      color: g.isDeletionType
+                          ? AppColors.error
+                          : AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      g.rootName,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
                       ),
-                    ],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
-              ],
-            ),
-          ),
-          // Price (show new_price for price_change requests, active_price for new_service)
-          SizedBox(
-            width: 120,
-            child: Text(
-              r.isPriceChange ? r.formattedNewPrice : r.formattedActivePrice,
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textPrimary,
               ),
             ),
-          ),
-          // Date
-          SizedBox(
-            width: 140,
-            child: Text(
-              r.formattedDate,
-              style: const TextStyle(
-                  fontSize: 13, color: AppColors.textSecondary),
+            SizedBox(
+              width: 170,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _RequestTypeBadge(
+                  label: g.requestActionLabel,
+                  isDestructive: g.isDeletionType,
+                ),
+              ),
             ),
-          ),
-          // Status
-          SizedBox(
-            width: 140,
-            child: _RequestStatusBadge(status: r.status),
-          ),
-          // Delete (pending only)
-          SizedBox(
-            width: 48,
-            child: r.isPending
-                ? (_deleting
-                    ? const Center(
-                        child: SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: AppColors.error),
-                        ),
-                      )
-                    : IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded,
-                            size: 18),
-                        color: AppColors.textHint,
-                        tooltip: 'Delete request',
-                        onPressed: _handleDelete,
-                      ))
-                : const SizedBox.shrink(),
-          ),
-        ],
+            SizedBox(
+              width: 120,
+              child: Text(
+                '${g.serviceCount} service${g.serviceCount == 1 ? '' : 's'}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 130,
+              child: Text(
+                g.formattedDate,
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.textSecondary),
+              ),
+            ),
+            SizedBox(
+              width: 190,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _RequestStatusBadge(
+                  status: g.status,
+                  customLabel: g.statusLabel,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 80,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: onView,
+                  style: TextButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: Text(
+                    'View',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: g.isPending
+                          ? AppColors.primary
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// My Requests — narrow layout
+// My Requests — narrow layout (grouped by root category)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _MyRequestsNarrow extends StatelessWidget {
+class _MyRequestsNarrow extends ConsumerWidget {
   const _MyRequestsNarrow({required this.requestsAsync});
 
   final AsyncValue<List<VendorServiceRequestModel>> requestsAsync;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final vendorCats =
+        ref.watch(myVendorCategoriesProvider).valueOrNull ?? const [];
+    final catalogNodes =
+        ref.watch(catalogTreeForVendorProvider).valueOrNull ?? const [];
+    final vcnNodes = ref
+            .watch(_vendorCatalogTreeMapProvider(vendorId))
+            .valueOrNull ??
+        const [];
+
     return requestsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => ErrorView(message: e.toString(), onRetry: () {}),
       data: (all) {
-        // Active custom services are shown in My Services → Custom Services.
-        // Exclude them here to avoid showing the same service twice.
-        final requests = all.where((r) => !r.isActiveCustomService).toList();
-        if (requests.isEmpty) {
+        final groups = _buildVendorRequestGroups(
+          all: all,
+          vendorCats: vendorCats,
+          catalogNodes: catalogNodes,
+          vcnNodes: vcnNodes,
+        );
+        if (groups.isEmpty) {
           return const EmptyStateView(
             icon: Icons.inbox_outlined,
             title: 'No requests yet',
@@ -4741,13 +6165,17 @@ class _MyRequestsNarrow extends StatelessWidget {
           );
         }
         return RefreshIndicator(
-          onRefresh: () async {},
+          onRefresh: () async => ref.invalidate(myServiceRequestsProvider),
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: requests.length,
+            itemCount: groups.length,
             separatorBuilder: (_, __) =>
                 const Divider(height: 1, color: AppColors.border),
-            itemBuilder: (_, i) => _NarrowRequestTile(request: requests[i]),
+            itemBuilder: (_, i) => _NarrowRequestGroupTile(
+              group: groups[i],
+              onView: () =>
+                  _showVendorRequestGroupDialog(context, groups[i]),
+            ),
           ),
         );
       },
@@ -4755,154 +6183,376 @@ class _MyRequestsNarrow extends StatelessWidget {
   }
 }
 
-class _NarrowRequestTile extends ConsumerStatefulWidget {
-  const _NarrowRequestTile({required this.request});
-  final VendorServiceRequestModel request;
+class _NarrowRequestGroupTile extends StatelessWidget {
+  const _NarrowRequestGroupTile({required this.group, required this.onView});
+  final _VendorRequestGroup group;
+  final VoidCallback onView;
 
   @override
-  ConsumerState<_NarrowRequestTile> createState() =>
-      _NarrowRequestTileState();
+  Widget build(BuildContext context) {
+    final g = group;
+    return InkWell(
+      onTap: onView,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: g.isDeletionType
+                    ? AppColors.error.withAlpha(18)
+                    : AppColors.primary.withAlpha(18),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                Icons.folder_rounded,
+                size: 18,
+                color:
+                    g.isDeletionType ? AppColors.error : AppColors.primary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          g.rootName,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _RequestTypeBadge(
+                        label: g.requestActionLabel,
+                        isDestructive: g.isDeletionType,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Text(
+                        '${g.serviceCount} service${g.serviceCount == 1 ? '' : 's'}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const _NarrowDot(),
+                      Text(
+                        g.formattedDate,
+                        style: const TextStyle(
+                            fontSize: 12.5, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _RequestStatusBadge(
+                  status: g.status,
+                  customLabel: g.statusLabel,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'View',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: g.isPending
+                        ? AppColors.primary
+                        : AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _NarrowRequestTileState extends ConsumerState<_NarrowRequestTile> {
-  bool _deleting = false;
+class _VendorRequestGroupDetailDialog extends ConsumerStatefulWidget {
+  const _VendorRequestGroupDetailDialog({required this.group});
+  final _VendorRequestGroup group;
 
-  Future<void> _handleDelete() async {
+  @override
+  ConsumerState<_VendorRequestGroupDetailDialog> createState() =>
+      _VendorRequestGroupDetailDialogState();
+}
+
+class _VendorRequestGroupDetailDialogState
+    extends ConsumerState<_VendorRequestGroupDetailDialog> {
+  final Set<String> _deletingIds = {};
+  late List<VendorServiceRequestModel> _items;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<VendorServiceRequestModel>.from(widget.group.requests);
+  }
+
+  Future<void> _deletePendingRequest(VendorServiceRequestModel r) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => ConfirmationDialog(
-        title: 'Delete Request',
-        message: 'Are you sure you want to delete this service request?',
-        confirmLabel: 'Delete',
+      builder: (_) => const ConfirmationDialog(
+        title: 'Cancel Pending Request',
+        message: 'Are you sure you want to cancel this pending service request?',
+        confirmLabel: 'Cancel Request',
         isDestructive: true,
       ),
     );
     if (confirmed != true || !mounted) return;
     final vendorId = ref.read(currentVendorUserProvider)?.id;
     if (vendorId == null || !mounted) return;
-    setState(() => _deleting = true);
+    setState(() => _deletingIds.add(r.id));
     try {
       await ref
           .read(servicesDatasourceProvider)
-          .deleteServiceRequest(widget.request.id, vendorId);
-      if (mounted) ref.invalidate(myServiceRequestsProvider);
+          .deleteServiceRequest(r.id, vendorId);
+      if (!mounted) return;
+      ref.invalidate(myServiceRequestsProvider);
+      setState(() {
+        _items.removeWhere((item) => item.id == r.id);
+        _deletingIds.remove(r.id);
+      });
+      if (_items.isEmpty && mounted) {
+        Navigator.of(context).pop();
+      }
     } finally {
-      if (mounted) setState(() => _deleting = false);
+      if (mounted) setState(() => _deletingIds.remove(r.id));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final r = widget.request;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final g = widget.group;
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 620),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      r.serviceName,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+              // Header
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: g.isDeletionType
+                          ? AppColors.error.withAlpha(18)
+                          : AppColors.primary.withAlpha(18),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    if (!r.isNewService) ...[
-                      const SizedBox(height: 3),
-                      _RequestTypeBadge(label: r.requestTypeLabel),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              _RequestStatusBadge(status: r.status),
-              if (r.isPending) ...[
-                const SizedBox(width: 4),
-                _deleting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.error),
-                      )
-                    : GestureDetector(
-                        onTap: _handleDelete,
-                        child: const Icon(Icons.delete_outline_rounded,
-                            size: 18, color: AppColors.textHint),
-                      ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Text(
-                r.isPriceChange ? r.formattedNewPrice : r.formattedActivePrice,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const _NarrowDot(),
-              Text(
-                r.formattedDate,
-                style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.textSecondary),
-              ),
-            ],
-          ),
-          if (r.isRejected &&
-              r.rejectionReason != null &&
-              r.rejectionReason!.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.info_outline_rounded,
-                    size: 13, color: AppColors.error),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    r.rejectionReason!,
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.error),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                    child: Icon(
+                      Icons.folder_rounded,
+                      size: 20,
+                      color: g.isDeletionType
+                          ? AppColors.error
+                          : AppColors.primary,
+                    ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                g.rootName,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _RequestTypeBadge(
+                              label: g.requestActionLabel,
+                              isDestructive: g.isDeletionType,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _RequestStatusBadge(
+                              status: g.status,
+                              customLabel: g.statusLabel,
+                            ),
+                            Text(
+                              '${_items.length} service${_items.length == 1 ? '' : 's'} · Submitted ${g.formattedDate}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () => Navigator.of(context).pop(),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const Divider(height: 1, color: AppColors.border),
+              const SizedBox(height: 8),
+              // Services list inside this root category request group
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _items.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, color: AppColors.border),
+                  itemBuilder: (_, i) {
+                    final r = _items[i];
+                    final isDeleting = _deletingIds.contains(r.id);
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  r.serviceName,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                if (r.isRejected &&
+                                    r.rejectionReason != null &&
+                                    r.rejectionReason!.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.info_outline_rounded,
+                                          size: 13, color: AppColors.error),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          r.rejectionReason!,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.error,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            r.isPriceChange
+                                ? r.formattedNewPrice
+                                : r.formattedActivePrice,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          if (r.isPending && r.isNewService) ...[
+                            const SizedBox(width: 8),
+                            isDeleting
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.error),
+                                  )
+                                : IconButton(
+                                    icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 18),
+                                    color: AppColors.textHint,
+                                    tooltip: 'Cancel pending request',
+                                    onPressed: () => _deletePendingRequest(r),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
                 ),
-              ],
-            ),
-          ],
-        ],
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Close'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
 class _RequestStatusBadge extends StatelessWidget {
-  const _RequestStatusBadge({required this.status});
+  const _RequestStatusBadge({required this.status, this.customLabel});
   final String status;
+  final String? customLabel;
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = switch (status) {
+    final (defaultLabel, color) = switch (status) {
       'needs_catalog' => ('Needs Catalog', AppColors.primary),
       'completed' => ('Completed', AppColors.success),
       'rejected' => ('Rejected', AppColors.error),
-      'pending_deletion' => ('Deletion Pending', const Color(0xFFF59E0B)),
+      'pending_deletion' => ('Pending Delete Request', const Color(0xFFF59E0B)),
       'deleted' => ('Deleted', AppColors.error),
-      _ => ('Pending', const Color(0xFFF59E0B)),
+      _ => ('Pending Request', const Color(0xFFF59E0B)),
     };
+    final label = customLabel ?? defaultLabel;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
@@ -4923,24 +6573,26 @@ class _RequestStatusBadge extends StatelessWidget {
 }
 
 class _RequestTypeBadge extends StatelessWidget {
-  const _RequestTypeBadge({required this.label});
+  const _RequestTypeBadge({required this.label, this.isDestructive = false});
   final String label;
+  final bool isDestructive;
 
   @override
   Widget build(BuildContext context) {
+    final color = isDestructive ? AppColors.error : AppColors.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColors.primary.withAlpha(18),
+        color: color.withAlpha(18),
         borderRadius: BorderRadius.circular(100),
-        border: Border.all(color: AppColors.primary.withAlpha(60)),
+        border: Border.all(color: color.withAlpha(60)),
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
-          color: AppColors.primary,
+          color: color,
         ),
       ),
     );
@@ -4952,7 +6604,22 @@ class _RequestTypeBadge extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _CreateServiceDialog extends ConsumerStatefulWidget {
-  const _CreateServiceDialog();
+  const _CreateServiceDialog({
+    this.initialPathNames = const [],
+    this.initialPathIds = const [],
+    this.sourceCatalogNodeId,
+    this.vendorNodeId,
+    this.vendorCategoryId,
+  });
+
+  final List<String> initialPathNames;
+  final List<String?> initialPathIds;
+  final String? sourceCatalogNodeId;
+  final String? vendorNodeId;
+  final String? vendorCategoryId;
+
+  bool get _hasDodoContext =>
+      sourceCatalogNodeId != null || vendorNodeId != null;
 
   @override
   ConsumerState<_CreateServiceDialog> createState() =>
@@ -4965,6 +6632,7 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
   final _priceCtrl = TextEditingController();
   final _discountCtrl = TextEditingController();
   final _maxBookingsCtrl = TextEditingController(text: '1');
+  final _minOrderCtrl = TextEditingController();
   final _picker = ImagePicker();
   XFile? _pickedFile;
   Uint8List? _pickedImageBytes;
@@ -4977,12 +6645,12 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
   // Discount for fixed pricing: 'none' | 'percentage' | 'fixed'
   String _discountType = 'none';
 
-  // Vendor-owned category
-  VendorCategoryModel? _selectedCategory;
+  // Inline hierarchy placement result
+  HbPlacement? _hbPlacement;
 
   // Content state
-  List<String> _includedItems = [];
-  List<String> _excludedItems = [];
+  List<Map<String, dynamic>> _includedItems = [];
+  List<Map<String, dynamic>> _excludedItems = [];
   List<Map<String, String>> _beforeAfterPairs = [];
   late final String _tempServiceId;
 
@@ -5000,6 +6668,14 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
     _priceCtrl.addListener(_onPriceChanged);
     _discountCtrl.addListener(_onDiscountChanged);
     _tempServiceId = 'new_${DateTime.now().millisecondsSinceEpoch}';
+    // Pre-confirm placement when opened from the hierarchy tree
+    if (widget.initialPathNames.isNotEmpty) {
+      _hbPlacement = (
+        pathNames: widget.initialPathNames,
+        pathIds: widget.initialPathIds,
+        confirmed: true,
+      );
+    }
   }
 
   void _onPriceChanged() {
@@ -5023,6 +6699,7 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
     _priceCtrl.dispose();
     _discountCtrl.dispose();
     _maxBookingsCtrl.dispose();
+    _minOrderCtrl.dispose();
     _warrantyDaysCtrl.dispose();
     _warrantyCoversCtrl.dispose();
     _warrantyExclusionsCtrl.dispose();
@@ -5045,6 +6722,30 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
     }
   }
 
+  // Creates any new nodes in _hbPlacement.pathNames that don't have IDs yet,
+  // then returns the leaf node ID.
+  Future<String?> _resolveVendorNodeId(
+      ServicesRemoteDatasource ds, String vendorId) async {
+    final placement = _hbPlacement;
+    if (placement == null || !placement.confirmed || placement.pathNames.isEmpty) {
+      return null;
+    }
+    String? parentId;
+    for (int i = 0; i < placement.pathNames.length; i++) {
+      final existingId = placement.pathIds[i];
+      if (existingId != null) {
+        parentId = existingId;
+      } else {
+        parentId = await ds.upsertVendorCatalogNode(
+          vendorId: vendorId,
+          name: placement.pathNames[i],
+          parentId: parentId,
+        );
+      }
+    }
+    return parentId;
+  }
+
   Future<void> _submit() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
@@ -5054,6 +6755,26 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
           title: const Text('Name Required'),
           content: const Text('Please enter a name for your custom service.'),
           actions: [FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+        ),
+      );
+      return;
+    }
+
+    if (!widget._hasDodoContext &&
+        (_hbPlacement == null ||
+            _hbPlacement!.pathNames.isEmpty ||
+            !_hbPlacement!.confirmed)) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Category Required'),
+          content: const Text(
+              'Please set a category for your service. Enter a root category name, then tap "Place Service Here".'),
+          actions: [
+            FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'))
+          ],
         ),
       );
       return;
@@ -5101,6 +6822,35 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
     final vendor = ref.read(currentVendorUserProvider);
     if (vendor == null) return;
 
+    // ── Duplicate root-service check (before spinner) ──────────────────────
+    final ds = ref.read(servicesDatasourceProvider);
+    final nameExists = await ds.rootServiceNameExists(name, vendor.id);
+    if (nameExists && mounted) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Service Already Exists'),
+          content: Text(
+            '"$name" already exists in the service catalog.\n\n'
+            'Do you want to add it under the existing root service? '
+            'You will configure your own pricing, availability, and other details independently.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+              child: const Text('Yes, Add Service'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
     setState(() => _submitting = true);
     try {
       // Enforce subscription gate + max_custom_services limit before inserting.
@@ -5133,27 +6883,6 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
         }
         return;
       }
-      final limit = sub.plan?.maxCustomServices;
-      if (limit != null) {
-        final requests = ref.read(myServiceRequestsProvider).valueOrNull ?? [];
-        final usedCount =
-            requests.where((r) => r.isActiveCustomService).length;
-        if (usedCount >= limit) {
-          if (mounted) {
-            showDialog<void>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: const Text('Service Limit Reached'),
-                content: Text('You have reached the custom service limit ($limit) for your plan.'),
-                actions: [FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
-              ),
-            );
-          }
-          return;
-        }
-      }
-
-      final ds = ref.read(servicesDatasourceProvider);
 
       String? imageUrl;
       if (_pickedImageBytes != null && _pickedFile != null) {
@@ -5214,10 +6943,16 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
         includedItems: _includedItems,
         excludedItems: _excludedItems,
         beforeAfterPairs: _beforeAfterPairs,
-        vendorCategoryId: _selectedCategory?.id,
+        vendorNodeId: widget.vendorNodeId ??
+            (widget.sourceCatalogNodeId != null
+                ? null
+                : await _resolveVendorNodeId(ds, vendor.id)),
+        sourceCatalogNodeId: widget.sourceCatalogNodeId,
+        vendorCategoryId: widget.vendorCategoryId,
         pricingType: _pricingType,
         discountType: submittedDiscountType,
         discountValue: submittedDiscountValue,
+        minimumOrderAmount: double.tryParse(_minOrderCtrl.text.trim()),
       );
       if (attrsToInsert.isNotEmpty) {
         await ds.insertServiceAttributes(
@@ -5303,13 +7038,6 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
   Widget build(BuildContext context) {
     final sub = ref.watch(mySubscriptionProvider).valueOrNull;
     final featureEnabled = sub?.plan?.isMaxCustomServicesEnabled ?? true;
-    final limit = featureEnabled ? sub?.plan?.maxCustomServices : null;
-    final usedCount = (featureEnabled && limit != null)
-        ? (ref.watch(myServiceRequestsProvider).valueOrNull ?? [])
-            .where((r) => r.isActiveCustomService)
-            .length
-        : 0;
-    final atLimit = !featureEnabled || (limit != null && usedCount >= limit);
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -5357,171 +7085,74 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
                 'Submit a request to add a new service to the catalog.',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
-              if (!featureEnabled || limit != null) ...[
+              if (!featureEnabled) ...[
                 const SizedBox(height: 8),
-                if (!featureEnabled)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.error.withAlpha(18),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.error.withAlpha(80)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.block_rounded,
-                                size: 15, color: AppColors.error),
-                            const SizedBox(width: 6),
-                            const Text(
-                              'Not Included in Your Plan',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.error,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Custom service creation is not included in your current subscription plan.',
-                          style: TextStyle(
-                              fontSize: 12, color: AppColors.textPrimary),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          sub?.isActive == true
-                              ? 'You can switch to a plan that includes this feature when your current subscription expires.'
-                              : 'Upgrade your plan to unlock custom service creation.',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                        const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            context.push(RoutePaths.browsePlans);
-                          },
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'View Plans',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                              SizedBox(width: 3),
-                              Icon(Icons.arrow_forward_rounded,
-                                  size: 14, color: AppColors.primary),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (atLimit)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.error.withAlpha(18),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.error.withAlpha(80)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.block_rounded,
-                                size: 15, color: AppColors.error),
-                            const SizedBox(width: 6),
-                            const Text(
-                              'Custom Service Limit Reached',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.error,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          "You've used $usedCount of $limit custom "
-                          'service${limit == 1 ? '' : 's'} allowed by your plan.',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textPrimary),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          sub?.isActive == true
-                              ? 'You can switch to a higher-tier plan when your current subscription expires.'
-                              : 'Upgrade your subscription plan to create more custom services.',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                        const SizedBox(height: 10),
-                        GestureDetector(
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            context.push(RoutePaths.browsePlans);
-                          },
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'View Plans',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                              SizedBox(width: 3),
-                              Icon(Icons.arrow_forward_rounded,
-                                  size: 14, color: AppColors.primary),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: AppColors.success.withAlpha(18),
-                      borderRadius: BorderRadius.circular(8),
-                      border:
-                          Border.all(color: AppColors.success.withAlpha(80)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.check_circle_outline_rounded,
-                            size: 14, color: AppColors.success),
-                        const SizedBox(width: 6),
-                        Text(
-                          '$usedCount of $limit custom '
-                          'service${limit == 1 ? '' : 's'} used',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.success,
-                          ),
-                        ),
-                      ],
-                    ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withAlpha(18),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.error.withAlpha(80)),
                   ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.block_rounded,
+                              size: 15, color: AppColors.error),
+                          const SizedBox(width: 6),
+                          const Text(
+                            'Not Included in Your Plan',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.error,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Custom service creation is not included in your current subscription plan.',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textPrimary),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        sub?.isActive == true
+                            ? 'You can switch to a plan that includes this feature when your current subscription expires.'
+                            : 'Upgrade your plan to unlock custom service creation.',
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 10),
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          context.push(RoutePaths.browsePlans);
+                        },
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'View Plans',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            SizedBox(width: 3),
+                            Icon(Icons.arrow_forward_rounded,
+                                size: 14, color: AppColors.primary),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
               if (featureEnabled) ...[
               const SizedBox(height: 20),
@@ -5532,15 +7163,51 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
               const _DialogSectionLabel('1. Service Details'),
               const SizedBox(height: 12),
 
-              // Category (vendor-owned) — first, determines where service appears
-              _DialogFieldLabel('Category'),
+              // Hierarchy placement
+              _DialogFieldLabel('Category Hierarchy', required: true),
               const SizedBox(height: 6),
-              VendorCategoryPicker(
-                vendorId: ref.read(currentVendorUserProvider)?.id ?? '',
-                datasource: ref.read(servicesDatasourceProvider),
-                selected: _selectedCategory,
-                onSelect: (cat) => setState(() => _selectedCategory = cat),
-              ),
+              if (widget._hasDodoContext) ...[
+                // Pre-set context from DODO clone tree — read-only display.
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8F9FA),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.folder_rounded,
+                          size: 15, color: AppColors.textSecondary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          widget.initialPathNames.isNotEmpty
+                              ? widget.initialPathNames.join(' › ')
+                              : 'DODO Catalog Service',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const Icon(Icons.lock_outline_rounded,
+                          size: 14, color: AppColors.textHint),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                InlineHierarchyBuilder(
+                  vendorId: ref.read(currentVendorUserProvider)?.id ?? '',
+                  datasource: ref.read(servicesDatasourceProvider),
+                  onChanged: (p) => setState(() => _hbPlacement = p),
+                  initialPathNames: widget.initialPathNames,
+                  initialPathIds: widget.initialPathIds,
+                  initiallyConfirmed: widget.initialPathNames.isNotEmpty,
+                ),
+              ],
               const SizedBox(height: 16),
 
               // Service Name
@@ -5890,6 +7557,28 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
                       borderSide: const BorderSide(color: AppColors.primary, width: 1.4)),
                 ),
               ),
+              const SizedBox(height: 16),
+              _DialogFieldLabel('Minimum Order Amount'),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _minOrderCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
+                decoration: InputDecoration(
+                  hintText: 'e.g. 500',
+                  prefixText: '₹ ',
+                  helperText: 'Leave blank for no minimum. Customer must meet this amount to book.',
+                  helperStyle: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: AppColors.border, width: 0.8)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: AppColors.border, width: 0.8)),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: AppColors.primary, width: 1.4)),
+                ),
+              ),
               const SizedBox(height: 20),
               const Divider(height: 1),
               const SizedBox(height: 20),
@@ -5912,6 +7601,7 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
                 items: _includedItems,
                 onChanged: (v) => setState(() => _includedItems = v),
                 addLabel: 'Add included item',
+                vendorId: ref.read(currentVendorUserProvider)?.id ?? '',
               ),
               const SizedBox(height: 20),
               ServiceSectionHeader(
@@ -5924,6 +7614,7 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
                 items: _excludedItems,
                 onChanged: (v) => setState(() => _excludedItems = v),
                 addLabel: 'Add excluded item',
+                vendorId: ref.read(currentVendorUserProvider)?.id ?? '',
               ),
               const SizedBox(height: 20),
               ServiceSectionHeader(
@@ -5934,7 +7625,7 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
               const SizedBox(height: 10),
               ServiceBeforeAfterEditor(
                 pairs: _beforeAfterPairs,
-                serviceId: _tempServiceId,
+                vendorId: ref.read(currentVendorUserProvider)?.id ?? '',
                 onChanged: (v) => setState(() => _beforeAfterPairs = v),
               ),
               const SizedBox(height: 20),
@@ -6067,7 +7758,7 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton(
-                      onPressed: (_submitting || atLimit) ? null : _submit,
+                      onPressed: (_submitting || !featureEnabled) ? null : _submit,
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         fixedSize: const Size.fromHeight(44),
@@ -7333,7 +9024,6 @@ class _PendingAttrDialogState extends State<_PendingAttrDialog> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 10),
                       minimumSize: const Size(0, 44),
-                      fixedSize: const Size.fromHeight(44),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: const Text('Cancel'),
@@ -7358,7 +9048,6 @@ class _PendingAttrDialogState extends State<_PendingAttrDialog> {
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.primary,
                       minimumSize: const Size(0, 44),
-                      fixedSize: const Size.fromHeight(44),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 10),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -7366,6 +9055,191 @@ class _PendingAttrDialogState extends State<_PendingAttrDialog> {
                     child: Text(isEdit ? 'Save Changes' : 'Add Entry'),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Compact action button used on custom-service rows (both wide and narrow).
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SvcActionBtn extends StatelessWidget {
+  const _SvcActionBtn({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    required this.iconColor,
+    required this.bgColor,
+    this.containerWidth = 30,
+    this.containerHeight = 30,
+    this.iconSize = 16,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Color iconColor;
+  final Color bgColor;
+  final double containerWidth;
+  final double containerHeight;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onTap == null;
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 500),
+      child: MouseRegion(
+        cursor:
+            disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: containerWidth,
+            height: containerHeight,
+            decoration: BoxDecoration(
+              color: disabled ? const Color(0xFFF3F3F3) : bgColor,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: disabled ? AppColors.textHint : iconColor,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Custom Services — usage banner ────────────────────────────────────────────
+
+class _VcsUsageBanner extends ConsumerWidget {
+  const _VcsUsageBanner({required this.vendorId, required this.limit});
+
+  final String vendorId;
+  final int? limit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (limit == null) return const SizedBox.shrink();
+    final rootCount = ref.watch(vendorRootNodeCountProvider(vendorId));
+    final remaining = (limit! - rootCount).clamp(0, limit!);
+    final atLimit = rootCount >= limit!;
+    final nearLimit = !atLimit && remaining <= 1;
+
+    final Color fg;
+    final Color bg;
+    final IconData icon;
+    if (atLimit) {
+      fg = AppColors.error;
+      bg = const Color(0xFFFDECEA);
+      icon = Icons.block_rounded;
+    } else if (nearLimit) {
+      fg = const Color(0xFFE65100);
+      bg = const Color(0xFFFFF3E0);
+      icon = Icons.warning_amber_rounded;
+    } else {
+      fg = AppColors.info;
+      bg = const Color(0xFFE8F0FE);
+      icon = Icons.tune_rounded;
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: fg),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              atLimit
+                  ? 'Category limit reached — $rootCount of $limit used'
+                  : '$rootCount of $limit categories used · $remaining remaining',
+              style: TextStyle(
+                fontSize: 13,
+                color: fg,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          if (atLimit)
+            GestureDetector(
+              onTap: () => context.push(RoutePaths.browsePlans),
+              child: Text(
+                'Upgrade',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: fg,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                  decorationColor: fg,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Custom Services — subscription gate ───────────────────────────────────────
+
+class _VcsSubscriptionGate extends StatelessWidget {
+  const _VcsSubscriptionGate();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.lock_outline_rounded,
+                size: 64, color: AppColors.textHint),
+            const SizedBox(height: 20),
+            const Text(
+              'You have no subscription',
+              style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'An active subscription is required to create and manage Custom Services.',
+              style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 28),
+            SizedBox(
+              width: 180,
+              child: FilledButton(
+                onPressed: () => context.push(RoutePaths.browsePlans),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text('Browse Plans',
+                    style: TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w600)),
               ),
             ),
           ],

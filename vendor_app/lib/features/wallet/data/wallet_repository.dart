@@ -139,6 +139,25 @@ class WalletRepository extends BaseRepository {
     }
   }
 
+  Future<void> cancelAbandonedTopUp({
+    required String topupAttemptId,
+    required String vendorId,
+    String? reason,
+  }) async {
+    try {
+      await supabase.rpc(
+        'cancel_abandoned_vendor_wallet_topup',
+        params: {
+          'p_topup_attempt_id': topupAttemptId,
+          'p_vendor_id': vendorId,
+          if (reason != null && reason.trim().isNotEmpty) 'p_reason': reason.trim(),
+        },
+      );
+    } catch (_) {
+      // Best-effort cleanup; server-side order creation also expires stale attempts.
+    }
+  }
+
   Future<void> verifyTopUp({
     required String topupAttemptId,
     required String vendorId,
@@ -146,22 +165,53 @@ class WalletRepository extends BaseRepository {
     required String razorpayOrderId,
     required String razorpaySignature,
   }) async {
+    final payload = {
+      'topup_attempt_id': topupAttemptId,
+      'vendor_id': vendorId,
+      'razorpay_payment_id': razorpayPaymentId,
+      'razorpay_order_id': razorpayOrderId,
+      'razorpay_signature': razorpaySignature,
+    };
+
     try {
       await supabase.functions.invoke(
         'verify-vendor-wallet-topup',
-        body: {
-          'topup_attempt_id': topupAttemptId,
-          'vendor_id': vendorId,
-          'razorpay_payment_id': razorpayPaymentId,
-          'razorpay_order_id': razorpayOrderId,
-          'razorpay_signature': razorpaySignature,
-        },
+        body: payload,
       );
-    } on FunctionException catch (e) {
-      String message = 'Payment verification failed.';
-      final details = e.details;
-      if (details is Map) message = details['error'] as String? ?? message;
-      throw Exception(message);
+      return;
+    } catch (_) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      try {
+        await supabase.functions.invoke(
+          'verify-vendor-wallet-topup',
+          body: payload,
+        );
+        return;
+      } on FunctionException catch (e) {
+        try {
+          final row = await supabase
+              .from('vendor_wallet_topup_attempts')
+              .select('status')
+              .eq('id', topupAttemptId)
+              .maybeSingle();
+          if (row != null && row['status'] == 'success') return;
+        } catch (_) {}
+
+        String message = 'Payment verification failed.';
+        final details = e.details;
+        if (details is Map) message = details['error'] as String? ?? message;
+        throw Exception(message);
+      } catch (e) {
+        try {
+          final row = await supabase
+              .from('vendor_wallet_topup_attempts')
+              .select('status')
+              .eq('id', topupAttemptId)
+              .maybeSingle();
+          if (row != null && row['status'] == 'success') return;
+        } catch (_) {}
+        rethrow;
+      }
     }
   }
 }

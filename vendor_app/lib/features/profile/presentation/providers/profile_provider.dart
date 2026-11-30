@@ -30,11 +30,17 @@ final uploadProfilePhotoUseCaseProvider = Provider<UploadProfilePhotoUseCase>((r
   return UploadProfilePhotoUseCase(ref.watch(profileRepositoryProvider));
 });
 
-final vendorProfileProvider = FutureProvider<VendorProfile?>((ref) async {
+final vendorProfileProvider = StreamProvider<VendorProfile?>((ref) {
   final user = ref.watch(currentVendorUserProvider);
   debugPrint('[PROFILE-PROVIDER] user=${user == null ? "NULL" : '"${user.phone}" id=${user.id}'}');
-  if (user == null) return null;
-  return ref.read(getVendorProfileUseCaseProvider)(user.phone);
+  if (user == null) return Stream.value(null);
+
+  return ref
+      .watch(supabaseClientProvider)
+      .from('vendors')
+      .stream(primaryKey: ['id'])
+      .eq('id', user.id)
+      .map((rows) => rows.isEmpty ? null : VendorProfile.fromMap(rows.first));
 });
 
 class EditProfileNotifier extends StateNotifier<AsyncValue<void>> {

@@ -1246,6 +1246,7 @@ class _DesktopListCard extends ConsumerWidget {
                               lr.watch(resolvedLoyaltyConfigProvider((
                             serviceId: node.id,
                             parentNodeId: parentId,
+                            customServiceId: null,
                           )));
                           if (!cfgAsync.hasValue) {
                             return const SizedBox.shrink();
@@ -1461,6 +1462,7 @@ class _DesktopListCard extends ConsumerWidget {
                             lr.watch(resolvedLoyaltyConfigProvider((
                           serviceId: node.id,
                           parentNodeId: parentId,
+                          customServiceId: null,
                         )));
                         if (!cfgAsync.hasValue) {
                           return const SizedBox.shrink();

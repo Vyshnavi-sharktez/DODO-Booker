@@ -66,8 +66,8 @@ class CatalogNodeModel {
   final int? loyaltyEarnPer100;
 
   // ── Per-node content fields ───────────────────────────────────────────────
-  final List<String> includedItems;
-  final List<String> excludedItems;
+  final List<Map<String, dynamic>> includedItems;
+  final List<Map<String, dynamic>> excludedItems;
   /// Each entry is {'before_url': '...', 'after_url': '...'}.
   final List<Map<String, String>> beforeAfterPairs;
 
@@ -109,8 +109,8 @@ class CatalogNodeModel {
     this.loyaltyEarnRule = 'global',
     this.loyaltyFixedPoints,
     this.loyaltyEarnPer100,
-    this.includedItems = const [],
-    this.excludedItems = const [],
+    this.includedItems = const <Map<String, dynamic>>[],
+    this.excludedItems = const <Map<String, dynamic>>[],
     this.beforeAfterPairs = const [],
     this.contentBlocks = const [],
   });
@@ -256,13 +256,19 @@ class CatalogNodeModel {
       loyaltyFixedPoints: map['loyalty_fixed_points'] as int?,
       loyaltyEarnPer100: map['loyalty_earn_per_100'] as int?,
       includedItems: (map['included_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          [],
+          const <Map<String, dynamic>>[],
       excludedItems: (map['excluded_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          [],
+          const <Map<String, dynamic>>[],
       beforeAfterPairs: (map['before_after_pairs'] as List<dynamic>?)
               ?.map((e) => Map<String, String>.from(
                   (e as Map).map((k, v) => MapEntry(k.toString(), v.toString()))))

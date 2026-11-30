@@ -18,6 +18,8 @@ import '../widgets/catalog_node_parents_dialog.dart';
 import '../widgets/catalog_node_tile.dart';
 import '../../../bulk_upload/data/modules/catalog_bulk_module.dart';
 import '../../../bulk_upload/presentation/bulk_upload_dialog.dart';
+import '../../../settings/application/providers/settings_providers.dart';
+import '../../../settings/domain/models/settings_defaults.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CatalogV2Page
@@ -655,6 +657,9 @@ class _CatalogV2PageState extends ConsumerState<CatalogV2Page> {
   }
 
   Widget _buildHeader() {
+    final settings = ref.watch(settingsNotifierProvider).valueOrNull ?? {};
+    final catalogActive = SettingsNotifier.effectiveValue(settings, 'catalog_active') == 'true';
+
     return Container(
       color: AppColors.surface,
       padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
@@ -699,9 +704,94 @@ class _CatalogV2PageState extends ConsumerState<CatalogV2Page> {
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Add Item'),
           ),
+          const SizedBox(width: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: catalogActive
+                  ? AppColors.primary.withValues(alpha: 0.08)
+                  : AppColors.error.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: catalogActive
+                    ? AppColors.primary.withValues(alpha: 0.3)
+                    : AppColors.error.withValues(alpha: 0.3),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  catalogActive
+                      ? Icons.check_circle_rounded
+                      : Icons.cancel_rounded,
+                  size: 16,
+                  color: catalogActive ? AppColors.primary : AppColors.error,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  catalogActive ? 'Catalog Active' : 'Catalog Inactive',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: catalogActive ? AppColors.primary : AppColors.error,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Switch(
+                  value: catalogActive,
+                  onChanged: (val) => _toggleCatalogActive(val),
+                  activeColor: AppColors.primary,
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _toggleCatalogActive(bool newValue) async {
+    final action = newValue ? 'activate' : 'deactivate';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(newValue ? 'Activate Catalog?' : 'Deactivate Catalog?'),
+        content: Text(
+          newValue
+              ? 'This will make all catalog services available to customers and vendors again.'
+              : 'This will hide all catalog services from customers and vendors, and prevent any catalog bookings.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: newValue
+                ? null
+                : FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: Text(newValue ? 'Activate' : 'Deactivate'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref
+          .read(settingsNotifierProvider.notifier)
+          .saveSection({'catalog_active': newValue.toString()});
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to $action catalog: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildSearchBar() {

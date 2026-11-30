@@ -9,6 +9,56 @@ import '../../vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../models/vcs_category_model.dart';
 import '../models/vcs_vendor_model.dart';
 
+/// Lightweight catalog node used to derive ancestor hierarchy in the customer app.
+class VcsTreeNode {
+  const VcsTreeNode({
+    required this.id,
+    required this.name,
+    this.parentId,
+    this.catalogParentId,
+    this.sortOrder = 0,
+  });
+  final String id;
+  final String name;
+  final String? parentId;
+  final String? catalogParentId;
+  final int sortOrder;
+}
+
+/// Vendor-owned catalog node tree for a specific vendor.
+/// Used by vendor_detail_screen when a service has vendor_node_id set.
+final vendorNodeTreeProvider =
+    FutureProvider.family<Map<String, VcsTreeNode>, String>((ref, vendorId) async {
+  final data = await Supabase.instance.client
+      .rpc('get_vendor_catalog_tree', params: {'p_vendor_id': vendorId});
+  return {
+    for (final row in (data as List))
+      (row['id'] as String): VcsTreeNode(
+        id: row['id'] as String,
+        name: row['name'] as String,
+        parentId: row['parent_id'] as String?,
+        catalogParentId: row['catalog_parent_id'] as String?,
+        sortOrder: (row['sort_order'] as num?)?.toInt() ?? 0,
+      ),
+  };
+});
+
+/// Full catalog tree as id→node map. Used by vendor detail screen to group
+/// services under their DODO catalog hierarchy.
+final vcsCatalogTreeProvider = FutureProvider<Map<String, VcsTreeNode>>(
+  (ref) async {
+    final data = await Supabase.instance.client.rpc('get_catalog_tree_for_vendor');
+    return {
+      for (final row in (data as List))
+        (row['id'] as String): VcsTreeNode(
+          id: row['id'] as String,
+          name: row['name'] as String,
+          parentId: row['parent_id'] as String?,
+        ),
+    };
+  },
+);
+
 // ── Category tiles — realtime: re-fetches RPC on any vendor_service_requests change ──
 
 final vcsCategoriesProvider =
@@ -24,7 +74,9 @@ final vcsCategoriesProvider =
             .map((e) => VcsCategoryModel.fromMap(e as Map<String, dynamic>))
             .toList());
       }
-    } catch (_) {
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('[vcsCategoriesProvider] fetch error: $e\n$st');
       if (!controller.isClosed) controller.add([]);
     }
   }
@@ -37,6 +89,24 @@ final vcsCategoriesProvider =
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'vendor_service_requests',
+        callback: (_) => fetch(),
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'vendor_catalog_nodes',
+        callback: (_) => fetch(),
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'vendor_categories',
+        callback: (_) => fetch(),
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'vcs_global_categories',
         callback: (_) => fetch(),
       )
       .onPostgresChanges(
@@ -55,118 +125,302 @@ final vcsCategoriesProvider =
   return controller.stream;
 });
 
-// ── Vendor list for a category ────────────────────────────────────────────────
+// ── Vendor list for a category — realtime: re-fetches on vendor_service_requests change ──
 
-final vcsVendorsProvider = FutureProvider.family<List<VcsVendorModel>, String>(
-  (ref, categoryId) async {
-    final data = await Supabase.instance.client.rpc(
-      'get_vcs_vendors',
-      params: {'p_category_id': categoryId},
-    );
-    final seenIds = <String>{};
-    return (data as List)
-        .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))
-        .where((v) => seenIds.add(v.id))
-        .toList();
-  },
-);
-
-// ── All vendors that have custom services (across all categories) ─────────────
-
-final allVcsVendorsProvider = FutureProvider<List<VcsVendorModel>>(
-  (ref) async {
+final vcsVendorsProvider = StreamProvider.family<List<VcsVendorModel>, String>(
+  (ref, categoryId) {
     final client = Supabase.instance.client;
+    final controller = StreamController<List<VcsVendorModel>>();
 
-    // 1. Try calling get_vcs_vendors with p_category_id = null (supported when
-    //    migration 20261103000010 is applied).
-    try {
-      final directData = await client.rpc(
-        'get_vcs_vendors',
-        params: {'p_category_id': null},
-      );
-      final directList = (directData as List)
-          .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))
-          .toList();
-      if (directList.isNotEmpty) {
-        return directList;
-      }
-    } catch (_) {
-      // Fallback below if RPC requires non-null p_category_id
-    }
-
-    // 2. Fallback: aggregate vendors across all VCS categories and sum their
-    //    active custom service counts.
-    final catData = await client.rpc('get_vcs_categories');
-    final categories = (catData as List)
-        .map((e) => VcsCategoryModel.fromMap(e as Map<String, dynamic>))
-        .toList();
-
-    if (categories.isEmpty) return [];
-
-    final perCategoryLists = await Future.wait(
-      categories.map((cat) async {
+    Future<void> fetch() async {
+      try {
         final data = await client.rpc(
           'get_vcs_vendors',
-          params: {'p_category_id': cat.id},
+          params: {'p_category_id': categoryId},
         );
-        return (data as List)
-            .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))
-            .toList();
-      }),
-    );
-
-    final Map<String, VcsVendorModel> merged = {};
-    for (final list in perCategoryLists) {
-      for (final v in list) {
-        final existing = merged[v.id];
-        if (existing == null) {
-          merged[v.id] = v;
-        } else {
-          merged[v.id] = VcsVendorModel(
-            id: existing.id,
-            businessName: existing.businessName,
-            rating: existing.rating ?? v.rating,
-            profileImageUrl: existing.profileImageUrl ?? v.profileImageUrl,
-            isOnline: existing.isOnline || v.isOnline,
-            serviceCount: existing.serviceCount + v.serviceCount,
-            city: existing.city ?? v.city,
-            totalReviews: existing.totalReviews > 0
-                ? existing.totalReviews
-                : v.totalReviews,
-          );
+        final seenIds = <String>{};
+        if (!controller.isClosed) {
+          controller.add((data as List)
+              .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))
+              .where((v) => seenIds.add(v.id))
+              .toList());
         }
+      } catch (_) {
+        if (!controller.isClosed) controller.add([]);
       }
     }
 
-    final result = merged.values.toList()
-      ..sort((a, b) {
-        final rA = a.rating ?? -1;
-        final rB = b.rating ?? -1;
-        final cmp = rB.compareTo(rA);
-        if (cmp != 0) return cmp;
-        return a.businessName.toLowerCase().compareTo(
-              b.businessName.toLowerCase(),
-            );
-      });
-    return result;
+    fetch();
+
+    final channel = client
+        .channel('vcs-vendors-$categoryId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_service_requests',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_catalog_nodes',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_categories',
+          callback: (_) => fetch(),
+        )
+        .subscribe();
+
+    ref.onDispose(() {
+      controller.close();
+      client.removeChannel(channel);
+    });
+
+    return controller.stream;
   },
 );
 
-// ── Services for vendor detail ────────────────────────────────────────────────
+// ── All vendors that have custom services — realtime: re-fetches on vendor_service_requests change ──
 
-final vendorVcsProvider = FutureProvider.family<
+final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
+  (ref) {
+    final client = Supabase.instance.client;
+    final controller = StreamController<List<VcsVendorModel>>();
+
+    Future<void> fetch() async {
+      try {
+        // 1. Try calling get_vcs_vendors with p_category_id = null.
+        try {
+          final directData = await client.rpc(
+            'get_vcs_vendors',
+            params: {'p_category_id': null},
+          );
+          final directList = (directData as List)
+              .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))
+              .toList();
+          if (directList.isNotEmpty) {
+            if (!controller.isClosed) controller.add(directList);
+            return;
+          }
+        } catch (_) {
+          // Fallback below if RPC requires non-null p_category_id
+        }
+
+        // 2. Fallback: aggregate across all categories.
+        final catData = await client.rpc('get_vcs_categories');
+        final categories = (catData as List)
+            .map((e) => VcsCategoryModel.fromMap(e as Map<String, dynamic>))
+            .toList();
+
+        if (categories.isEmpty) {
+          if (!controller.isClosed) controller.add([]);
+          return;
+        }
+
+        final perCategoryLists = await Future.wait(
+          categories.map((cat) async {
+            final data = await client.rpc(
+              'get_vcs_vendors',
+              params: {'p_category_id': cat.id},
+            );
+            return (data as List)
+                .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))
+                .toList();
+          }),
+        );
+
+        final Map<String, VcsVendorModel> merged = {};
+        for (final list in perCategoryLists) {
+          for (final v in list) {
+            final existing = merged[v.id];
+            if (existing == null) {
+              merged[v.id] = v;
+            } else {
+              merged[v.id] = VcsVendorModel(
+                id: existing.id,
+                businessName: existing.businessName,
+                rating: existing.rating ?? v.rating,
+                profileImageUrl: existing.profileImageUrl ?? v.profileImageUrl,
+                isOnline: existing.isOnline || v.isOnline,
+                serviceCount: existing.serviceCount + v.serviceCount,
+                city: existing.city ?? v.city,
+                totalReviews: existing.totalReviews > 0
+                    ? existing.totalReviews
+                    : v.totalReviews,
+              );
+            }
+          }
+        }
+
+        final result = merged.values.toList()
+          ..sort((a, b) {
+            final rA = a.rating ?? -1;
+            final rB = b.rating ?? -1;
+            final cmp = rB.compareTo(rA);
+            if (cmp != 0) return cmp;
+            return a.businessName.toLowerCase().compareTo(
+                  b.businessName.toLowerCase(),
+                );
+          });
+        if (!controller.isClosed) controller.add(result);
+      } catch (_) {
+        if (!controller.isClosed) controller.add([]);
+      }
+    }
+
+    fetch();
+
+    final channel = client
+        .channel('vcs-all-vendors-watch')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_service_requests',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_catalog_nodes',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_categories',
+          callback: (_) => fetch(),
+        )
+        .subscribe();
+
+    ref.onDispose(() {
+      controller.close();
+      client.removeChannel(channel);
+    });
+
+    return controller.stream;
+  },
+);
+
+// ── Services for vendor detail — realtime: re-fetches on vendor_service_requests change ──
+
+final vendorVcsProvider = StreamProvider.family<
     List<VendorCustomServiceModel>, ({String vendorId, String? categoryId})>(
-  (ref, args) async {
-    final data = await Supabase.instance.client.rpc(
-      'get_vendor_vcs',
-      params: {
-        'p_vendor_id': args.vendorId,
-        if (args.categoryId != null) 'p_category_id': args.categoryId,
-      },
-    );
-    return (data as List)
-        .map((e) => VendorCustomServiceModel.fromMap(e as Map<String, dynamic>))
-        .toList();
+  (ref, args) {
+    final client = Supabase.instance.client;
+    final controller = StreamController<List<VendorCustomServiceModel>>();
+
+    Future<void> fetch() async {
+      try {
+        final data = await client.rpc(
+          'get_vendor_vcs',
+          params: {
+            'p_vendor_id': args.vendorId,
+            if (args.categoryId != null) 'p_category_id': args.categoryId,
+          },
+        );
+        final rawList = (data as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        if (rawList.isNotEmpty) {
+          try {
+            final ids = rawList.map((m) => m['id'] as String).toList();
+            final reqRows = await client
+                .from('vendor_service_requests')
+                .select('id, request_data')
+                .inFilter('id', ids);
+            final reqMap = <String, Map<String, dynamic>>{
+              for (final r in (reqRows as List))
+                (r as Map<String, dynamic>)['id'] as String:
+                    (r['request_data'] as Map?)?.cast<String, dynamic>() ??
+                        const {},
+            };
+            for (final m in rawList) {
+              final rd = reqMap[m['id'] as String];
+              if (rd != null) {
+                if (rd['sort_order'] is num) {
+                  m['sort_order'] = (rd['sort_order'] as num).toInt();
+                }
+                if (rd['node_sort_orders'] is Map) {
+                  m['node_sort_orders'] = rd['node_sort_orders'];
+                }
+              }
+            }
+          } catch (e) {
+            // ignore: avoid_print
+            print('[vendorVcsProvider] sort_order merge error for ${args.vendorId}: $e');
+          }
+        }
+        if (!controller.isClosed) {
+          controller.add(rawList
+              .map((e) => VendorCustomServiceModel.fromMap(e))
+              .toList());
+        }
+      } catch (e, st) {
+        // ignore: avoid_print
+        print('[vendorVcsProvider] error for vendor ${args.vendorId}: $e\n$st');
+        if (!controller.isClosed) controller.add([]);
+      }
+    }
+
+    fetch();
+
+    final channelKey =
+        'vendor-vcs-${args.vendorId}-${args.categoryId ?? "all"}';
+    final channel = client
+        .channel(channelKey)
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_service_requests',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: args.vendorId,
+          ),
+          callback: (_) {
+            ref.invalidate(vendorNodeTreeProvider(args.vendorId));
+            fetch();
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_catalog_nodes',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: args.vendorId,
+          ),
+          callback: (_) {
+            ref.invalidate(vendorNodeTreeProvider(args.vendorId));
+            fetch();
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_categories',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: args.vendorId,
+          ),
+          callback: (_) {
+            ref.invalidate(vendorNodeTreeProvider(args.vendorId));
+            fetch();
+          },
+        )
+        .subscribe();
+
+    ref.onDispose(() {
+      controller.close();
+      client.removeChannel(channel);
+    });
+
+    return controller.stream;
   },
 );
 
@@ -204,10 +458,10 @@ class VcsCategoryFilterData {
     this.maxPrice,
   });
 
-  /// Map<rootCategoryName, Set<vendorId>>
+  /// `Map<rootCategoryName, Set<vendorId>>`
   final Map<String, Set<String>> rootCategoriesMap;
 
-  /// Map<vendorId, List<VcsServiceFilterEntry>>
+  /// `Map<vendorId, List<VcsServiceFilterEntry>>`
   final Map<String, List<VcsServiceFilterEntry>> vendorEntries;
 
   /// Minimum effective service price across all vendors in this category
@@ -267,8 +521,9 @@ final vcsCategoryFilterDataProvider =
             optionsByServiceId.putIfAbsent(customServiceId, () => []).add(opt);
           }
         }
-      } catch (_) {
-        // Fallback to service-level fields if attribute query fails
+      } catch (e) {
+        // ignore: avoid_print
+        print('[vcsCategoryFilterDataProvider] attribute query error: $e');
       }
     }
 
@@ -291,7 +546,9 @@ final vcsCategoryFilterDataProvider =
 
       for (final s in services) {
         String? displayCat;
-        final rawCat = s.categoryName?.trim();
+        // Always use the vendor_categories root name for filter chips so
+        // subcategory node names (e.g. "testsubclean") don't appear separately.
+        final rawCat = (s.vendorRootCategoryName ?? s.categoryName)?.trim();
         if (rawCat != null && rawCat.isNotEmpty) {
           final norm = rawCat.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
           displayCat = canonicalNames.putIfAbsent(norm, () => rawCat);

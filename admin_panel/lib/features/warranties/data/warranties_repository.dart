@@ -15,7 +15,7 @@ class WarrantiesRepository {
           .select('''
             *,
             bookings!booking_id(booking_number, notes, customers(full_name, email, phone)),
-            rework_booking:bookings!rework_booking_id(id, booking_number, notes, status, dispatch_status, vendor_id, created_at, updated_at, vendors(business_name)),
+            rework_booking:bookings!rework_booking_id(id, booking_number, notes, status, dispatch_status, vendor_id, deleted_vendor_id, vendor_name, created_at, updated_at, vendors(business_name)),
             vendors(business_name)
           ''')
           .or('claimed_at.not.is.null,rework_booking_id.not.is.null,status.eq.Claimed,status.eq.Approved,status.eq.Resolved,status.eq.Rejected')
@@ -95,7 +95,7 @@ class WarrantiesRepository {
           .select('''
             *,
             bookings!booking_id(booking_number, notes, customers(full_name, email, phone)),
-            rework_booking:bookings!rework_booking_id(id, booking_number, notes, status, dispatch_status, vendor_id, created_at, updated_at, vendors(business_name)),
+            rework_booking:bookings!rework_booking_id(id, booking_number, notes, status, dispatch_status, vendor_id, deleted_vendor_id, vendor_name, created_at, updated_at, vendors(business_name)),
             vendors(business_name)
           ''')
           .order('issued_at', ascending: false);
@@ -208,7 +208,7 @@ class WarrantiesRepository {
           .select('''
             *,
             bookings!booking_id(booking_number, notes, customers(full_name, email, phone)),
-            rework_booking:bookings!rework_booking_id(id, booking_number, notes, status, dispatch_status, vendor_id, created_at, updated_at, vendors(business_name)),
+            rework_booking:bookings!rework_booking_id(id, booking_number, notes, status, dispatch_status, vendor_id, deleted_vendor_id, vendor_name, created_at, updated_at, vendors(business_name)),
             vendors(business_name),
             customers!customer_id(full_name, email, phone)
           ''')

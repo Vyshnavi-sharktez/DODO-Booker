@@ -27,6 +27,9 @@ import '../../features/subscription/presentation/pages/browse_plans_page.dart';
 import '../../features/subscription/presentation/pages/plan_confirmation_page.dart';
 import '../../features/subscription/presentation/pages/payment_page.dart';
 import '../../features/instahelp/presentation/pages/instahelp_page.dart';
+import '../../features/services/presentation/pages/vendor_calendar_overrides_page.dart';
+import '../../features/earnings/presentation/pages/earnings_page.dart';
+import '../../features/vendor_global_scheduling/presentation/pages/vendor_global_scheduling_page.dart';
 
 // Bridges Riverpod auth state into a Listenable so GoRouter re-evaluates its
 // redirect whenever auth state changes (e.g. session restored on cold start).
@@ -168,6 +171,21 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: RoutePaths.instahelp,
             name: RouteNames.instahelp,
             builder: (context, state) => const VendorInstaHelpPage(),
+          ),
+          GoRoute(
+            path: RoutePaths.calendarOverrides,
+            name: RouteNames.calendarOverrides,
+            builder: (context, state) => const VendorCalendarOverridesPage(),
+          ),
+          GoRoute(
+            path: RoutePaths.earnings,
+            name: RouteNames.earnings,
+            builder: (context, state) => const EarningsPage(),
+          ),
+          GoRoute(
+            path: RoutePaths.vendorGlobalScheduling,
+            name: RouteNames.vendorGlobalScheduling,
+            builder: (context, state) => const VendorGlobalSchedulingPage(),
           ),
           GoRoute(
             path: RoutePaths.subscription,

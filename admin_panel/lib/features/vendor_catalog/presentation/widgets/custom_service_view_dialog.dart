@@ -44,8 +44,8 @@ class _CustomServiceViewDialogState extends State<CustomServiceViewDialog>
   final _db = Supabase.instance.client;
 
   bool _loading = true;
-  List<String> _includedItems = [];
-  List<String> _excludedItems = [];
+  List<Map<String, dynamic>> _includedItems = [];
+  List<Map<String, dynamic>> _excludedItems = [];
   List<Map<String, String>> _beforeAfterPairs = [];
   List<Map<String, dynamic>> _attrs = [];
 
@@ -79,10 +79,18 @@ class _CustomServiceViewDialogState extends State<CustomServiceViewDialog>
 
       if (!mounted) return;
       setState(() {
-        _includedItems =
-            List<String>.from((row['included_items'] as List<dynamic>?) ?? []);
-        _excludedItems =
-            List<String>.from((row['excluded_items'] as List<dynamic>?) ?? []);
+        _includedItems = ((row['included_items'] as List?) ?? [])
+            .map((e) => e is Map
+                ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                : {'name': e.toString(), 'image_url': null})
+            .where((m) => (m['name'] as String).isNotEmpty)
+            .toList();
+        _excludedItems = ((row['excluded_items'] as List?) ?? [])
+            .map((e) => e is Map
+                ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                : {'name': e.toString(), 'image_url': null})
+            .where((m) => (m['name'] as String).isNotEmpty)
+            .toList();
         _beforeAfterPairs =
             ((row['before_after_pairs'] as List<dynamic>?) ?? [])
                 .map((e) => Map<String, String>.from((e as Map)
@@ -490,6 +498,45 @@ class _ReadRow extends StatelessWidget {
   }
 }
 
+class _ItemPhotoPh extends StatelessWidget {
+  const _ItemPhotoPh({this.size = 100});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _StripePainter(),
+        child: Center(
+          child: Text('photo',
+              style: TextStyle(
+                  fontSize: size * 0.13,
+                  color: const Color(0xFF9CA3AF),
+                  letterSpacing: 0.5)),
+        ),
+      ),
+    );
+  }
+}
+
+class _StripePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFE9EAEC));
+    final p = Paint()
+      ..color = const Color(0xFFD5D7DA)
+      ..strokeWidth = 7
+      ..style = PaintingStyle.stroke;
+    const step = 14.0;
+    for (double i = -size.height; i < size.width + size.height; i += step) {
+      canvas.drawLine(Offset(i, 0), Offset(i + size.height, size.height), p);
+    }
+  }
+  @override
+  bool shouldRepaint(_StripePainter _) => false;
+}
+
 class _ReadSection extends StatelessWidget {
   const _ReadSection({
     required this.icon,
@@ -500,7 +547,7 @@ class _ReadSection extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String label;
-  final List<String> items;
+  final List<Map<String, dynamic>> items;
 
   @override
   Widget build(BuildContext context) {
@@ -518,29 +565,49 @@ class _ReadSection extends StatelessWidget {
                     color: AppColors.textPrimary)),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         if (items.isEmpty)
           const Text('None.',
-              style:
-                  TextStyle(fontSize: 13, color: AppColors.textSecondary))
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary))
         else
-          ...items.map((item) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(icon,
-                        size: 11, color: color.withValues(alpha: 0.7)),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(item,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.textPrimary)),
-                    ),
-                  ],
+          ...List.generate(items.length, (i) {
+            final item = items[i];
+            final name = item['name'] as String? ?? '';
+            final imgUrl = (item['image_url'] as String?)?.trim();
+            final hasImage = imgUrl != null && imgUrl.isNotEmpty;
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Icon(icon, size: 14, color: color),
+                      const SizedBox(width: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: hasImage
+                            ? Image.network(imgUrl, width: 100, height: 100,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const _ItemPhotoPh())
+                            : const _ItemPhotoPh(),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(name,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.textPrimary)),
+                      ),
+                    ],
+                  ),
                 ),
-              )),
+                if (i < items.length - 1)
+                  const Divider(height: 1, thickness: 0.5),
+              ],
+            );
+          }),
       ],
     );
   }

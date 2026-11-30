@@ -34,8 +34,8 @@ class CatalogNode {
   final int reviewCount;
 
   // Content — what's included / excluded in this service
-  final List<String> includedItems;
-  final List<String> excludedItems;
+  final List<Map<String, dynamic>> includedItems;
+  final List<Map<String, dynamic>> excludedItems;
 
   // Warranty Configuration
   final bool warrantyEnabled;
@@ -80,8 +80,8 @@ class CatalogNode {
     this.discountValue = 0,
     this.rating,
     required this.reviewCount,
-    this.includedItems = const [],
-    this.excludedItems = const [],
+    this.includedItems = const <Map<String, dynamic>>[],
+    this.excludedItems = const <Map<String, dynamic>>[],
     this.warrantyEnabled = false,
     this.warrantyDays,
     this.warrantyCovers,
@@ -142,13 +142,19 @@ class CatalogNode {
       rating: (map['rating'] as num?)?.toDouble(),
       reviewCount: map['review_count'] as int? ?? 0,
       includedItems: (map['included_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          const [],
+          const <Map<String, dynamic>>[],
       excludedItems: (map['excluded_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          const [],
+          const <Map<String, dynamic>>[],
       warrantyEnabled: map['warranty_enabled'] as bool? ?? false,
       warrantyDays: map['warranty_days'] as int?,
       warrantyCovers: map['warranty_covers'] as String?,

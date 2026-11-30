@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/config/supabase_config.dart';
@@ -9,21 +10,22 @@ import '../../../core/utils/icon_registry.dart';
 import '../../../features/catalog/models/catalog_node_model.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../features/catalog/providers/catalog_providers.dart';
 import '../../../features/catalog/utils/catalog_launcher.dart';
 import '../../../features/vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../../../features/vendor_custom_service/widgets/vendor_custom_service_sheet.dart';
 import '../../../routes/app_router.dart';
 
-class SearchScreen extends StatefulWidget {
+class SearchScreen extends ConsumerStatefulWidget {
   final String initialQuery;
 
   const SearchScreen({super.key, this.initialQuery = ''});
 
   @override
-  State<SearchScreen> createState() => _SearchScreenState();
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> {
+class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   Timer? _debounce;
@@ -89,15 +91,19 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     try {
       final db = Supabase.instance.client;
-      // Run both sources in parallel; DODO catalog results appear first.
+      final catalogActive = ref.read(catalogActiveProvider).valueOrNull ?? true;
+
       final results = await Future.wait<dynamic>([
-        db
-            .from('catalog_nodes_view')
-            .select()
-            .eq('is_active', true)
-            .ilike('name', '%$query%')
-            .order('sort_order', ascending: true)
-            .limit(25),
+        if (catalogActive)
+          db
+              .from('catalog_nodes_view')
+              .select()
+              .eq('is_active', true)
+              .ilike('name', '%$query%')
+              .order('sort_order', ascending: true)
+              .limit(25)
+        else
+          Future.value(<dynamic>[]),
         VendorCustomServiceModel.search(query),
       ]);
       if (!mounted) return;

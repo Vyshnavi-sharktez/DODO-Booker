@@ -21,6 +21,7 @@ interface PaymentRow {
   status: string;
   gateway: string | null;
   gateway_order_id: string | null;
+  gateway_mode: "test" | "live" | null;
 }
 
 interface SubscriptionRow {
@@ -34,18 +35,47 @@ interface SubscriptionRow {
 
 // ── Credential loading ────────────────────────────────────────────────────────
 
-async function loadKeySecret(supabaseAdmin: SupabaseClient): Promise<string | null> {
-  const { data: vaultSecret } = await supabaseAdmin.rpc("get_gateway_secret_value", {
-    p_gateway: "razorpay",
-    p_secret_name: "key_secret",
-  });
-  if (vaultSecret) return vaultSecret as string;
-  return Deno.env.get("RAZORPAY_KEY_SECRET") ?? null;
+async function loadCandidateKeySecrets(
+  supabaseAdmin: SupabaseClient,
+  orderMode: "test" | "live" | null,
+): Promise<string[]> {
+  let primaryMode: "test" | "live" = orderMode ?? "test";
+  if (!orderMode) {
+    const { data: cfg } = await supabaseAdmin
+      .from("payment_gateway_configs")
+      .select("mode")
+      .eq("gateway", "razorpay")
+      .maybeSingle();
+    if (cfg?.mode === "live") primaryMode = "live";
+  }
+
+  const secondaryMode: "test" | "live" = primaryMode === "live" ? "test" : "live";
+  const secretNames = [
+    `${primaryMode}_key_secret`,
+    "key_secret",
+    `${secondaryMode}_key_secret`,
+  ];
+
+  const secrets: string[] = [];
+  for (const name of secretNames) {
+    const { data: val } = await supabaseAdmin.rpc("get_gateway_secret_value", {
+      p_gateway: "razorpay",
+      p_secret_name: name,
+    });
+    if (val && typeof val === "string" && val.trim() !== "" && !secrets.includes(val.trim())) {
+      secrets.push(val.trim());
+    }
+  }
+
+  const envSecret = Deno.env.get("RAZORPAY_KEY_SECRET")?.trim();
+  if (envSecret && !secrets.includes(envSecret)) {
+    secrets.push(envSecret);
+  }
+
+  return secrets;
 }
 
 // ── HMAC-SHA256 signature verification ───────────────────────────────────────
-// Identical algorithm to verify-razorpay-payment and verify-vendor-wallet-topup.
-// message = razorpay_order_id + "|" + razorpay_payment_id
 
 async function verifyRazorpaySignature(
   razorpayOrderId: string,
@@ -73,7 +103,6 @@ async function verifyRazorpaySignature(
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 
-  // Constant-time comparison to prevent timing attacks.
   if (computed.length !== razorpaySignature.length) return false;
   let diff = 0;
   for (let i = 0; i < computed.length; i++) {
@@ -83,10 +112,6 @@ async function verifyRazorpaySignature(
 }
 
 // ── Duration resolution ───────────────────────────────────────────────────────
-// Resolves plan_duration_days for expiry calculation. Priority:
-//   1. vendor_subscriptions.plan_duration_days (set at purchase time — preferred)
-//   2. subscription_plans.duration_days (global plans only)
-//   3. catalog_node_configs.config->>'duration_days' (catalog plans only)
 
 async function resolveDurationDays(
   supabaseAdmin: SupabaseClient,
@@ -158,16 +183,10 @@ export default {
       return Response.json({ error: "razorpay_signature is required." }, { status: 400 });
     }
 
-    // ── Load key secret ───────────────────────────────────────────────────────
-    const keySecret = await loadKeySecret(ctx.supabaseAdmin);
-    if (!keySecret) {
-      return Response.json({ error: "Payment gateway is not configured." }, { status: 503 });
-    }
-
     // ── Fetch payment row ─────────────────────────────────────────────────────
     const { data: payment, error: paymentError } = await ctx.supabaseAdmin
       .from("vendor_subscription_payments")
-      .select("id, subscription_id, vendor_id, amount, status, gateway, gateway_order_id")
+      .select("id, subscription_id, vendor_id, amount, status, gateway, gateway_order_id, gateway_mode")
       .eq("id", payment_id)
       .single<PaymentRow>();
 
@@ -175,7 +194,6 @@ export default {
       return Response.json({ error: "Payment record not found." }, { status: 404 });
     }
 
-    // ── Cross-validate all supplied IDs against the DB row ───────────────────
     if (payment.vendor_id !== vendor_id) {
       return Response.json(
         { error: "vendor_id does not match the payment record." },
@@ -201,7 +219,6 @@ export default {
       );
     }
 
-    // ── Idempotency: already verified ─────────────────────────────────────────
     if (payment.status === "paid") {
       return Response.json({ success: true, idempotent: true });
     }
@@ -213,13 +230,30 @@ export default {
       );
     }
 
-    // ── Verify HMAC-SHA256 signature ──────────────────────────────────────────
-    const signatureValid = await verifyRazorpaySignature(
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-      keySecret,
+    // ── Load key secret(s) matching the order's gateway_mode ──────────────────
+    const keySecrets = await loadCandidateKeySecrets(
+      ctx.supabaseAdmin,
+      payment.gateway_mode,
     );
+    if (keySecrets.length === 0) {
+      return Response.json({ error: "Payment gateway is not configured." }, { status: 503 });
+    }
+
+    // ── Verify HMAC-SHA256 signature ──────────────────────────────────────────
+    let signatureValid = false;
+    for (const secret of keySecrets) {
+      if (
+        await verifyRazorpaySignature(
+          razorpay_order_id,
+          razorpay_payment_id,
+          razorpay_signature,
+          secret,
+        )
+      ) {
+        signatureValid = true;
+        break;
+      }
+    }
 
     if (!signatureValid) {
       await ctx.supabaseAdmin
@@ -256,7 +290,6 @@ export default {
       );
     }
 
-    // ── Resolve plan duration for expiry calculation ──────────────────────────
     const durationDays = await resolveDurationDays(ctx.supabaseAdmin, subscription);
     if (!durationDays || durationDays <= 0) {
       return Response.json(
@@ -268,7 +301,6 @@ export default {
     const now = new Date();
     const expiryDate = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
-    // ── Mark payment paid ─────────────────────────────────────────────────────
     const { error: paymentUpdateError } = await ctx.supabaseAdmin
       .from("vendor_subscription_payments")
       .update({
@@ -284,7 +316,6 @@ export default {
       return Response.json({ error: "Failed to update payment record." }, { status: 500 });
     }
 
-    // ── Activate subscription ─────────────────────────────────────────────────
     const { error: subUpdateError } = await ctx.supabaseAdmin
       .from("vendor_subscriptions")
       .update({

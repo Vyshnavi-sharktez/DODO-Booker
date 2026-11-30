@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/image_upload_field.dart';
+import 'admin_dodo_services_sheet.dart';
 
 const _kBucket = 'vendor-requests';
 
@@ -43,17 +45,35 @@ class AdminCreateServiceDialog extends StatefulWidget {
     required this.vendorId,
     required this.vendorName,
     required this.onCreated,
+    this.initialPathNames = const [],
+    this.initialPathIds = const [],
+    this.sourceCatalogNodeId,
+    this.vendorNodeId,
+    this.vendorCategoryId,
+    this.limitOverrideConfirmed = false,
   });
 
   final String vendorId;
   final String vendorName;
   final VoidCallback onCreated;
+  final List<String> initialPathNames;
+  final List<String?> initialPathIds;
+  final String? sourceCatalogNodeId;
+  final String? vendorNodeId;
+  final String? vendorCategoryId;
+  final bool limitOverrideConfirmed;
 
   static Future<void> show(
     BuildContext context, {
     required String vendorId,
     required String vendorName,
     required VoidCallback onCreated,
+    List<String> initialPathNames = const [],
+    List<String?> initialPathIds = const [],
+    String? sourceCatalogNodeId,
+    String? vendorNodeId,
+    String? vendorCategoryId,
+    bool limitOverrideConfirmed = false,
   }) {
     return showDialog(
       context: context,
@@ -62,6 +82,12 @@ class AdminCreateServiceDialog extends StatefulWidget {
         vendorId: vendorId,
         vendorName: vendorName,
         onCreated: onCreated,
+        initialPathNames: initialPathNames,
+        initialPathIds: initialPathIds,
+        sourceCatalogNodeId: sourceCatalogNodeId,
+        vendorNodeId: vendorNodeId,
+        vendorCategoryId: vendorCategoryId,
+        limitOverrideConfirmed: limitOverrideConfirmed,
       ),
     );
   }
@@ -90,8 +116,9 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
 
   bool? _hasSubscription; // null=loading, true=has, false=doesn't have
 
-  final List<String> _includedItems = [];
-  final List<String> _excludedItems = [];
+  final List<Map<String, dynamic>> _includedItems = [];
+  final List<Map<String, dynamic>> _excludedItems = [];
+  late final String _sessionId;
 
   bool _warrantyEnabled = false;
   String? _warrantyError;
@@ -105,6 +132,8 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
   @override
   void initState() {
     super.initState();
+    _sessionId = 'adm_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+    _selectedCategoryId = widget.vendorCategoryId;
     _loadCategories();
     _checkSubscription();
   }
@@ -144,14 +173,21 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
     try {
       final data = await Supabase.instance.client
           .from('vendor_subscriptions')
-          .select('id, subscription_plans(id, permissions)')
+          .select(
+              'id, subscription_permissions, subscription_plans(id, permissions)')
           .eq('vendor_id', widget.vendorId)
+          .isFilter('catalog_node_id', null)
           .eq('status', 'active')
+          .order('created_at', ascending: false)
+          .limit(1)
           .maybeSingle();
       if (mounted) {
+        final snapshotPerms =
+            data?['subscription_permissions'] as Map<String, dynamic>?;
         final plan = data?['subscription_plans'] as Map<String, dynamic>?;
-        final perms = (plan?['permissions'] as Map<String, dynamic>?) ?? {};
-        final hasFeature = perms['allow_vendor_catalog'] == true;
+        final perms =
+            snapshotPerms ?? (plan?['permissions'] as Map<String, dynamic>?) ?? {};
+        final hasFeature = perms['max_custom_services'] != false;
         setState(() => _hasSubscription = data != null && hasFeature);
       }
     } catch (e) {
@@ -222,32 +258,80 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
     });
   }
 
-  void _addItem(List<String> list) {
+  void _addItem(List<Map<String, dynamic>> list) {
     final ctrl = TextEditingController();
+    String? imgUrl;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Item'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Item description'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Dialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          child: SizedBox(
+            width: 420,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Add Item',
+                      style: TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Item name *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  ImageUploadField(
+                    label: 'Image (optional)',
+                    value: imgUrl,
+                    onChanged: (url) => setDlg(() => imgUrl = url),
+                    bucket: 'catalog-images',
+                    pathPrefix: 'vcs-items/$_sessionId/',
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                      const SizedBox(width: 4),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact),
+                        onPressed: () {
+                          final v = ctrl.text.trim();
+                          if (v.isNotEmpty) {
+                            setState(() => list.add({
+                                  'name': v,
+                                  'image_url':
+                                      (imgUrl?.isEmpty ?? true) ? null : imgUrl,
+                                }));
+                            Navigator.of(ctx).pop();
+                          }
+                        },
+                        child: const Text('Add',
+                            style: TextStyle(fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (ctrl.text.trim().isNotEmpty) {
-                setState(() => list.add(ctrl.text.trim()));
-                Navigator.of(ctx).pop();
-              }
-            },
-            child: const Text('Add'),
-          ),
-        ],
       ),
     );
   }
@@ -297,6 +381,14 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
     }
     setState(() => _warrantyError = null);
 
+    if (!widget.limitOverrideConfirmed) {
+      final allowed = await checkAndConfirmVendorSubscriptionLimit(
+        context,
+        vendorId: widget.vendorId,
+      );
+      if (!allowed || !mounted) return;
+    }
+
     setState(() {
       _saving = true;
       _error = null;
@@ -343,7 +435,25 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
               .toList()
           : <Map<String, dynamic>>[];
 
-      await Supabase.instance.client.rpc('admin_create_custom_service', params: {
+      final effectiveVendorNodeId = widget.vendorNodeId ??
+          (widget.initialPathIds.isNotEmpty
+              ? widget.initialPathIds.whereType<String>().lastOrNull
+              : null);
+      String? effectiveCategoryId =
+          _selectedCategoryId ?? widget.vendorCategoryId;
+      if (effectiveCategoryId == null && widget.initialPathNames.isNotEmpty) {
+        final rootName = widget.initialPathNames.first;
+        final existingCat = _categories
+            .where((c) =>
+                (c['name'] as String).toLowerCase() == rootName.toLowerCase())
+            .firstOrNull;
+        if (existingCat != null) {
+          effectiveCategoryId = existingCat['id'] as String?;
+        }
+      }
+
+      final createdId = await Supabase.instance.client
+          .rpc('admin_create_custom_service', params: {
         'p_vendor_id': widget.vendorId,
         'p_service_name': name,
         if (_descCtrl.text.trim().isNotEmpty)
@@ -351,8 +461,8 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
         'p_price': price,
         'p_active_price': activePrice,
         if (imageUrl != null) 'p_image_url': imageUrl,
-        if (_selectedCategoryId != null)
-          'p_vendor_category_id': _selectedCategoryId,
+        if (effectiveCategoryId != null)
+          'p_vendor_category_id': effectiveCategoryId,
         'p_pricing_type': _pricingType,
         'p_discount_type': submittedDiscountType,
         'p_discount_value': submittedDiscountValue,
@@ -367,6 +477,22 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
           'p_warranty_exclusions': _warrantyExclusionsCtrl.text.trim(),
         'p_duration_options': durationOptionsJson,
       });
+
+      if (createdId != null &&
+          (effectiveVendorNodeId != null ||
+              widget.sourceCatalogNodeId != null)) {
+        await Supabase.instance.client
+            .from('vendor_service_requests')
+            .update({
+              if (effectiveVendorNodeId != null)
+                'vendor_node_id': effectiveVendorNodeId,
+              if (widget.sourceCatalogNodeId != null)
+                'source_catalog_node_id': widget.sourceCatalogNodeId,
+              if (effectiveCategoryId != null)
+                'vendor_category_id': effectiveCategoryId,
+            })
+            .eq('id', createdId.toString());
+      }
 
       if (mounted) {
         Navigator.of(context).pop();
@@ -795,14 +921,26 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
               runSpacing: 6,
               children: List.generate(
                 _includedItems.length,
-                (i) => Chip(
-                  label: Text(_includedItems[i],
-                      style: const TextStyle(fontSize: 12)),
-                  deleteIcon: const Icon(Icons.close, size: 14),
-                  onDeleted: () =>
-                      setState(() => _includedItems.removeAt(i)),
-                  visualDensity: VisualDensity.compact,
-                ),
+                (i) {
+                  final item = _includedItems[i];
+                  final imgUrl = item['image_url'] as String?;
+                  final hasImg = imgUrl != null && imgUrl.isNotEmpty;
+                  return Chip(
+                    avatar: hasImg
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: Image.network(imgUrl!, width: 20, height: 20, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                          )
+                        : null,
+                    label: Text(item['name'] as String? ?? '',
+                        style: const TextStyle(fontSize: 12)),
+                    deleteIcon: const Icon(Icons.close, size: 14),
+                    onDeleted: () =>
+                        setState(() => _includedItems.removeAt(i)),
+                    visualDensity: VisualDensity.compact,
+                  );
+                },
               ),
             ),
           const SizedBox(height: 14),
@@ -836,14 +974,26 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
               runSpacing: 6,
               children: List.generate(
                 _excludedItems.length,
-                (i) => Chip(
-                  label: Text(_excludedItems[i],
-                      style: const TextStyle(fontSize: 12)),
-                  deleteIcon: const Icon(Icons.close, size: 14),
-                  onDeleted: () =>
-                      setState(() => _excludedItems.removeAt(i)),
-                  visualDensity: VisualDensity.compact,
-                ),
+                (i) {
+                  final item = _excludedItems[i];
+                  final imgUrl = item['image_url'] as String?;
+                  final hasImg = imgUrl != null && imgUrl.isNotEmpty;
+                  return Chip(
+                    avatar: hasImg
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: Image.network(imgUrl!, width: 20, height: 20, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                          )
+                        : null,
+                    label: Text(item['name'] as String? ?? '',
+                        style: const TextStyle(fontSize: 12)),
+                    deleteIcon: const Icon(Icons.close, size: 14),
+                    onDeleted: () =>
+                        setState(() => _excludedItems.removeAt(i)),
+                    visualDensity: VisualDensity.compact,
+                  );
+                },
               ),
             ),
           const SizedBox(height: 18),

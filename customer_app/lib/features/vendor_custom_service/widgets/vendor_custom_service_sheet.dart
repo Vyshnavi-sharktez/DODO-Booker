@@ -1,19 +1,93 @@
-﻿import 'dart:ui';
+import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../models/faq_model.dart';
 import '../../../models/service_attribute_model.dart';
+import '../../address/services/address_providers.dart';
+import '../../amc/providers/amc_provider.dart';
+import '../../amc/widgets/amc_bottom_sheet.dart';
 import '../../cart/providers/cart_provider.dart';
 import '../../cart/utils/cart_launcher.dart';
 import '../../catalog/providers/catalog_providers.dart';
+import '../../catalog/widgets/catalog_unavailability_widgets.dart';
+import '../../catalog/widgets/warranty_badge.dart';
 import '../../category/services/category_providers.dart';
 import '../../reviews/services/review_providers.dart';
-import '../../catalog/widgets/warranty_badge.dart';
 import '../../service/widgets/faq_section.dart';
 import '../models/vendor_custom_service_model.dart';
+
+typedef _VcsAvailKey = ({String serviceId, double? lat, double? lng});
+
+double _haversineKm(double lat1, double lng1, double lat2, double lng2) {
+  const r = 6371.0;
+  final dLat = (lat2 - lat1) * math.pi / 180.0;
+  final dLng = (lng2 - lng1) * math.pi / 180.0;
+  final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1 * math.pi / 180.0) *
+          math.cos(lat2 * math.pi / 180.0) *
+          math.sin(dLng / 2) *
+          math.sin(dLng / 2);
+  final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  return r * c;
+}
+
+final vcsAvailabilityProvider = FutureProvider.autoDispose
+    .family<({String status, String? message}), _VcsAvailKey>(
+        (ref, params) async {
+  try {
+    final row = await Supabase.instance.client
+        .from('vendor_service_requests')
+        .select('availability_status, request_data')
+        .eq('id', params.serviceId)
+        .maybeSingle();
+    if (row == null) return (status: 'active', message: null);
+    final status = (row['availability_status'] as String?) ?? 'active';
+    final data = (row['request_data'] as Map?)?.cast<String, dynamic>();
+    final message = data?['unavailability_message'] as String?;
+
+    if (status == 'temporarily_unavailable' || status == 'unavailable') {
+      return (status: 'unavailable', message: message);
+    }
+    if (status == 'hidden') {
+      return (status: 'hidden', message: null);
+    }
+
+    final disabledIds =
+        ((data?['disabled_area_ids'] as List<dynamic>?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
+    if (disabledIds.isNotEmpty && params.lat != null && params.lng != null) {
+      final areas = await Supabase.instance.client
+          .from('service_availability_areas')
+          .select('id, latitude, longitude, radius_km, is_active')
+          .inFilter('id', disabledIds)
+          .eq('is_active', true);
+      for (final a in (areas as List)) {
+        final m = a as Map<String, dynamic>;
+        final aLat = (m['latitude'] as num?)?.toDouble();
+        final aLng = (m['longitude'] as num?)?.toDouble();
+        final rKm = (m['radius_km'] as num?)?.toDouble();
+        if (aLat != null && aLng != null && rKm != null) {
+          if (_haversineKm(params.lat!, params.lng!, aLat, aLng) <= rKm) {
+            return (
+              status: 'unavailable',
+              message: 'This service is not available in your area.'
+            );
+          }
+        }
+      }
+    }
+
+    return (status: 'active', message: null);
+  } catch (_) {
+    return (status: 'active', message: null);
+  }
+});
 
 // Same design tokens as catalog_node_screen.dart
 const _kInk = Color(0xFF1A1714);
@@ -118,6 +192,7 @@ class _VendorCustomServiceScreenState
     extends ConsumerState<VendorCustomServiceScreen> {
   String? _selectedAttrId;
   final Map<String, int> _quantities = {};
+  AmcPlanModel? _selectedAmcPlan;
 
   VendorCustomServiceModel get service => widget.service;
 
@@ -148,9 +223,11 @@ class _VendorCustomServiceScreenState
     final selectedAttr = effectiveAttrId != null
         ? attrEntries.where((a) => a.id == effectiveAttrId).firstOrNull
         : null;
-    final effectiveUnitPrice = selectedAttr != null
-        ? selectedAttr.options.first.finalPrice
-        : service.activePrice;
+    final effectiveUnitPrice = _selectedAmcPlan != null
+        ? _selectedAmcPlan!.finalPrice
+        : selectedAttr != null
+            ? selectedAttr.options.first.finalPrice
+            : service.activePrice;
     final effectiveQty =
         effectiveAttrId != null ? _qtyFor(effectiveAttrId) : 1;
 
@@ -162,6 +239,28 @@ class _VendorCustomServiceScreenState
         : service.activePrice;
 
     void onAttrSelected(String id) => setState(() => _selectedAttrId = id);
+
+    final addresses = ref.watch(addressNotifierProvider).valueOrNull ?? [];
+    final defaultAddress =
+        addresses.where((a) => a.isDefault).firstOrNull ??
+        (addresses.isNotEmpty ? addresses.first : null);
+    final availAsync = ref.watch(
+      vcsAvailabilityProvider((
+        serviceId: service.id,
+        lat: defaultAddress?.latitude,
+        lng: defaultAddress?.longitude,
+      )),
+    );
+    final avail = availAsync.valueOrNull;
+    final isUnavailable =
+        service.availabilityStatus == 'temporarily_unavailable' ||
+        avail?.status == 'unavailable' ||
+        avail?.status == 'hidden';
+    final availChecking =
+        availAsync.isLoading &&
+        service.availabilityStatus != 'temporarily_unavailable' &&
+        service.availabilityStatus != 'hidden';
+    final unavailabilityMessage = avail?.message;
 
     if (isWeb) {
       return _WebScaffold(
@@ -175,6 +274,10 @@ class _VendorCustomServiceScreenState
         onQtyChanged: _setQty,
         effectiveUnitPrice: effectiveUnitPrice,
         fromPrice: fromPrice,
+        onAmcPlanChanged: (p) => setState(() => _selectedAmcPlan = p),
+        isUnavailable: isUnavailable,
+        availChecking: availChecking,
+        unavailabilityMessage: unavailabilityMessage,
       );
     }
 
@@ -250,6 +353,8 @@ class _VendorCustomServiceScreenState
                           _ExcludedSection(items: service.excludedItems),
                         if (service.beforeAfterPairs.isNotEmpty)
                           _BeforeAfterSection(pairs: service.beforeAfterPairs),
+                        _VcsShowcaseSection(customServiceId: service.id),
+                        _VcsInlineAmcPlans(customServiceId: service.id, regularPrice: service.activePrice, onPlanChanged: (p) => setState(() => _selectedAmcPlan = p)),
                         const SizedBox(height: 24),
                         _AccordionSection(
                           label: 'About this service',
@@ -313,11 +418,16 @@ class _VendorCustomServiceScreenState
                   ),
                 ),
                 // Sticky booking bar
-                _MobileBookingBar(
-                  service: service,
-                  effectiveUnitPrice: effectiveUnitPrice,
-                  effectiveQty: effectiveQty,
-                ),
+                (availChecking || isUnavailable)
+                    ? CatalogUnavailabilityBar(
+                        message: isUnavailable ? unavailabilityMessage : null,
+                        isChecking: availChecking,
+                      )
+                    : _MobileBookingBar(
+                        service: service,
+                        effectiveUnitPrice: effectiveUnitPrice,
+                        effectiveQty: effectiveQty,
+                      ),
               ],
             ),
           ),
@@ -351,6 +461,8 @@ class _VendorCustomServiceScreenState
                   _ExcludedSection(items: service.excludedItems),
                 if (service.beforeAfterPairs.isNotEmpty)
                   _BeforeAfterSection(pairs: service.beforeAfterPairs),
+                _VcsShowcaseSection(customServiceId: service.id),
+                _VcsInlineAmcPlans(customServiceId: service.id, regularPrice: service.activePrice, onPlanChanged: (p) => setState(() => _selectedAmcPlan = p)),
                 const SizedBox(height: 24),
                 _AccordionSection(
                   label: 'About this service',
@@ -408,11 +520,16 @@ class _VendorCustomServiceScreenState
           ),
         ],
       ),
-      bottomNavigationBar: _MobileBookingBar(
-        service: service,
-        effectiveUnitPrice: effectiveUnitPrice,
-        effectiveQty: effectiveQty,
-      ),
+      bottomNavigationBar: (availChecking || isUnavailable)
+          ? CatalogUnavailabilityBar(
+              message: isUnavailable ? unavailabilityMessage : null,
+              isChecking: availChecking,
+            )
+          : _MobileBookingBar(
+              service: service,
+              effectiveUnitPrice: effectiveUnitPrice,
+              effectiveQty: effectiveQty,
+            ),
     );
   }
 }
@@ -433,6 +550,10 @@ class _WebScaffold extends ConsumerWidget {
     required this.onQtyChanged,
     required this.effectiveUnitPrice,
     required this.fromPrice,
+    this.onAmcPlanChanged,
+    required this.isUnavailable,
+    required this.availChecking,
+    this.unavailabilityMessage,
   });
 
   final VendorCustomServiceModel service;
@@ -445,6 +566,10 @@ class _WebScaffold extends ConsumerWidget {
   final void Function(String, int) onQtyChanged;
   final double effectiveUnitPrice;
   final double fromPrice;
+  final void Function(AmcPlanModel?)? onAmcPlanChanged;
+  final bool isUnavailable;
+  final bool availChecking;
+  final String? unavailabilityMessage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -459,8 +584,7 @@ class _WebScaffold extends ConsumerWidget {
     // to the cart qty so the web stepper stays in sync.
     final cartQty = cartItem?.quantity ?? 1;
     final displayQty = hasVariants ? effectiveQty : cartQty;
-    final displayUnitPrice =
-        hasVariants ? effectiveUnitPrice : service.activePrice;
+    final displayUnitPrice = effectiveUnitPrice;
 
     final screenH = MediaQuery.sizeOf(context).height;
 
@@ -517,6 +641,8 @@ class _WebScaffold extends ConsumerWidget {
             _ExcludedSection(items: service.excludedItems),
           if (service.beforeAfterPairs.isNotEmpty)
             _BeforeAfterSection(pairs: service.beforeAfterPairs),
+          _VcsShowcaseSection(customServiceId: service.id),
+          _VcsInlineAmcPlans(customServiceId: service.id, regularPrice: service.activePrice, onPlanChanged: onAmcPlanChanged),
           const SizedBox(height: 18),
           Text('FAQs',
               style: GoogleFonts.inter(
@@ -548,97 +674,107 @@ class _WebScaffold extends ConsumerWidget {
       ),
     );
 
-    final footer = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
-      decoration:
-          const BoxDecoration(border: Border(top: BorderSide(color: _kBorder))),
-      child: Row(
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(inCart ? 'Total' : 'From',
-                  style: const TextStyle(fontSize: 11, color: _kMuted2)),
-              Text(
-                '₹${(displayUnitPrice * displayQty).toInt()}',
-                style: GoogleFonts.inter(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: _kInk,
-                    height: 1.1),
-              ),
-            ],
-          ),
-          const Spacer(),
-          // When no variants: show cart qty stepper when in-cart (classic behavior).
-          // When variants: chip stepper handles qty — no duplicate stepper here.
-          if (inCart && !hasVariants) ...[
-            _WebQtyStepper(
-              quantity: cartQty,
-              onDecrement: () => ref
-                  .read(cartProvider.notifier)
-                  .updateQuantity(cartItem.bookingId, cartQty - 1),
-              onIncrement: () => ref
-                  .read(cartProvider.notifier)
-                  .updateQuantity(cartItem.bookingId, cartQty + 1),
-            ),
-            const SizedBox(width: 12),
-          ],
-          if (inCart && !hasVariants)
-            MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                onTap: () => Navigator.of(context).maybePop(),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 24, vertical: 13),
-                  decoration: BoxDecoration(
-                      color: _kInk,
-                      borderRadius: BorderRadius.circular(100)),
-                  child: Text(
-                    'Done',
-                    style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white),
-                  ),
+    final footer = (availChecking || isUnavailable)
+        ? CatalogUnavailabilityBar(
+            message: isUnavailable ? unavailabilityMessage : null,
+            isChecking: availChecking,
+          )
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+            decoration:
+                const BoxDecoration(border: Border(top: BorderSide(color: _kBorder))),
+            child: Row(
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(inCart ? 'Total' : 'From',
+                        style: const TextStyle(fontSize: 11, color: _kMuted2)),
+                    Text(
+                      '₹${(displayUnitPrice * displayQty).toInt()}',
+                      style: GoogleFonts.inter(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: _kInk,
+                          height: 1.1),
+                    ),
+                    if (service.minimumOrderAmount != null)
+                      Text(
+                        'Min ₹${service.minimumOrderAmount!.toInt()}',
+                        style: const TextStyle(fontSize: 10, color: _kMuted2),
+                      ),
+                  ],
                 ),
-              ),
-            )
-          else
-            MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                onTap: () {
-                  final result = ref
-                      .read(cartProvider.notifier)
-                      .addCustomServiceToCart(
-                        service,
-                        unitPrice: hasVariants ? effectiveUnitPrice : null,
-                        quantity: hasVariants ? effectiveQty : 1,
-                      );
-                  _handleVcsCartResult(context, result);
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 24, vertical: 13),
-                  decoration: BoxDecoration(
-                      color: _kInk,
-                      borderRadius: BorderRadius.circular(100)),
-                  child: Text(
-                    inCart ? '🛒  Update Cart' : '🛒  Add to Cart',
-                    style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white),
+                const Spacer(),
+                // When no variants: show cart qty stepper when in-cart (classic behavior).
+                // When variants: chip stepper handles qty — no duplicate stepper here.
+                if (inCart && !hasVariants) ...[
+                  _WebQtyStepper(
+                    quantity: cartQty,
+                    onDecrement: () => ref
+                        .read(cartProvider.notifier)
+                        .updateQuantity(cartItem.bookingId, cartQty - 1),
+                    onIncrement: () => ref
+                        .read(cartProvider.notifier)
+                        .updateQuantity(cartItem.bookingId, cartQty + 1),
                   ),
-                ),
-              ),
+                  const SizedBox(width: 12),
+                ],
+                if (inCart && !hasVariants)
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () => Navigator.of(context).maybePop(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 13),
+                        decoration: BoxDecoration(
+                            color: _kInk,
+                            borderRadius: BorderRadius.circular(100)),
+                        child: Text(
+                          'Done',
+                          style: GoogleFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () {
+                        final result = ref
+                            .read(cartProvider.notifier)
+                            .addCustomServiceToCart(
+                              service,
+                              unitPrice: effectiveUnitPrice,
+                              quantity: hasVariants ? effectiveQty : 1,
+                            );
+                        _handleVcsCartResult(context, result);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 13),
+                        decoration: BoxDecoration(
+                            color: _kInk,
+                            borderRadius: BorderRadius.circular(100)),
+                        child: Text(
+                          inCart ? '🛒  Update Cart' : '🛒  Add to Cart',
+                          style: GoogleFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
-    );
+          );
 
     if (inModal) {
       return Scaffold(
@@ -1407,6 +1543,8 @@ class _MobileBookingBar extends ConsumerWidget {
     final cartItem =
         cart.where((i) => i.customServiceId == service.id).firstOrNull;
     final inCart = cartItem != null;
+    final isUnavailable =
+        service.availabilityStatus == 'temporarily_unavailable' && !inCart;
 
     final displayTotal = effectiveUnitPrice * effectiveQty;
 
@@ -1434,33 +1572,48 @@ class _MobileBookingBar extends ConsumerWidget {
                     color: _kInk,
                     height: 1.1),
               ),
+              if (service.minimumOrderAmount != null)
+                Text(
+                  'Min ₹${service.minimumOrderAmount!.toInt()}',
+                  style: const TextStyle(fontSize: 10, color: _kMuted2),
+                ),
             ],
           ),
           const SizedBox(width: 12),
           Expanded(
             child: MouseRegion(
-              cursor: SystemMouseCursors.click,
+              cursor: isUnavailable
+                  ? SystemMouseCursors.forbidden
+                  : SystemMouseCursors.click,
               child: GestureDetector(
-                onTap: inCart
-                    ? () => openCheckout(context, ref)
-                    : () {
-                        final result = ref
-                            .read(cartProvider.notifier)
-                            .addCustomServiceToCart(
-                              service,
-                              unitPrice: effectiveUnitPrice,
-                              quantity: effectiveQty,
-                            );
-                        _handleVcsCartResult(context, result);
-                      },
+                onTap: isUnavailable
+                    ? null
+                    : inCart
+                        ? () => openCheckout(context, ref)
+                        : () {
+                            final result = ref
+                                .read(cartProvider.notifier)
+                                .addCustomServiceToCart(
+                                  service,
+                                  unitPrice: effectiveUnitPrice,
+                                  quantity: effectiveQty,
+                                );
+                            _handleVcsCartResult(context, result);
+                          },
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   decoration: BoxDecoration(
-                      color: _kInk,
+                      color: isUnavailable
+                          ? const Color(0xFFD0CBC2)
+                          : _kInk,
                       borderRadius: BorderRadius.circular(100)),
                   child: Center(
                     child: Text(
-                      inCart ? '🛒  Proceed to Checkout' : '🛒  Add to Cart',
+                      isUnavailable
+                          ? 'Temporarily Unavailable'
+                          : inCart
+                              ? '🛒  Proceed to Checkout'
+                              : '🛒  Add to Cart',
                       style: GoogleFonts.inter(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -1587,9 +1740,48 @@ class _CircleNavBtn extends StatelessWidget {
 // Content sections — mirrors CatalogNodeScreen private widgets exactly
 // ═══════════════════════════════════════════════════════════════════════════════
 
+class _ItemPhotoPh extends StatelessWidget {
+  const _ItemPhotoPh({this.size = 110});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _StripePainter(),
+        child: Center(
+          child: Text('photo',
+              style: TextStyle(
+                  fontSize: size * 0.13,
+                  color: const Color(0xFF9CA3AF),
+                  letterSpacing: 0.5)),
+        ),
+      ),
+    );
+  }
+}
+
+class _StripePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFE9EAEC));
+    final p = Paint()
+      ..color = const Color(0xFFD5D7DA)
+      ..strokeWidth = 7
+      ..style = PaintingStyle.stroke;
+    const step = 14.0;
+    for (double i = -size.height; i < size.width + size.height; i += step) {
+      canvas.drawLine(Offset(i, 0), Offset(i + size.height, size.height), p);
+    }
+  }
+  @override
+  bool shouldRepaint(_StripePainter _) => false;
+}
+
 class _IncludedSection extends StatelessWidget {
   const _IncludedSection({required this.items});
-  final List<String> items;
+  final List<Map<String, dynamic>> items;
 
   @override
   Widget build(BuildContext context) {
@@ -1601,28 +1793,46 @@ class _IncludedSection extends StatelessWidget {
           Text("What's Included",
               style: GoogleFonts.inter(
                   fontSize: 15, fontWeight: FontWeight.w700, color: _kInk)),
-          const SizedBox(height: 10),
-          ...items.map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: Icon(Icons.check_circle_rounded,
-                        size: 15, color: Color(0xFF22C55E)),
+          const SizedBox(height: 12),
+          ...List.generate(items.length, (i) {
+            final item = items[i];
+            final name = item['name'] as String? ?? '';
+            final imgUrl = (item['image_url'] as String?)?.trim();
+            final hasImage = imgUrl != null && imgUrl.isNotEmpty;
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.check_circle_rounded,
+                          size: 16, color: Color(0xFF22C55E)),
+                      const SizedBox(width: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: hasImage
+                            ? Image.network(imgUrl, width: 110, height: 110,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const _ItemPhotoPh())
+                            : const _ItemPhotoPh(),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(name,
+                            style: const TextStyle(
+                                fontSize: 13, color: _kInk, height: 1.5)),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(item,
-                        style: const TextStyle(
-                            fontSize: 13, color: _kInk, height: 1.5)),
-                  ),
-                ],
-              ),
-            ),
-          ),
+                ),
+                if (i < items.length - 1)
+                  const Divider(
+                      height: 1, thickness: 0.5, color: Color(0xFFE5E7EB)),
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -1631,7 +1841,7 @@ class _IncludedSection extends StatelessWidget {
 
 class _ExcludedSection extends StatelessWidget {
   const _ExcludedSection({required this.items});
-  final List<String> items;
+  final List<Map<String, dynamic>> items;
 
   @override
   Widget build(BuildContext context) {
@@ -1643,28 +1853,46 @@ class _ExcludedSection extends StatelessWidget {
           Text("What's Excluded",
               style: GoogleFonts.inter(
                   fontSize: 15, fontWeight: FontWeight.w700, color: _kInk)),
-          const SizedBox(height: 10),
-          ...items.map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: Icon(Icons.cancel_rounded,
-                        size: 15, color: Color(0xFFEF4444)),
+          const SizedBox(height: 12),
+          ...List.generate(items.length, (i) {
+            final item = items[i];
+            final name = item['name'] as String? ?? '';
+            final imgUrl = (item['image_url'] as String?)?.trim();
+            final hasImage = imgUrl != null && imgUrl.isNotEmpty;
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.cancel_rounded,
+                          size: 16, color: Color(0xFFEF4444)),
+                      const SizedBox(width: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: hasImage
+                            ? Image.network(imgUrl, width: 110, height: 110,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const _ItemPhotoPh())
+                            : const _ItemPhotoPh(),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(name,
+                            style: const TextStyle(
+                                fontSize: 13, color: _kMuted, height: 1.5)),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(item,
-                        style: const TextStyle(
-                            fontSize: 13, color: _kMuted, height: 1.5)),
-                  ),
-                ],
-              ),
-            ),
-          ),
+                ),
+                if (i < items.length - 1)
+                  const Divider(
+                      height: 1, thickness: 0.5, color: Color(0xFFE5E7EB)),
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -1939,6 +2167,8 @@ class _VariantChip extends StatelessWidget {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _ChipStepBtn extends StatelessWidget {
   const _ChipStepBtn({
     required this.icon,
@@ -1966,6 +2196,286 @@ class _ChipStepBtn extends StatelessWidget {
           child: Icon(icon, size: 14, color: fg),
         ),
       ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// VCS-specific feature widgets
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Horizontal photo gallery of vendor-uploaded showcase photos (admin-approved).
+class _VcsShowcaseSection extends ConsumerWidget {
+  const _VcsShowcaseSection({required this.customServiceId});
+  final String customServiceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final photosAsync = ref.watch(vcsShowcasePhotosProvider(customServiceId));
+    return photosAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (photos) {
+        if (photos.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'OUR WORK',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  color: _kMuted2,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 100,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: photos.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) {
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.network(
+                        photos[i],
+                        width: 100,
+                        height: 100,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (ctx, child, progress) {
+                          if (progress == null) return child;
+                          return Container(
+                            width: 100,
+                            height: 100,
+                            color: _kBorder,
+                            child: const Center(
+                                child: CircularProgressIndicator(strokeWidth: 2)),
+                          );
+                        },
+                        errorBuilder: (ctx2, err, st) => Container(
+                          width: 100,
+                          height: 100,
+                          color: _kBorder,
+                          child: const Icon(Icons.broken_image_outlined,
+                              color: _kMuted2),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Inline AMC plan card for VCS services — mirrors AmcSection but uses
+/// vcsAmcPlansProvider instead of amcPlansProvider.
+class _VcsInlineAmcPlans extends ConsumerStatefulWidget {
+  const _VcsInlineAmcPlans({
+    required this.customServiceId,
+    this.regularPrice,
+    this.onPlanChanged,
+  });
+  final String customServiceId;
+  final double? regularPrice;
+  final void Function(AmcPlanModel?)? onPlanChanged;
+
+  @override
+  ConsumerState<_VcsInlineAmcPlans> createState() => _VcsInlineAmcPlansState();
+}
+
+class _VcsInlineAmcPlansState extends ConsumerState<_VcsInlineAmcPlans> {
+  AmcPlanModel? _selectedPlan;
+  bool _sheetOpen = false;
+
+  Future<void> _openSheet(List<AmcPlanModel> plans) async {
+    if (_sheetOpen) return;
+    setState(() => _sheetOpen = true);
+    try {
+      final result = await showAmcPlansSheet(
+        context,
+        plans,
+        _selectedPlan,
+        regularPrice: widget.regularPrice,
+      );
+      if (!mounted) return;
+      if (result != null) {
+        setState(() => _selectedPlan = result.plan);
+        widget.onPlanChanged?.call(result.plan);
+      }
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final plansAsync = ref.watch(vcsAmcPlansProvider(widget.customServiceId));
+    return plansAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (plans) {
+        if (plans.isEmpty) return const SizedBox.shrink();
+        final hasPlan = _selectedPlan != null;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  AppColors.primary.withValues(alpha: 0.07),
+                  AppColors.primary.withValues(alpha: 0.02),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: hasPlan
+                    ? AppColors.primary.withValues(alpha: 0.5)
+                    : AppColors.primary.withValues(alpha: 0.22),
+                width: hasPlan ? 1.5 : 1.0,
+              ),
+              boxShadow: hasPlan
+                  ? [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.1),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(Icons.build_circle_outlined,
+                            size: 18, color: AppColors.primary),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'AMC Plans Available',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            SizedBox(height: 1),
+                            Text(
+                              'Save more with recurring maintenance',
+                              style: TextStyle(
+                                  fontSize: 11, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (hasPlan)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: AppColors.success.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle_rounded,
+                              size: 15, color: AppColors.success),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _selectedPlan!.planName,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.success,
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () {
+                              setState(() => _selectedPlan = null);
+                              widget.onPlanChanged?.call(null);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: AppColors.success.withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.close_rounded,
+                                  size: 12, color: AppColors.success),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      onPressed: _sheetOpen ? null : () => _openSheet(plans),
+                      style: FilledButton.styleFrom(
+                        backgroundColor:
+                            AppColors.primary.withValues(alpha: 0.1),
+                        foregroundColor: AppColors.primary,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                        elevation: 0,
+                      ),
+                      icon: Icon(
+                        hasPlan
+                            ? Icons.swap_horiz_rounded
+                            : Icons.list_alt_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        hasPlan ? 'Change AMC Plan' : 'View AMC Plans',
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -92,9 +92,7 @@ class _AppBrandingBodyState extends ConsumerState<_AppBrandingBody> {
         ref.invalidate(adminPanelBrandingIconProvider);
       }
       if (mounted) {
-        _showSnack(appId == 'admin_panel'
-            ? 'Icon saved. Sidebar logo will refresh momentarily.'
-            : 'Icon saved. The app will display the new logo on next startup or resume.');
+        _showSnack('Icon saved. Open apps will reflect the new logo immediately via live sync, or on next launch.');
       }
     } catch (e) {
       if (mounted) _showSnack('Upload failed: $e', isError: true);
@@ -263,11 +261,11 @@ class _AppBrandingBodyState extends ConsumerState<_AppBrandingBody> {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'All three apps load the brand icon at runtime from this configuration. '
-              'Changes are reflected when the app is next opened or resumed — '
-              'no rebuild required. '
-              'Note: this does not update the installed launcher icon shown on the '
-              'device home screen; that is compiled at build time.',
+              'All three apps load the brand icon at runtime. '
+              'If no icon is set for Customer App or Vendor App, they automatically use the Admin Panel icon — '
+              'so uploading once here covers all apps. '
+              'Changes propagate to open apps immediately via live sync, or on next launch. '
+              'Note: this does not update the installed launcher icon on the device home screen; that requires a rebuild.',
               style: TextStyle(
                 fontSize: 12,
                 color: AppColors.primary,
@@ -411,7 +409,7 @@ class _AppCard extends StatelessWidget {
           ],
           const SizedBox(height: 8),
           const Text(
-            'Recommended: 1024 × 1024 px, square, PNG or WEBP. Maximum 2 MB.',
+            '512 × 512 px, square, PNG or WEBP. Maximum 2 MB.\nRequired by Google Play Console store listing.',
             style: TextStyle(
               fontSize: 11,
               color: AppColors.textSecondary,
@@ -486,24 +484,28 @@ class _IconPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = (iconUrl?.isNotEmpty == true) ? iconUrl : null;
-    return Container(
-      width: 120,
-      height: 120,
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 512, maxHeight: 512),
+      child: AspectRatio(
+        aspectRatio: 1.0,
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: url != null
+              ? Image.network(
+                  url,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (_, child, progress) =>
+                      progress == null ? child : _placeholder(),
+                  errorBuilder: (_, _, _) => _errorWidget(),
+                )
+              : _placeholder(),
+        ),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: url != null
-          ? Image.network(
-              url,
-              fit: BoxFit.contain,
-              loadingBuilder: (_, child, progress) =>
-                  progress == null ? child : _placeholder(),
-              errorBuilder: (_, _, _) => _errorWidget(),
-            )
-          : _placeholder(),
     );
   }
 

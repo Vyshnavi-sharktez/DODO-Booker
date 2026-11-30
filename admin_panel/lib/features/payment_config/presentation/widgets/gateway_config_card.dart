@@ -6,19 +6,18 @@ import '../../domain/models/payment_gateway_config.dart';
 import 'secret_field_widget.dart';
 
 // ── Gateway definition ────────────────────────────────────────────────────────
-// Describes the UI shape for a payment gateway. Adding a new gateway (e.g.
-// Stripe) requires only a new GatewayDefinition — no changes to repository
-// or database schema.
 
 class GatewaySecretDef {
   final String secretName;
   final String label;
   final String? hint;
+  final String? mode; // 'test' | 'live' | null (shared across modes)
 
   const GatewaySecretDef({
     required this.secretName,
     required this.label,
     this.hint,
+    this.mode,
   });
 }
 
@@ -53,15 +52,17 @@ class GatewayConfigCard extends ConsumerStatefulWidget {
 class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
   final _formKey = GlobalKey<FormState>();
   final _displayNameCtrl = TextEditingController();
-  final _publicKeyCtrl = TextEditingController();
+  final _testPublicKeyCtrl = TextEditingController();
+  final _livePublicKeyCtrl = TextEditingController();
 
   bool _isEnabled = false;
   String _mode = 'test';
   bool _dirty = false;
   bool _saving = false;
 
-  // Secret status: secretName → isConfigured
+  // Secret status: secretName → isConfigured (boolean only; never stores value)
   late final Map<String, ValueNotifier<bool>> _secretStatus;
+  late final Map<String, GlobalKey<SecretFieldWidgetState>> _secretFieldKeys;
 
   @override
   void initState() {
@@ -70,13 +71,18 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
       for (final s in widget.definition.secrets)
         s.secretName: ValueNotifier(false),
     };
+    _secretFieldKeys = {
+      for (final s in widget.definition.secrets)
+        s.secretName: GlobalKey<SecretFieldWidgetState>(),
+    };
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
   @override
   void dispose() {
     _displayNameCtrl.dispose();
-    _publicKeyCtrl.dispose();
+    _testPublicKeyCtrl.dispose();
+    _livePublicKeyCtrl.dispose();
     for (final n in _secretStatus.values) {
       n.dispose();
     }
@@ -93,7 +99,8 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
   void _applyConfig(PaymentGatewayConfig cfg) {
     if (_dirty) return;
     _displayNameCtrl.text = cfg.displayName;
-    _publicKeyCtrl.text = cfg.publicKey;
+    _testPublicKeyCtrl.text = cfg.testPublicKey;
+    _livePublicKeyCtrl.text = cfg.livePublicKey;
     setState(() {
       _isEnabled = cfg.isEnabled;
       _mode = cfg.mode;
@@ -111,23 +118,42 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
         if (mounted) _secretStatus[s.secretName]?.value = isSet;
       } catch (e) {
         debugPrint('Secret status check failed for ${s.secretName}: $e');
-        // Leaves this secret as "Not set"; does not block subsequent secrets.
       }
     }
   }
+
+  bool get _hasPendingSecretInputs => _secretFieldKeys.values.any(
+        (k) => k.currentState?.hasPendingInput ?? false,
+      );
 
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _saving = true);
     try {
+      // 1. Commit any non-empty secret fields typed by the admin so clicking
+      //    "Save Changes" never silently discards an unsaved secret input.
+      for (final entry in _secretFieldKeys.entries) {
+        final fieldState = entry.value.currentState;
+        if (fieldState != null && fieldState.hasPendingInput) {
+          await fieldState.saveIfPending();
+        }
+      }
+
+      // 2. Save non-secret gateway config (mode, test/live public keys).
       final notifier = ref.read(paymentGatewayConfigNotifierProvider.notifier);
       final existing = notifier.configFor(widget.definition.gateway);
+      final testKey = _testPublicKeyCtrl.text.trim();
+      final liveKey = _livePublicKeyCtrl.text.trim();
+      final activeKey = _mode == 'live' ? liveKey : testKey;
+
       await notifier.saveConfig(
         existing.copyWith(
           isEnabled: _isEnabled,
           mode: _mode,
           displayName: _displayNameCtrl.text.trim(),
-          publicKey: _publicKeyCtrl.text.trim(),
+          publicKey: activeKey,
+          testPublicKey: testKey,
+          livePublicKey: liveKey,
         ),
       );
       if (mounted) {
@@ -162,6 +188,10 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
   void _markDirty() {
     if (!_dirty) setState(() => _dirty = true);
   }
+
+  List<GatewaySecretDef> get _visibleSecrets => widget.definition.secrets
+      .where((s) => s.mode == null || s.mode == _mode)
+      .toList();
 
   @override
   Widget build(BuildContext context) {
@@ -239,7 +269,7 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
               ],
             ),
           ),
-          if (_dirty)
+          if (_dirty || _hasPendingSecretInputs)
             Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -262,6 +292,9 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
   }
 
   Widget _buildBody() {
+    final visibleSecrets = _visibleSecrets;
+    final isLive = _mode == 'live';
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
       child: Form(
@@ -291,7 +324,7 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
                 DropdownMenuItem(value: 'live', child: Text('Live')),
               ],
               onChanged: (v) {
-                if (v != null) {
+                if (v != null && v != _mode) {
                   setState(() {
                     _mode = v;
                     _markDirty();
@@ -314,34 +347,62 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
             ),
             const SizedBox(height: 14),
 
-            // Public API key
-            TextFormField(
-              controller: _publicKeyCtrl,
-              decoration: const InputDecoration(
-                labelText: 'API Key',
-                hintText: 'rzp_test_... or rzp_live_...',
+            // Mode-specific Public API Key
+            if (isLive)
+              TextFormField(
+                key: const ValueKey('live_public_key_field'),
+                controller: _livePublicKeyCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Live API Key',
+                  hintText: 'rzp_live_...',
+                ),
+                onChanged: (_) => _markDirty(),
+                validator: (v) {
+                  final val = v?.trim() ?? '';
+                  if (val.isEmpty) return 'Live API Key is required in Live mode';
+                  if (widget.definition.gateway == 'razorpay' &&
+                      !val.startsWith('rzp_live_')) {
+                    return 'Live API Key must start with rzp_live_';
+                  }
+                  return null;
+                },
+              )
+            else
+              TextFormField(
+                key: const ValueKey('test_public_key_field'),
+                controller: _testPublicKeyCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Test API Key',
+                  hintText: 'rzp_test_...',
+                ),
+                onChanged: (_) => _markDirty(),
+                validator: (v) {
+                  final val = v?.trim() ?? '';
+                  if (val.isEmpty) return 'Test API Key is required in Test mode';
+                  if (widget.definition.gateway == 'razorpay' &&
+                      !val.startsWith('rzp_test_')) {
+                    return 'Test API Key must start with rzp_test_';
+                  }
+                  return null;
+                },
               ),
-              onChanged: (_) => _markDirty(),
-              validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? 'API Key is required' : null,
-            ),
 
-            // Secret fields (write-only, independent save per field)
-            if (widget.definition.secrets.isNotEmpty) ...[
+            // Secret fields (write-only, never retrieved or displayed)
+            if (visibleSecrets.isNotEmpty) ...[
               const SizedBox(height: 20),
               const Divider(color: AppColors.border),
               const SizedBox(height: 4),
-              const Text(
-                'Secrets — write-only. Values are never displayed after saving.',
-                style: TextStyle(
+              Text(
+                '${isLive ? 'Live' : 'Test'} Secrets — write-only. Values are encrypted in Vault and never displayed.',
+                style: const TextStyle(
                   fontSize: 11,
                   color: AppColors.textSecondary,
                 ),
               ),
               const SizedBox(height: 14),
-              for (int i = 0; i < widget.definition.secrets.length; i++) ...[
-                _buildSecretField(widget.definition.secrets[i]),
-                if (i < widget.definition.secrets.length - 1)
+              for (int i = 0; i < visibleSecrets.length; i++) ...[
+                _buildSecretField(visibleSecrets[i]),
+                if (i < visibleSecrets.length - 1)
                   const SizedBox(height: 14),
               ],
             ],
@@ -353,13 +414,16 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
 
   Widget _buildSecretField(GatewaySecretDef def) {
     final statusNotifier = _secretStatus[def.secretName]!;
+    final fieldKey = _secretFieldKeys[def.secretName]!;
     return ValueListenableBuilder<bool>(
       valueListenable: statusNotifier,
       builder: (context, isConfigured, _) {
         return SecretFieldWidget(
+          key: fieldKey,
           label: def.label,
           hint: def.hint,
           isConfigured: isConfigured,
+          onInputChanged: (_) => setState(() {}),
           onSave: (value) async {
             final notifier =
                 ref.read(paymentGatewayConfigNotifierProvider.notifier);
@@ -376,13 +440,14 @@ class _GatewayConfigCardState extends ConsumerState<GatewayConfigCard> {
   }
 
   Widget _buildActions() {
+    final canSave = (_dirty || _hasPendingSecretInputs) && !_saving;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           FilledButton.icon(
-            onPressed: (_dirty && !_saving) ? _save : null,
+            onPressed: canSave ? _save : null,
             icon: _saving
                 ? const SizedBox(
                     width: 15,

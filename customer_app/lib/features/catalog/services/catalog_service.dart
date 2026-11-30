@@ -296,18 +296,24 @@ class CatalogService {
             : 0.0,
         reviewCount: (data['review_count'] as int?) ?? 0,
         includedItems: (data['included_items'] as List<dynamic>?)
-                ?.map((e) => e.toString())
+                ?.map((e) => e is Map
+                    ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                    : {'name': e.toString(), 'image_url': null})
+                .where((e) => (e['name'] as String).isNotEmpty)
                 .toList() ??
-            [],
+            <Map<String, dynamic>>[],
         excludedItems: (data['excluded_items'] as List<dynamic>?)
-                ?.map((e) => e.toString())
+                ?.map((e) => e is Map
+                    ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                    : {'name': e.toString(), 'image_url': null})
+                .where((e) => (e['name'] as String).isNotEmpty)
                 .toList() ??
-            [],
+            <Map<String, dynamic>>[],
         beforeAfterPairs: (data['before_after_pairs'] as List<dynamic>?)
                 ?.map((e) => Map<String, String>.from((e as Map)
                     .map((k, v) => MapEntry(k.toString(), v.toString()))))
                 .toList() ??
-            [],
+            <Map<String, String>>[],
       );
     } catch (e) {
       debugPrint(

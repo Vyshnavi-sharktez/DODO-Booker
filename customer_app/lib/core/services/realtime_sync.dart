@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/amc/providers/amc_contract_provider.dart';
 import '../../features/amc/providers/amc_plans_provider.dart';
+import '../../features/booking/services/booking_providers.dart';
 import '../../features/booking/services/coupon_providers.dart';
 import '../../features/bookings/services/bookings_providers.dart';
 import '../../features/notifications/services/notification_providers.dart';
@@ -16,6 +17,7 @@ import '../../features/refund_queries/services/refund_queries_providers.dart';
 import '../../features/surge_fee/providers/surge_fee_provider.dart';
 import '../../features/tax/providers/tax_provider.dart';
 import '../../features/support/services/support_chat_providers.dart';
+import '../../features/vendor_catalog/providers/vcs_providers.dart';
 import '../../features/warranties/services/warranty_providers.dart';
 import '../services/app_branding_provider.dart';
 
@@ -102,6 +104,31 @@ class CustomerRealtimeSync {
           table: 'catalog_node_location_restrictions',
           callback: (_) => _debouncedInvalidateCatalog(),
         )
+        // ── Vendor Catalog Services (VCS) tables ─────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_service_requests',
+          callback: (_) => _debouncedInvalidateCatalog(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_catalog_nodes',
+          callback: (_) => _debouncedInvalidateCatalog(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_categories',
+          callback: (_) => _debouncedInvalidateCatalog(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vcs_global_categories',
+          callback: (_) => _debouncedInvalidateCatalog(),
+        )
         // ── Global config tables (tax / surge / loyalty) ─────────────────────
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -126,6 +153,43 @@ class CustomerRealtimeSync {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'catalog_node_configs',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        // ── Scheduling & slot availability tables ────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_global_scheduling',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'global_scheduling',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'service_scheduling',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'calendar_schedules',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'availability_blocks',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'slot_locks',
           callback: (_) => _debouncedInvalidateConfig(),
         )
         // ── Landing page CMS publish events ──────────────────────────────────
@@ -215,6 +279,16 @@ class CustomerRealtimeSync {
             _ref.invalidate(myBookingsProvider);
             _ref.invalidate(amcContractProvider);
             _ref.invalidate(allAmcContractsProvider);
+          },
+        )
+        // ── App branding (logo change by admin) ───────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'app_branding',
+          callback: (_) {
+            debugPrint('[DODO][CustomerSync] app_branding UPDATE → invalidating customerBrandingIconProvider');
+            _ref.invalidate(customerBrandingIconProvider);
           },
         )
         .subscribe((status, error) {
@@ -411,6 +485,15 @@ class CustomerRealtimeSync {
     _ref.invalidate(popularServicesProvider);
     _ref.invalidate(trendingServicesProvider);
     _ref.invalidate(newServicesProvider);
+    _ref.invalidate(vcsCatalogTreeProvider);
+    _ref.invalidate(vendorNodeTreeProvider);
+    _ref.invalidate(vcsCategoriesProvider);
+    _ref.invalidate(vcsVendorsProvider);
+    _ref.invalidate(allVcsVendorsProvider);
+    _ref.invalidate(vendorVcsProvider);
+    _ref.invalidate(vcsCategoryFilterDataProvider);
+    _ref.invalidate(vcsVendorServiceNamesProvider);
+    _ref.invalidate(vendorVcsCategoryListProvider);
   }
 
   void _invalidateConfig() {
@@ -421,6 +504,8 @@ class CustomerRealtimeSync {
     _ref.invalidate(loyaltySettingsProvider);
     _ref.invalidate(resolvedLoyaltyConfigProvider);
     _ref.invalidate(customerLoyaltyProvider);
+    _ref.invalidate(timeSlotsProvider);
+    _ref.invalidate(resolvedSchedulingConfigProvider);
   }
 
   /// Called by the lifecycle observer on app resume after an extended pause.

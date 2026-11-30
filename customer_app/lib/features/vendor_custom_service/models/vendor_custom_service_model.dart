@@ -12,8 +12,8 @@ class VendorCustomServiceModel {
     required this.vendorName,
     this.rating = 0.0,
     this.reviewCount = 0,
-    this.includedItems = const [],
-    this.excludedItems = const [],
+    this.includedItems = const <Map<String, dynamic>>[],
+    this.excludedItems = const <Map<String, dynamic>>[],
     this.beforeAfterPairs = const [],
     this.warrantyEnabled = false,
     this.warrantyDays,
@@ -28,6 +28,15 @@ class VendorCustomServiceModel {
     this.optionsCount = 0,
     this.discountType = 'none',
     this.discountValue = 0,
+    this.sourceCatalogNodeId,
+    this.vendorNodeId,
+    this.loyaltyConfig,
+    this.vendorRootCategoryName,
+    this.availabilityStatus = 'active',
+    this.minimumOrderAmount,
+    this.sortOrder = 0,
+    this.nodeSortOrders = const {},
+    this.globalCategoryId,
   });
 
   final String id;
@@ -41,8 +50,8 @@ class VendorCustomServiceModel {
   final double rating;
   final int reviewCount;
   final int optionsCount;
-  final List<String> includedItems;
-  final List<String> excludedItems;
+  final List<Map<String, dynamic>> includedItems;
+  final List<Map<String, dynamic>> excludedItems;
   final List<Map<String, String>> beforeAfterPairs;
   final bool warrantyEnabled;
   final int? warrantyDays;
@@ -53,12 +62,37 @@ class VendorCustomServiceModel {
   final double? pricePerMinute;
   final int? durationMinutes;
   final String? categoryName;
+  final String? vendorRootCategoryName;
   final String? categoryIconKey;
   final String discountType;    // 'none' | 'percentage' | 'fixed'
   final double discountValue;
+  final String? sourceCatalogNodeId;
+  final String? vendorNodeId;
+  final Map<String, dynamic>? loyaltyConfig;
+  final String availabilityStatus;    // 'active' | 'temporarily_unavailable' | 'hidden'
+  final double? minimumOrderAmount;
+  final int sortOrder;
+  final Map<String, int> nodeSortOrders;
+  final String? globalCategoryId;
 
   bool get isMinutesBased => pricingType == 'minutes_based';
   bool get isDurationBased => pricingType == 'duration_based';
+
+  /// Loyalty points this VCS service earns, based on vendor-configured loyalty.
+  /// Returns 0 if no vendor loyalty config is set or earn is disabled.
+  int get loyaltyPoints {
+    final cfg = loyaltyConfig;
+    if (cfg == null) return 0;
+    final rule = cfg['earn_rule'] as String? ?? 'global';
+    if (rule == 'fixed') {
+      return (cfg['fixed_points'] as num?)?.toInt() ?? 0;
+    }
+    if (rule == 'percentage') {
+      final per100 = (cfg['earn_per_100'] as num?)?.toInt() ?? 0;
+      return ((activePrice / 100) * per100).floor();
+    }
+    return 0;
+  }
 
   bool get hasDiscount =>
       pricingType == 'fixed' &&
@@ -81,25 +115,35 @@ class VendorCustomServiceModel {
       id: m['id'] as String,
       serviceName: m['service_name'] as String,
       description: m['description'] as String?,
-      activePrice: double.parse(m['active_price'].toString()),
+      activePrice: m['active_price'] != null
+          ? double.parse(m['active_price'].toString())
+          : m['price'] != null
+              ? double.parse(m['price'].toString())
+              : 0.0,
       basePrice: m['price'] != null
           ? double.tryParse(m['price'].toString())
           : null,
       imageUrl: m['image_url'] as String?,
       vendorId: m['vendor_id'] as String,
-      vendorName: m['vendor_name'] as String,
+      vendorName: (m['vendor_name'] as String?) ?? '',
       rating: m['rating'] != null
           ? double.parse(m['rating'].toString())
           : 0.0,
       reviewCount: (m['review_count'] as int?) ?? 0,
       includedItems: (m['included_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          [],
+          const <Map<String, dynamic>>[],
       excludedItems: (m['excluded_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          [],
+          const <Map<String, dynamic>>[],
       beforeAfterPairs: (m['before_after_pairs'] as List<dynamic>?)
               ?.map((e) => Map<String, String>.from(
                   (e as Map).map((k, v) => MapEntry(k.toString(), v.toString()))))
@@ -111,13 +155,35 @@ class VendorCustomServiceModel {
       warrantyExclusions: m['warranty_exclusions'] as String?,
       vendorCategoryId: m['vendor_category_id'] as String?,
       pricingType: m['pricing_type'] as String? ?? 'fixed',
-      pricePerMinute: (m['price_per_minute'] as num?)?.toDouble(),
+      pricePerMinute: m['price_per_minute'] != null
+          ? double.tryParse(m['price_per_minute'].toString())
+          : null,
       durationMinutes: (m['duration_minutes'] as num?)?.toInt(),
       categoryName: m['category_name'] as String?,
+      vendorRootCategoryName: m['vendor_root_category_name'] as String?,
       categoryIconKey: m['category_icon_key'] as String?,
       optionsCount: (m['options_count'] as num?)?.toInt() ?? 0,
       discountType: m['discount_type'] as String? ?? 'none',
-      discountValue: (m['discount_value'] as num?)?.toDouble() ?? 0,
+      discountValue: m['discount_value'] != null
+          ? double.tryParse(m['discount_value'].toString()) ?? 0
+          : 0,
+      sourceCatalogNodeId: m['source_catalog_node_id'] as String?,
+      vendorNodeId: m['vendor_node_id'] as String?,
+      loyaltyConfig: m['loyalty_config'] != null
+          ? Map<String, dynamic>.from(m['loyalty_config'] as Map)
+          : null,
+      availabilityStatus: m['availability_status'] as String? ?? 'active',
+      minimumOrderAmount: m['minimum_order_amount'] != null
+          ? double.tryParse(m['minimum_order_amount'].toString())
+          : null,
+      sortOrder: (m['sort_order'] as num?)?.toInt() ?? 0,
+      nodeSortOrders: m['node_sort_orders'] is Map
+          ? {
+              for (final e in (m['node_sort_orders'] as Map).entries)
+                if (e.value is num) e.key.toString(): (e.value as num).toInt(),
+            }
+          : const {},
+      globalCategoryId: m['global_category_id'] as String?,
     );
   }
 

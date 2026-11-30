@@ -23,63 +23,101 @@ interface RazorpayOrderResponse {
   status: string;
 }
 
+type GatewayMode = "test" | "live";
+
 interface RazorpayCredentials {
+  mode: GatewayMode;
   keyId: string;
   keySecret: string;
 }
 
+type CredentialLoadResult =
+  | { ok: true; creds: RazorpayCredentials }
+  | { ok: false; error: string };
+
+// Order reuse freshness window: 15 minutes.
+const ORDER_REUSE_TTL_MS = 15 * 60 * 1000;
+
 // ── Credential loading ────────────────────────────────────────────────────────
-// Resolution order:
-//   1. Admin Panel / Supabase Vault (payment_gateway_configs + get_gateway_secret_value)
-//   2. RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET env vars (backward-compat fallback only)
-//
-// is_enabled enforcement:
-//   When a payment_gateway_configs row exists, its is_enabled flag is authoritative.
-//   is_enabled=false → return null immediately (blocks order creation).
-//   The env-var fallback is only reached when no DB row exists at all (legacy deployments).
-//
-// Test vs Live mode:
-//   The mode column is informational — it is NOT checked here. The credential itself
-//   determines test vs live: Razorpay keys are prefixed rzp_test_ or rzp_live_ and
-//   Razorpay enforces the mode server-side. The Admin Panel mode field helps the admin
-//   track which credential set they have entered.
+// Strictly resolves credentials for the active mode ('test' | 'live') selected
+// in payment_gateway_configs:
+//   - Live mode requires a 'rzp_live_...' public key and 'live_key_secret'
+//     (falling back to legacy 'key_secret' only if no mode-specific secret exists).
+//   - Test mode requires a 'rzp_test_...' public key and 'test_key_secret'
+//     (falling back to legacy 'key_secret' if not yet migrated).
+//   - Never mixes a Test public key with Live mode or vice versa.
 
 async function loadRazorpayCredentials(
   supabaseAdmin: SupabaseClient,
-): Promise<RazorpayCredentials | null> {
-  // ── 1. Vault / Admin Panel (preferred) ─────────────────────────────────────
+): Promise<CredentialLoadResult> {
   const { data: cfg } = await supabaseAdmin
     .from("payment_gateway_configs")
-    .select("is_enabled, public_key")
+    .select("is_enabled, mode, public_key, test_public_key, live_public_key")
     .eq("gateway", "razorpay")
-    .single();
+    .maybeSingle();
 
   if (cfg !== null) {
-    // Admin Panel row exists — it is the authority for enable/disable.
-    // Explicitly disabled → block new order creation regardless of env vars.
-    if (!cfg.is_enabled) return null;
-
-    if (cfg.public_key) {
-      const { data: vaultSecret } = await supabaseAdmin
-        .rpc("get_gateway_secret_value", {
-          p_gateway: "razorpay",
-          p_secret_name: "key_secret",
-        });
-      if (vaultSecret) {
-        return { keyId: cfg.public_key, keySecret: vaultSecret as string };
-      }
+    if (!cfg.is_enabled) {
+      return { ok: false, error: "Payment gateway is currently disabled." };
     }
+
+    const mode: GatewayMode = cfg.mode === "live" ? "live" : "test";
+    const expectedPrefix = `rzp_${mode}_`;
+
+    const rawKeyId = mode === "live"
+      ? (cfg.live_public_key || (cfg.public_key?.startsWith("rzp_live_") ? cfg.public_key : ""))
+      : (cfg.test_public_key || (cfg.public_key?.startsWith("rzp_test_") ? cfg.public_key : ""));
+    const keyId = (rawKeyId ?? "").trim();
+
+    if (!keyId || !keyId.startsWith(expectedPrefix)) {
+      return {
+        ok: false,
+        error: `Razorpay ${mode.toUpperCase()} API Key (${expectedPrefix}...) is not configured in the Admin Panel.`,
+      };
+    }
+
+    // 1. Mode-specific Vault secret ('live_key_secret' or 'test_key_secret')
+    const { data: modeSecret } = await supabaseAdmin.rpc(
+      "get_gateway_secret_value",
+      { p_gateway: "razorpay", p_secret_name: `${mode}_key_secret` },
+    );
+    if (modeSecret && String(modeSecret).trim() !== "") {
+      return {
+        ok: true,
+        creds: { mode, keyId, keySecret: String(modeSecret).trim() },
+      };
+    }
+
+    // 2. Legacy single-slot Vault secret ('key_secret') fallback
+    const { data: legacySecret } = await supabaseAdmin.rpc(
+      "get_gateway_secret_value",
+      { p_gateway: "razorpay", p_secret_name: "key_secret" },
+    );
+    if (legacySecret && String(legacySecret).trim() !== "") {
+      return {
+        ok: true,
+        creds: { mode, keyId, keySecret: String(legacySecret).trim() },
+      };
+    }
+
+    return {
+      ok: false,
+      error: `Razorpay ${mode.toUpperCase()} API Secret is not configured in the Admin Panel.`,
+    };
   }
 
-  // ── 2. Environment variables (backward-compat fallback) ────────────────────
-  // Only reached when no payment_gateway_configs row exists (pre-Admin-Panel deployments).
-  const envKeyId = Deno.env.get("RAZORPAY_KEY_ID");
-  const envKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET");
+  // ── Environment variable fallback (only when no payment_gateway_configs row exists)
+  const envKeyId = Deno.env.get("RAZORPAY_KEY_ID")?.trim();
+  const envKeySecret = Deno.env.get("RAZORPAY_KEY_SECRET")?.trim();
   if (envKeyId && envKeySecret) {
-    return { keyId: envKeyId, keySecret: envKeySecret };
+    const mode: GatewayMode = envKeyId.startsWith("rzp_live_") ? "live" : "test";
+    return {
+      ok: true,
+      creds: { mode, keyId: envKeyId, keySecret: envKeySecret },
+    };
   }
 
-  return null;
+  return { ok: false, error: "Payment gateway is not configured." };
 }
 
 // ── Razorpay Orders API ───────────────────────────────────────────────────────
@@ -117,7 +155,6 @@ async function createRazorpayOrder(
 
 export default {
   fetch: withSupabase({ auth: ["publishable", "secret"] }, async (req, ctx) => {
-    // ── Parse request body ──────────────────────────────────────────────────
     let body: RequestBody;
     try {
       body = await req.json() as RequestBody;
@@ -142,7 +179,6 @@ export default {
       return Response.json({ error: "Booking not found." }, { status: 404 });
     }
 
-    // ── Validate payment method ─────────────────────────────────────────────
     if (booking.payment_method !== "online" && booking.payment_method !== "razorpay") {
       return Response.json(
         { error: "This booking is not configured for Razorpay payment." },
@@ -150,7 +186,6 @@ export default {
       );
     }
 
-    // ── Guard against double payment ────────────────────────────────────────
     if (booking.payment_status === "success") {
       return Response.json(
         { error: "This booking has already been paid." },
@@ -158,26 +193,25 @@ export default {
       );
     }
 
-    // ── Load Razorpay credentials (Vault → env var fallback) ───────────────────
-    const creds = await loadRazorpayCredentials(ctx.supabaseAdmin);
-    if (!creds) {
+    // ── Load Razorpay credentials for the active mode ───────────────────────
+    const credResult = await loadRazorpayCredentials(ctx.supabaseAdmin);
+    if (!credResult.ok) {
       return Response.json(
-        { error: "Payment gateway is not configured." },
+        { error: credResult.error },
         { status: 503 },
       );
     }
+    const { creds } = credResult;
 
-    // ── Idempotency: reuse an existing pending order if one exists ───────────
-    // Covers cases where the client retries after a network failure mid-flow.
-    const { data: reusableRows, error: reusableError } = await ctx.supabaseAdmin
+    // ── Idempotency: reuse an existing pending order only if same mode & fresh
+    const { data: pendingRows, error: reusableError } = await ctx.supabaseAdmin
       .from("booking_payments")
-      .select("id, gateway_order_id, amount, currency")
+      .select("id, gateway_order_id, gateway_mode, amount, currency, created_at")
       .eq("booking_id", booking_id)
       .eq("gateway", "razorpay")
       .eq("status", "pending")
       .not("gateway_order_id", "is", null)
-      .order("attempt_number", { ascending: false })
-      .limit(1);
+      .order("attempt_number", { ascending: false });
 
     if (reusableError) {
       return Response.json(
@@ -186,19 +220,54 @@ export default {
       );
     }
 
-    if (reusableRows && reusableRows.length > 0) {
-      const existing = reusableRows[0] as {
+    if (pendingRows && pendingRows.length > 0) {
+      const now = Date.now();
+      const staleIds: string[] = [];
+      let reusableOrder: {
         id: string;
         gateway_order_id: string;
         amount: number;
         currency: string;
-      };
-      return Response.json({
-        key_id: creds.keyId,
-        order_id: existing.gateway_order_id,
-        amount: Math.round(existing.amount * 100),
-        currency: existing.currency,
-      });
+      } | null = null;
+
+      for (const row of pendingRows as Array<{
+        id: string;
+        gateway_order_id: string;
+        gateway_mode: string | null;
+        amount: number;
+        currency: string;
+        created_at: string;
+      }>) {
+        const ageMs = now - new Date(row.created_at).getTime();
+        const sameMode = row.gateway_mode === creds.mode;
+        const isFresh = isFinite(ageMs) && ageMs >= 0 && ageMs < ORDER_REUSE_TTL_MS;
+
+        if (!reusableOrder && sameMode && isFresh) {
+          reusableOrder = row;
+        } else {
+          staleIds.push(row.id);
+        }
+      }
+
+      if (staleIds.length > 0) {
+        await ctx.supabaseAdmin
+          .from("booking_payments")
+          .update({
+            status: "cancelled",
+            failure_reason: "Superseded by new payment attempt or mode switch",
+          })
+          .in("id", staleIds);
+      }
+
+      if (reusableOrder) {
+        return Response.json({
+          key_id: creds.keyId,
+          order_id: reusableOrder.gateway_order_id,
+          amount: Math.round(reusableOrder.amount * 100),
+          currency: reusableOrder.currency,
+          mode: creds.mode,
+        });
+      }
     }
 
     // ── Resolve next attempt_number ─────────────────────────────────────────
@@ -218,16 +287,15 @@ export default {
 
     const lastAttempt = existingAttempts?.[0]?.attempt_number ?? 0;
     const attemptNumber = (lastAttempt as number) + 1;
-
-    // ── Amount: always from bookings.total_amount, converted to paise ───────
     const amountPaise = Math.round(booking.total_amount * 100);
 
-    // ── Insert booking_payments row (status = pending) ──────────────────────
+    // ── Insert booking_payments row (status = pending, gateway_mode = active)
     const { data: paymentRow, error: insertError } = await ctx.supabaseAdmin
       .from("booking_payments")
       .insert({
         booking_id,
         gateway: "razorpay",
+        gateway_mode: creds.mode,
         amount: booking.total_amount,
         currency: "INR",
         status: "pending",
@@ -253,17 +321,24 @@ export default {
         `bp_${paymentRow.id}`,
       );
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Razorpay order creation failed.";
+      console.error(`[create-razorpay-order] Razorpay API error (mode=${creds.mode}):`, errMsg);
       await ctx.supabaseAdmin
         .from("booking_payments")
         .update({
           status: "failed",
-          failure_reason: err instanceof Error ? err.message : "Razorpay order creation failed.",
+          failure_reason: errMsg,
           gateway_response: { error: String(err) },
         })
         .eq("id", paymentRow.id);
 
+      const isAuthError = errMsg.includes("401");
       return Response.json(
-        { error: "Failed to create payment order. Please try again." },
+        {
+          error: isAuthError
+            ? `Razorpay ${creds.mode.toUpperCase()} authentication failed. Please verify the ${creds.mode.toUpperCase()} API Key and API Secret in the Admin Panel.`
+            : "Failed to create payment order. Please try again.",
+        },
         { status: 502 },
       );
     }
@@ -284,12 +359,12 @@ export default {
       );
     }
 
-    // ── Return only what the Flutter SDK needs ───────────────────────────────
     return Response.json({
       key_id: creds.keyId,
       order_id: razorpayOrder.id,
       amount: razorpayOrder.amount,
       currency: "INR",
+      mode: creds.mode,
     });
   }),
 };
