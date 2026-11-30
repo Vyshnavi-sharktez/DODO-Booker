@@ -1,7 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/rbac/permission_guard.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../auth/application/providers/auth_provider.dart';
+import '../../../vendors/presentation/widgets/vendor_location_picker_dialog.dart';
 import '../../application/providers/settings_providers.dart';
 import '../widgets/settings_section_card.dart';
 
@@ -141,6 +143,24 @@ class SettingsPage extends ConsumerWidget {
           key: 'notification_retention_hours',
           label: 'Notification Retention',
           hint: 'Hours to keep notifications before automatic deletion (e.g. 6, 12, 24, 168)',
+          type: SettingFieldType.integer,
+          unit: 'hrs',
+          min: 1,
+          max: 8760,
+        ),
+      ],
+    ),
+    SettingSectionDef(
+      id: 'service_requests',
+      title: 'Service Request Settings',
+      description: 'Retention period for rejected and deleted vendor service requests',
+      icon: Icons.miscellaneous_services_rounded,
+      color: Color(0xFF2D6A4F),
+      fields: [
+        SettingFieldDef(
+          key: 'service_request_retention_hours',
+          label: 'Service Request Retention',
+          hint: 'Hours to keep rejected or deleted requests before automatic deletion (e.g. 168, 720)',
           type: SettingFieldType.integer,
           unit: 'hrs',
           min: 1,
@@ -331,11 +351,17 @@ class SettingsPage extends ConsumerWidget {
     ),
     SettingSectionDef(
       id: 'instahelp_subscription',
-      title: 'InstaHelp Subscription Settings',
-      description: 'Configure vendor subscription enforcement for InstaHelp bookings',
+      title: 'InstaHelp Settings',
+      description: 'Feature visibility and vendor subscription enforcement for InstaHelp bookings',
       icon: Icons.flash_on_rounded,
       color: Color(0xFF2B6CB0),
       fields: [
+        SettingFieldDef(
+          key: 'instahelp_enabled',
+          label: 'Enable InstaHelp Feature',
+          hint: 'Show or hide the entire InstaHelp section in the customer app',
+          type: SettingFieldType.toggle,
+        ),
         SettingFieldDef(
           key: 'instahelp_subscription_enabled',
           label: 'Enable InstaHelp Subscription Module',
@@ -394,6 +420,27 @@ class SettingsPage extends ConsumerWidget {
       ],
     ),
     SettingSectionDef(
+      id: 'contact_details',
+      title: 'Vendor Contact Details',
+      description: 'Support email and phone shown to vendors on their dashboard',
+      icon: Icons.contact_support_outlined,
+      color: Color(0xFF6B46C1),
+      fields: [
+        SettingFieldDef(
+          key: 'contact_email',
+          label: 'Support Email',
+          hint: 'e.g. support@dodobooker.com',
+          type: SettingFieldType.email,
+        ),
+        SettingFieldDef(
+          key: 'contact_phone',
+          label: 'Support Phone',
+          hint: 'e.g. +91 98765 43210',
+          type: SettingFieldType.phone,
+        ),
+      ],
+    ),
+    SettingSectionDef(
       id: 'marketing',
       title: 'Marketing Settings',
       description: 'Abandoned cart detection and campaign configuration',
@@ -421,6 +468,13 @@ class SettingsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final canReadPlatformSettings =
+        ref.watch(hasPermissionProvider('settings.read'));
+
+    if (!canReadPlatformSettings) {
+      return const _SettingsBody(sections: [], showPlatformSettings: false);
+    }
+
     final settingsAsync = ref.watch(settingsNotifierProvider);
 
     return settingsAsync.when(
@@ -430,16 +484,21 @@ class SettingsPage extends ConsumerWidget {
         onRetry: () =>
             ref.read(settingsNotifierProvider.notifier).refresh(),
       ),
-      data: (_) => _SettingsBody(sections: _sections),
+      data: (_) =>
+          const _SettingsBody(sections: _sections, showPlatformSettings: true),
     );
   }
 }
 
-// â”€â”€ Body â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Body ──────────────────────────────────────────────────────────────────────
 
 class _SettingsBody extends StatelessWidget {
-  const _SettingsBody({required this.sections});
+  const _SettingsBody({
+    required this.sections,
+    this.showPlatformSettings = true,
+  });
   final List<SettingSectionDef> sections;
+  final bool showPlatformSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -449,61 +508,426 @@ class _SettingsBody extends StatelessWidget {
         builder: (context, constraints) {
           final twoCol = constraints.maxWidth >= 860;
 
-          Widget sectionGrid;
-          if (!twoCol) {
-            sectionGrid = Column(
-              children: [
-                for (final s in sections) ...[
-                  SettingsSectionCard(key: ValueKey(s.id), section: s),
-                  const SizedBox(height: 20),
+          Widget? sectionGrid;
+          if (showPlatformSettings && sections.isNotEmpty) {
+            if (!twoCol) {
+              sectionGrid = Column(
+                children: [
+                  for (final s in sections) ...[
+                    SettingsSectionCard(key: ValueKey(s.id), section: s),
+                    const SizedBox(height: 20),
+                  ],
                 ],
-              ],
-            );
-          } else {
-            // Two-column layout: even-index sections on left, odd on right.
-            final pairs = sections.asMap().entries;
-            final left =
-                pairs.where((e) => e.key.isEven).map((e) => e.value).toList();
-            final right =
-                pairs.where((e) => e.key.isOdd).map((e) => e.value).toList();
+              );
+            } else {
+              // Two-column layout: even-index sections on left, odd on right.
+              final pairs = sections.asMap().entries;
+              final left = pairs
+                  .where((e) => e.key.isEven)
+                  .map((e) => e.value)
+                  .toList();
+              final right =
+                  pairs.where((e) => e.key.isOdd).map((e) => e.value).toList();
 
-            sectionGrid = Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    children: [
-                      for (final s in left) ...[
-                        SettingsSectionCard(key: ValueKey(s.id), section: s),
-                        const SizedBox(height: 20),
+              sectionGrid = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [
+                        for (final s in left) ...[
+                          SettingsSectionCard(key: ValueKey(s.id), section: s),
+                          const SizedBox(height: 20),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Column(
-                    children: [
-                      for (final s in right) ...[
-                        SettingsSectionCard(key: ValueKey(s.id), section: s),
-                        const SizedBox(height: 20),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        for (final s in right) ...[
+                          SettingsSectionCard(key: ValueKey(s.id), section: s),
+                          const SizedBox(height: 20),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            );
+                ],
+              );
+            }
           }
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _ChangePasswordCard(),
-              const SizedBox(height: 24),
-              sectionGrid,
+              if (twoCol)
+                const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _MyAccountCard()),
+                    SizedBox(width: 20),
+                    Expanded(child: _ChangePasswordCard()),
+                  ],
+                )
+              else ...[
+                const _MyAccountCard(),
+                const SizedBox(height: 20),
+                const _ChangePasswordCard(),
+              ],
+              if (sectionGrid != null) ...[
+                const SizedBox(height: 24),
+                sectionGrid,
+              ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+// ── My Account card (self-service profile management for every admin) ─────────
+
+class _MyAccountCard extends ConsumerStatefulWidget {
+  const _MyAccountCard();
+
+  @override
+  ConsumerState<_MyAccountCard> createState() => _MyAccountCardState();
+}
+
+class _MyAccountCardState extends ConsumerState<_MyAccountCard> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
+  double? _latitude;
+  double? _longitude;
+  String? _loadedAdminId;
+  bool _saving = false;
+  bool _success = false;
+  String? _errorMsg;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _addressCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncFromUser() {
+    final user = ref.read(currentAdminUserProvider);
+    if (user == null || _loadedAdminId == user.id) return;
+    _loadedAdminId = user.id;
+    _nameCtrl.text = user.fullName;
+    _phoneCtrl.text = user.phone ?? '';
+    _addressCtrl.text = user.address ?? '';
+    _latitude = user.latitude;
+    _longitude = user.longitude;
+  }
+
+  Future<void> _pickOnMap() async {
+    final result = await showDialog<VendorLocationPickerResult>(
+      context: context,
+      builder: (_) => VendorLocationPickerDialog(
+        initialLatitude: _latitude,
+        initialLongitude: _longitude,
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _latitude = result.latitude;
+      _longitude = result.longitude;
+      if (result.address?.isNotEmpty == true) {
+        _addressCtrl.text = result.address!;
+      }
+      _success = false;
+    });
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final user = ref.read(currentAdminUserProvider);
+    if (user == null) return;
+
+    setState(() {
+      _saving = true;
+      _success = false;
+      _errorMsg = null;
+    });
+
+    try {
+      await ref.read(authRepositoryProvider).updateOwnProfile(
+            adminId: user.id,
+            fullName: _nameCtrl.text.trim(),
+            phone: _phoneCtrl.text.trim(),
+            address: _addressCtrl.text.trim(),
+            latitude: _latitude,
+            longitude: _longitude,
+          );
+      ref.invalidate(adminUserProvider);
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _success = true;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _errorMsg = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentAdminUserProvider);
+    if (user != null && _loadedAdminId != user.id) {
+      _syncFromUser();
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.person_outline_rounded,
+                      color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Text('My Account',
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary)),
+                          if (user != null) ...[
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                user.primaryRole,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      const Text('Manage your personal admin profile details',
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.textSecondary)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFormField(
+                    key: ValueKey('email_${user?.email ?? ''}'),
+                    initialValue: user?.email ?? '',
+                    readOnly: true,
+                    decoration: InputDecoration(
+                      labelText: 'Email',
+                      filled: true,
+                      fillColor: AppColors.background,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                      suffixIcon: const Icon(Icons.lock_outline_rounded,
+                          size: 18, color: AppColors.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Full Name',
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                    ),
+                    onChanged: (_) {
+                      if (_success) setState(() => _success = false);
+                    },
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      labelText: 'Phone Number',
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                    ),
+                    onChanged: (_) {
+                      if (_success) setState(() => _success = false);
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _addressCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Address',
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 14),
+                          ),
+                          onChanged: (v) {
+                            if (v.trim().isEmpty) {
+                              _latitude = null;
+                              _longitude = null;
+                            }
+                            if (_success) setState(() => _success = false);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: _saving ? null : _pickOnMap,
+                          icon: const Icon(Icons.map_rounded, size: 16),
+                          label: const Text('Map'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_success) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF38A169).withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: const Color(0xFF38A169)
+                                .withValues(alpha: 0.3)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check_circle_rounded,
+                              size: 16, color: Color(0xFF38A169)),
+                          SizedBox(width: 8),
+                          Text('Profile updated successfully',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  color: Color(0xFF38A169),
+                                  fontWeight: FontWeight.w500)),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_errorMsg != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: AppColors.error.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.error_outline_rounded,
+                              size: 16, color: AppColors.error),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(_errorMsg!,
+                                style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.error,
+                                    fontWeight: FontWeight.w500)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _submit,
+                    icon: _saving
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.save_rounded, size: 18),
+                    label: Text(_saving ? 'Saving...' : 'Save Profile'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

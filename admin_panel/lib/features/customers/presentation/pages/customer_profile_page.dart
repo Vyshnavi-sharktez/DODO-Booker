@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/rbac/permission_guard.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/admin_back_button.dart';
 import '../../application/providers/customer_profile_providers.dart';
@@ -193,15 +194,19 @@ class _ProfileHeader extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 12),
-            OutlinedButton.icon(
-              onPressed: () => _openEdit(context, ref),
-              icon: const Icon(Icons.edit_rounded, size: 14),
-              label: const Text('Edit'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                side: const BorderSide(color: AppColors.accent),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            PermissionGuard(
+              permission: 'customer.update',
+              fallback: const SizedBox.shrink(),
+              child: OutlinedButton.icon(
+                onPressed: () => _openEdit(context, ref),
+                icon: const Icon(Icons.edit_rounded, size: 14),
+                label: const Text('Edit'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.accent,
+                  side: const BorderSide(color: AppColors.accent),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                ),
               ),
             ),
           ],

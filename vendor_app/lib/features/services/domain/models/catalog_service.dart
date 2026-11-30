@@ -24,8 +24,8 @@ class CatalogService {
     this.rating,
     this.reviewCount = 0,
     this.childrenCount = 0,
-    this.includedItems = const [],
-    this.excludedItems = const [],
+    this.includedItems = const <Map<String, dynamic>>[],
+    this.excludedItems = const <Map<String, dynamic>>[],
     this.beforeAfterPairs = const [],
     this.warrantyEnabled = false,
     this.warrantyDays,
@@ -56,8 +56,8 @@ class CatalogService {
   final int childrenCount;
 
   // ── Detail fields — populated from catalog_nodes_view full .select() ─────
-  final List<String> includedItems;
-  final List<String> excludedItems;
+  final List<Map<String, dynamic>> includedItems;
+  final List<Map<String, dynamic>> excludedItems;
   final List<Map<String, String>> beforeAfterPairs;
   final bool warrantyEnabled;
   final int? warrantyDays;
@@ -99,15 +99,19 @@ class CatalogService {
       reviewCount: (map['review_count'] as int?) ?? 0,
       childrenCount: (map['children_count'] as int?) ?? 0,
       includedItems: (map['included_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .where((s) => s.isNotEmpty)
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          [],
+          const <Map<String, dynamic>>[],
       excludedItems: (map['excluded_items'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .where((s) => s.isNotEmpty)
+              ?.map((e) => e is Map
+                  ? {'name': (e['name'] ?? '').toString(), 'image_url': e['image_url'] as String?}
+                  : {'name': e.toString(), 'image_url': null})
+              .where((m) => (m['name'] as String).isNotEmpty)
               .toList() ??
-          [],
+          const <Map<String, dynamic>>[],
       beforeAfterPairs: (map['before_after_pairs'] as List<dynamic>?)
               ?.map((e) => Map<String, String>.from(
                   (e as Map).map((k, v) => MapEntry(k.toString(), v.toString()))))

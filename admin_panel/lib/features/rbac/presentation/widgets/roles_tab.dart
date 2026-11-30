@@ -174,7 +174,11 @@ class _RolesList extends ConsumerWidget {
         onSave: (name, description, permIds) async {
           final notifier = ref.read(rolesNotifierProvider.notifier);
           if (existing == null) {
-            await notifier.createRole(name: name, description: description);
+            final created = await notifier.createRole(
+                name: name, description: description);
+            if (permIds != null && permIds.isNotEmpty) {
+              await notifier.setRolePermissions(created.id, permIds);
+            }
           } else {
             await notifier.updateRole(existing.id,
                 name: name, description: description);
@@ -402,7 +406,7 @@ class _RoleDialogState extends State<_RoleDialog> {
       await widget.onSave(
         _name.text.trim(),
         _desc.text.trim().isEmpty ? null : _desc.text.trim(),
-        widget.existing != null ? _selectedPermIds.toList() : null,
+        _selectedPermIds.toList(),
       );
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
@@ -418,7 +422,7 @@ class _RoleDialogState extends State<_RoleDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
-    final hasPerms = isEdit && widget.allPermissions.isNotEmpty;
+    final hasPerms = widget.allPermissions.isNotEmpty;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),

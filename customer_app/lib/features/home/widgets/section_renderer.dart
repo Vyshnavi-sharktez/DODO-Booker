@@ -22,6 +22,8 @@ import 'sub_services_section.dart';
 import 'trending_services_section.dart';
 import 'why_dodo_section.dart';
 import '../../vendor_catalog/widgets/vendor_catalog_section.dart';
+import '../../../core/services/app_settings_provider.dart';
+import '../../catalog/providers/catalog_providers.dart';
 
 // ── Navigation helper ─────────────────────────────────────────────────────────
 
@@ -40,15 +42,37 @@ void _openExplorer(BuildContext context, CatalogNodeModel node) {
 ///
 /// The [footer] type is flagged via [isFullWidth] — callers must render it
 /// outside any max-width constraint box.
-class SectionRenderer extends StatelessWidget {
+class SectionRenderer extends ConsumerWidget {
   const SectionRenderer({super.key, required this.section});
   final LandingPageSection section;
 
   static bool isFullWidth(String sectionType) =>
       sectionType == 'footer' || sectionType == 'why_dodo';
 
+  static const _catalogSectionTypes = {
+    'service_grid', 'sub_services', 'popular_near_you', 'special_offers',
+  };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (_catalogSectionTypes.contains(section.sectionType)) {
+      final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+      if (!catalogActive) return const SizedBox.shrink();
+    }
+
+    if (section.sectionType == 'instahelp') {
+      final instaEnabled = ref.watch(instahelpEnabledProvider);
+      return instaEnabled.when(
+        loading: () => const SizedBox.shrink(),
+        error: (_, __) => const SizedBox.shrink(),
+        data: (enabled) => enabled
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: InstaHelpHomeTile(),
+              )
+            : const SizedBox.shrink(),
+      );
+    }
     return switch (section.sectionType) {
       'hero'           => _HeroRenderer(section: section),
       'service_grid'   => _ServiceGridRenderer(section: section),
@@ -58,17 +82,13 @@ class SectionRenderer extends StatelessWidget {
       'special_offers' => _SpecialOffersRenderer(section: section),
       'popular_near_you' => _PopularNearYouRenderer(section: section),
       'testimonials'   => _TestimonialsRenderer(section: section),
-      'footer'         => const FooterSection(),
+      'footer'         => FooterSection(config: section.config),
       'content_grid'   => ContentGridSection(config: section.config),
       'promo_banner'   => PromoBannerSection(config: section.config),
       'faq'            => FaqSection(config: section.config),
       'cta'            => CtaSection(config: section.config),
-      'vendor_catalog' => VendorCatalogSection(title: section.config['title'] as String?),
-      'instahelp'      => const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 8),
-                            child: InstaHelpHomeTile(),
-                          ),
-      _                => const SizedBox.shrink(),
+      'vendor_catalog'     => VendorCatalogSection(title: section.config['title'] as String?),
+      _                    => const SizedBox.shrink(),
     };
   }
 }

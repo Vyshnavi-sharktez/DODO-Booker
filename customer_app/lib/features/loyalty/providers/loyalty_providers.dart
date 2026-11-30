@@ -26,11 +26,13 @@ final loyaltyTransactionsProvider =
 
 /// Scoped loyalty resolution: returns the resolved loyalty config JSONB for a
 /// service, or null when no catalog override is found (caller uses global rate).
-/// Key: ({serviceId, parentNodeId?}).
+/// Key: ({serviceId, parentNodeId?, customServiceId?}).
+/// Set customServiceId for vendor custom services; parentNodeId for DODO catalog.
 final resolvedLoyaltyConfigProvider =
-    FutureProvider.family<Map<String, dynamic>?, ({String serviceId, String? parentNodeId})>(
+    FutureProvider.family<Map<String, dynamic>?, ({String serviceId, String? parentNodeId, String? customServiceId})>(
   (ref, key) => _loyaltyService.getResolvedLoyaltyConfigForService(
     key.serviceId,
     key.parentNodeId,
+    customServiceId: key.customServiceId,
   ),
 );

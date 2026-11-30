@@ -36,6 +36,19 @@ class BookingAssignmentRecord {
     Vendor? v;
     if (map['vendors'] != null && map['vendors'] is Map<String, dynamic>) {
       v = Vendor.fromMap(map['vendors'] as Map<String, dynamic>);
+    } else if (map['vendor_name'] != null || map['deleted_vendor_id'] != null) {
+      v = Vendor(
+        id: (map['deleted_vendor_id'] as String?) ??
+            (map['vendor_id'] as String?) ??
+            '',
+        businessName: (map['vendor_name'] as String?) ?? 'Deleted Vendor',
+        phone: (map['vendor_phone'] as String?) ?? '',
+        email: '',
+        city: '',
+        status: 'inactive',
+        isActive: false,
+        vendorNumber: map['vendor_number'] as String?,
+      );
     }
 
     VendorTier? vt;
@@ -52,7 +65,8 @@ class BookingAssignmentRecord {
       id: map['id'] as String,
       bookingId: map['booking_id'] as String,
       bookingNumber: bookingNum,
-      vendorId: map['vendor_id'] as String?,
+      vendorId: (map['vendor_id'] as String?) ??
+          (map['deleted_vendor_id'] as String?),
       vendor: v,
       tierId: map['tier_id'] as String?,
       vendorTier: vt,

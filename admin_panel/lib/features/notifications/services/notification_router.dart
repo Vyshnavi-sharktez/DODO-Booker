@@ -32,6 +32,8 @@ abstract final class AdminNotificationRouter {
       router.go('/dashboard/refunds');
     } else if (entityType == 'support_conversation') {
       router.go('/dashboard/support');
+    } else if (entityType == 'vendor_catalog_node') {
+      router.go('/dashboard/vendor-service-requests');
     } else {
       router.go('/dashboard');
     }

@@ -38,8 +38,8 @@ enum SectionType {
         SectionType.promoBanner    => 'promo_banner',
         SectionType.faq            => 'faq',
         SectionType.cta            => 'cta',
-        SectionType.vendorCatalog  => 'vendor_catalog',
-        SectionType.instahelp      => 'instahelp',
+        SectionType.vendorCatalog      => 'vendor_catalog',
+        SectionType.instahelp          => 'instahelp',
       };
 
   String get displayName => switch (this) {
@@ -56,8 +56,8 @@ enum SectionType {
         SectionType.promoBanner    => 'Promotional Banner',
         SectionType.faq            => 'FAQ',
         SectionType.cta            => 'Call to Action',
-        SectionType.vendorCatalog  => 'Vendor Catalog Services',
-        SectionType.instahelp      => 'InstaHelp',
+        SectionType.vendorCatalog      => 'Vendor Catalog Services',
+        SectionType.instahelp          => 'InstaHelp',
       };
 
   IconData get icon => switch (this) {
@@ -74,8 +74,8 @@ enum SectionType {
         SectionType.promoBanner    => Icons.campaign_rounded,
         SectionType.faq            => Icons.help_outline_rounded,
         SectionType.cta            => Icons.ads_click_rounded,
-        SectionType.vendorCatalog  => Icons.storefront_rounded,
-        SectionType.instahelp      => Icons.flash_on_rounded,
+        SectionType.vendorCatalog      => Icons.storefront_rounded,
+        SectionType.instahelp          => Icons.flash_on_rounded,
       };
 
   String get description => switch (this) {
@@ -92,8 +92,8 @@ enum SectionType {
         SectionType.promoBanner    => 'Promotional banner with optional image',
         SectionType.faq            => 'Expandable FAQ list',
         SectionType.cta            => 'Single call-to-action panel',
-        SectionType.vendorCatalog  => 'Vendor-owned category tiles — browse and book custom services',
-        SectionType.instahelp      => 'On-demand house help — Schedule or Instant mode booking',
+        SectionType.vendorCatalog      => 'Vendor Catalog Services — vendor-specific service tiles',
+        SectionType.instahelp          => 'On-demand house help — Schedule or Instant mode booking',
       };
 
   bool get isCanonical => index < SectionType.contentGrid.index;
@@ -154,8 +154,8 @@ enum SectionType {
             'button_text': 'Book Now',
             'button_url': '/',
           },
-        SectionType.vendorCatalog => {'title': 'Vendor Services'},
-        SectionType.instahelp     => {},
+        SectionType.vendorCatalog      => {'title': 'Vendor Services'},
+        SectionType.instahelp          => {},
       };
 
   static SectionType? fromDbKey(String key) {

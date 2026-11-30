@@ -154,8 +154,11 @@ class CustomerBooking {
     return CustomerBooking(
       id: map['id'] as String,
       bookingNumber: map['booking_number'] as String?,
-      vendorId: map['vendor_id'] as String?,
-      vendorName: (vendor?['business_name'] as String?) ?? '',
+      vendorId: (map['vendor_id'] as String?) ??
+          (map['deleted_vendor_id'] as String?),
+      vendorName: (vendor?['business_name'] as String?) ??
+          (map['vendor_name'] as String?) ??
+          '',
       dodoTeamId: map['dodo_team_id'] as String?,
       dodoTeamName: (dodoTeam?['team_name'] as String?) ?? '',
       assignmentType: (map['assignment_type'] as String?) ?? 'Unassigned',

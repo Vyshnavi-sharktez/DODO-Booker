@@ -21,6 +21,7 @@ class CustomerSearchRepository {
       id,
       booking_number,
       status,
+      vendor_name,
       vendors(business_name),
       dodo_teams(team_name),
       booking_items(
@@ -65,7 +66,8 @@ class CustomerSearchRepository {
       add(booking['booking_number'] as String?);
       add(booking['status'] as String?);
       final vendor = booking['vendors'] as Map<String, dynamic>?;
-      add(vendor?['business_name'] as String?);
+      add((vendor?['business_name'] as String?) ??
+          (booking['vendor_name'] as String?));
       final dodoTeam = booking['dodo_teams'] as Map<String, dynamic>?;
       add(dodoTeam?['team_name'] as String?);
       for (final item in (booking['booking_items'] as List<dynamic>? ?? [])) {

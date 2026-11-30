@@ -342,6 +342,10 @@ class MyBookingModel {
         return 0.0;
       })(),
       surgeAmount: (() {
+        // Regular bookings store surge_fee_amount on the bookings row itself.
+        final mainSurge = (json['surge_fee_amount'] as num?)?.toDouble() ?? 0.0;
+        if (mainSurge > 0) return mainSurge;
+        // InstaHelp bookings store it on the joined instahelp_bookings row.
         final ih = json['instahelp_bookings'];
         if (ih is Map) return (ih['surge_fee_amount'] as num?)?.toDouble() ?? 0.0;
         if (ih is List && (ih as List).isNotEmpty) return (ih.first['surge_fee_amount'] as num?)?.toDouble() ?? 0.0;

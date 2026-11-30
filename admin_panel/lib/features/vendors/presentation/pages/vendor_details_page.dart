@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/rbac/permission_guard.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/admin_back_button.dart';
 import '../../../vendor_settlement/application/providers/vendor_settlement_providers.dart';
@@ -243,21 +244,31 @@ class _PageHeader extends StatelessWidget {
               ),
             ),
             _StatusChip(status: vendor.status),
-            const SizedBox(width: 12),
-            OutlinedButton.icon(
-              onPressed: onApplyPenalty,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.error,
-                side: const BorderSide(color: AppColors.error),
+            PermissionGuard(
+              permission: 'vendor.update',
+              fallback: const SizedBox.shrink(),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(width: 12),
+                  OutlinedButton.icon(
+                    onPressed: onApplyPenalty,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      side: const BorderSide(color: AppColors.error),
+                    ),
+                    icon: const Icon(Icons.gavel_rounded, size: 16),
+                    label: const Text('Charge Penalty'),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: onEdit,
+                    icon: Icon(Icons.edit_rounded,
+                        size: 18, color: AppColors.primary),
+                    tooltip: 'Edit Vendor',
+                  ),
+                ],
               ),
-              icon: const Icon(Icons.gavel_rounded, size: 16),
-              label: const Text('Charge Penalty'),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              onPressed: onEdit,
-              icon: Icon(Icons.edit_rounded, size: 18, color: AppColors.primary),
-              tooltip: 'Edit Vendor',
             ),
           ],
         ),

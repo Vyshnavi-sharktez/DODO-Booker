@@ -22,22 +22,26 @@ class BookingItem {
   });
 
   factory BookingItem.fromJson(Map<String, dynamic> json) {
-    // Prefer the snapshotted name written at booking time (never goes blank).
-    // Fall back to joined tables for rows created before the snapshot column existed.
     final snapshotName = json['service_name'] as String?;
     final itemName = json['item_name'] as String?;
     final catalogNode =
         (json['catalog_nodes'] ?? json['services']) as Map<String, dynamic>?;
     final vsr =
         json['vendor_service_requests'] as Map<String, dynamic>?;
+    final customServiceId = json['custom_service_id'] as String?;
+    // For VCS items prefer the live VSR name — the snapshot can be stale (e.g.
+    // stored as a generic placeholder at booking time).
+    final vsrName = vsr?['service_name'] as String?;
     return BookingItem(
       serviceId: (json['service_id'] as String?) ?? '',
-      customServiceId: json['custom_service_id'] as String?,
-      serviceName: (snapshotName?.isNotEmpty == true ? snapshotName : null) ??
-          (itemName?.isNotEmpty == true ? itemName : null) ??
-          (catalogNode?['name'] as String?) ??
-          (vsr?['service_name'] as String?) ??
-          '',
+      customServiceId: customServiceId,
+      serviceName: customServiceId != null
+          ? (vsrName?.isNotEmpty == true ? vsrName! : snapshotName ?? itemName ?? '')
+          : ((snapshotName?.isNotEmpty == true ? snapshotName : null) ??
+              (itemName?.isNotEmpty == true ? itemName : null) ??
+              (catalogNode?['name'] as String?) ??
+              vsrName ??
+              ''),
       categoryName: null,
       subcategoryName: null,
       quantity: (json['quantity'] as int?) ?? 1,

@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routes/route_names.dart';
-
+import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../data/subscription_repository.dart';
 import '../../domain/models/subscription_plan.dart';
 import '../../domain/models/vendor_subscription.dart';
@@ -210,7 +210,7 @@ List<Widget> _buildBenefitChips(SubscriptionPlan plan) {
 
 // ── Plan card ─────────────────────────────────────────────────────────────────
 
-class _PlanCard extends StatelessWidget {
+class _PlanCard extends ConsumerStatefulWidget {
   const _PlanCard({
     required this.plan,
     required this.status,
@@ -221,6 +221,18 @@ class _PlanCard extends StatelessWidget {
   final _PlanStatus status;
   final VendorSubscription? activeSub;
   final bool coveredByGlobalSub;
+
+  @override
+  ConsumerState<_PlanCard> createState() => _PlanCardState();
+}
+
+class _PlanCardState extends ConsumerState<_PlanCard> {
+  bool _retrying = false;
+
+  SubscriptionPlan get plan => widget.plan;
+  _PlanStatus get status => widget.status;
+  VendorSubscription? get activeSub => widget.activeSub;
+  bool get coveredByGlobalSub => widget.coveredByGlobalSub;
 
   @override
   Widget build(BuildContext context) {
@@ -504,7 +516,7 @@ class _PlanCard extends StatelessWidget {
         );
       case _PlanStatus.pendingPayment:
         return FilledButton.icon(
-          onPressed: () => _completePendingPayment(context),
+          onPressed: _retrying ? null : () => _completePendingPayment(context),
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.warning,
             foregroundColor: Colors.white,
@@ -512,9 +524,14 @@ class _PlanCard extends StatelessWidget {
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12)),
           ),
-          icon: const Icon(Icons.payment_rounded, size: 18),
-          label: const Text('Complete Payment',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          icon: _retrying
+              ? const SizedBox(
+                  width: 18, height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Icon(Icons.payment_rounded, size: 18),
+          label: Text(_retrying ? 'Preparing…' : 'Complete Payment',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         );
       case _PlanStatus.inactive:
         return OutlinedButton(
@@ -560,11 +577,47 @@ class _PlanCard extends StatelessWidget {
     }
   }
 
-  void _completePendingPayment(BuildContext context) {
+  Future<void> _completePendingPayment(BuildContext context) async {
     final sub = activeSub;
     if (sub == null) return;
-    final pending = sub.pendingPayment;
-    if (pending == null) return;
+
+    var pending = sub.pendingPayment;
+
+    // All previous attempts have failed — create a fresh retry payment.
+    if (pending == null) {
+      final vendor = ref.read(currentVendorUserProvider);
+      if (vendor == null) return;
+      setState(() => _retrying = true);
+      try {
+        final amount = (plan.joiningFee ?? 0) + (plan.subscriptionFee ?? 0);
+        final newPaymentId = await ref
+            .read(subscriptionRepositoryProvider)
+            .createRetryPayment(
+              subscriptionId: sub.id,
+              vendorId: vendor.id,
+              amount: amount,
+            );
+        ref.invalidate(mySubscriptionProvider);
+        pending = SubscriptionPayment(
+          id: newPaymentId,
+          paymentType: 'subscription_fee',
+          amount: amount,
+          status: 'pending',
+        );
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Could not prepare payment: $e'),
+            backgroundColor: AppColors.error,
+          ));
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _retrying = false);
+      }
+    }
+
+    if (!mounted) return;
     context.push(
       RoutePaths.payment,
       extra: PendingPaymentInfo(

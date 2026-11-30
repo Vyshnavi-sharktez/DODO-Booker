@@ -4,13 +4,15 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_modal_dialog.dart';
+import '../../../core/widgets/location_picker_sheet.dart' show PickedLocation;
+import '../../../models/address_model.dart';
+import '../../booking/modals/address_modal.dart';
 import '../../../core/widgets/nav_search.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../notifications/services/notification_providers.dart';
 import '../../notifications/widgets/notifications_modal.dart';
 import '../../booking/services/coupon_providers.dart';
 import '../../loyalty/providers/loyalty_providers.dart';
-import '../../profile/services/profile_providers.dart';
 import '../models/landing_page_section.dart';
 import '../services/home_providers.dart';
 import '../services/landing_page_sections_provider.dart';
@@ -192,40 +194,109 @@ class HomeScreen extends ConsumerWidget {
 
 // ── Mobile home greeting ──────────────────────────────────────────────────────
 
+String _areaLabel(String label) {
+  final parts = label.split(',');
+  final first = parts.first.trim();
+  // Skip leading house number
+  if (int.tryParse(first) != null && parts.length > 1) {
+    return parts[1].trim();
+  }
+  return first;
+}
+
 class _MobileHomeGreeting extends ConsumerWidget {
   const _MobileHomeGreeting();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isAuth = ref.watch(isAuthenticatedProvider);
-    final profileAsync = ref.watch(profileProvider);
     final points = ref.watch(customerLoyaltyProvider).whenOrNull(
           data: (l) => l.availablePoints,
         );
     final unread = ref.watch(unreadCountProvider);
-
-    String firstName = '';
-    profileAsync.whenData((p) {
-      if (p.fullName.isNotEmpty) {
-        firstName = p.fullName.trim().split(' ').first;
-      }
-    });
+    final loc = ref.watch(selectedLocationProvider);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
       child: Row(
         children: [
+          // ── Location widget ──────────────────────────────────────────────
           Expanded(
-            child: Text(
-              isAuth && firstName.isNotEmpty ? 'Hello, $firstName!' : 'Hello!',
-              style: GoogleFonts.inter(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1A1714),
+            child: GestureDetector(
+              onTap: () async {
+                final addr = await AppModalDialog.show<AddressModel>(
+                  context: context,
+                  child: const AddressModal(),
+                );
+                if (addr != null) {
+                  ref.read(selectedLocationProvider.notifier).state = PickedLocation(
+                    lat: addr.latitude ?? 0,
+                    lng: addr.longitude ?? 0,
+                    label: addr.fullAddress,
+                  );
+                }
+              },
+              behavior: HitTestBehavior.opaque,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.location_on_rounded,
+                    size: 18,
+                    color: loc != null
+                        ? const Color(0xFFE53935)
+                        : const Color(0xFF999999),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                loc != null
+                                    ? _areaLabel(loc.label)
+                                    : 'Set location',
+                                style: GoogleFonts.inter(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF1A1714),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: Color(0xFF555555),
+                            ),
+                          ],
+                        ),
+                        if (loc != null)
+                          Text(
+                            loc.label,
+                            style: GoogleFonts.inter(
+                              fontSize: 11.5,
+                              color: const Color(0xFF888888),
+                              fontWeight: FontWeight.w400,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              overflow: TextOverflow.ellipsis,
             ),
           ),
+          const SizedBox(width: 8),
           if (isAuth) ...[
             GestureDetector(
               onTap: () => AppModalDialog.show(

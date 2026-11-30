@@ -343,23 +343,54 @@ class SubscriptionRepository extends BaseRepository {
     required String razorpayOrderId,
     required String razorpaySignature,
   }) async {
+    final payload = {
+      'subscription_id': subscriptionId,
+      'payment_id': paymentId,
+      'vendor_id': vendorId,
+      'razorpay_payment_id': razorpayPaymentId,
+      'razorpay_order_id': razorpayOrderId,
+      'razorpay_signature': razorpaySignature,
+    };
+
     try {
       await supabase.functions.invoke(
         'verify-subscription-payment',
-        body: {
-          'subscription_id': subscriptionId,
-          'payment_id': paymentId,
-          'vendor_id': vendorId,
-          'razorpay_payment_id': razorpayPaymentId,
-          'razorpay_order_id': razorpayOrderId,
-          'razorpay_signature': razorpaySignature,
-        },
+        body: payload,
       );
-    } on FunctionException catch (e) {
-      String message = 'Payment verification failed.';
-      final details = e.details;
-      if (details is Map) message = details['error'] as String? ?? message;
-      throw Exception(message);
+      return;
+    } catch (_) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      try {
+        await supabase.functions.invoke(
+          'verify-subscription-payment',
+          body: payload,
+        );
+        return;
+      } on FunctionException catch (e) {
+        try {
+          final row = await supabase
+              .from('vendor_subscription_payments')
+              .select('status')
+              .eq('id', paymentId)
+              .maybeSingle();
+          if (row != null && row['status'] == 'paid') return;
+        } catch (_) {}
+
+        String message = 'Payment verification failed.';
+        final details = e.details;
+        if (details is Map) message = details['error'] as String? ?? message;
+        throw Exception(message);
+      } catch (e) {
+        try {
+          final row = await supabase
+              .from('vendor_subscription_payments')
+              .select('status')
+              .eq('id', paymentId)
+              .maybeSingle();
+          if (row != null && row['status'] == 'paid') return;
+        } catch (_) {}
+        rethrow;
+      }
     }
   }
 }

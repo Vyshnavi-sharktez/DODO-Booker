@@ -99,6 +99,12 @@ class VendorsNotifier extends StateNotifier<AsyncValue<List<Vendor>>> {
     return result;
   }
 
+  Future<Map<String, dynamic>> reactivateVendor(String id) async {
+    final result = await _repo.reactivateVendor(id);
+    await _load();
+    return result;
+  }
+
   Future<void> toggleActive(String id, {required bool currentIsActive}) async {
     final newIsActive = !currentIsActive;
     final newStatus = newIsActive ? 'active' : 'inactive';

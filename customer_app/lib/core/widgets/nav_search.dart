@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../constants/app_colors.dart';
 import '../search/search_scope.dart';
 import '../../features/catalog/models/catalog_node_model.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/catalog/providers/catalog_providers.dart';
 import '../../features/catalog/utils/catalog_launcher.dart';
 import '../../features/home/services/home_providers.dart';
@@ -147,7 +148,19 @@ class _NavSearchCoreState extends State<_NavSearchCore> {
     _focus.unfocus();
     _close();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) VendorCustomServiceSheet.show(context, svc);
+      if (!mounted) return;
+      final scope = widget.scope ?? const GlobalSearchScope();
+      if (scope is GlobalSearchScope) {
+        context.push(
+          AppRoutes.vcVendorDirect.replaceFirst(':vendorId', svc.vendorId),
+          extra: {
+            'vendorName': svc.vendorName,
+            'selectedServiceId': svc.id,
+          },
+        );
+      } else {
+        VendorCustomServiceSheet.show(context, svc);
+      }
     });
   }
 
@@ -407,20 +420,32 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
     _timer = Timer(const Duration(milliseconds: 300), () => _runSearch(q));
   }
 
+  void _recordQuery(String query) {
+    if (query.length < 2) return;
+    Supabase.instance.client
+        .rpc('record_search_query', params: {'p_query': query})
+        .ignore();
+  }
+
   Future<void> _runSearch(String query) async {
     if (!mounted) return;
     final scope = widget.scope ?? const GlobalSearchScope();
 
     switch (scope) {
       case GlobalSearchScope():
+        final catalogActive = ref.read(catalogActiveProvider).valueOrNull ?? true;
         final fetched = await Future.wait<dynamic>([
-          ref.read(catalogServiceProvider).searchNodes(query),
+          if (catalogActive)
+            ref.read(catalogServiceProvider).searchNodes(query)
+          else
+            Future.value(<CatalogNodeModel>[]),
           VendorCustomServiceModel.search(query),
         ]);
         // Discard if a newer query was already issued.
         if (!mounted || _lastQuery != query) return;
         final nodes = fetched[0] as List<CatalogNodeModel>;
         final svcs = fetched[1] as List<VendorCustomServiceModel>;
+        if (nodes.isNotEmpty || svcs.isNotEmpty) _recordQuery(query);
         setState(() {
           _results = nodes;
           _customResults = svcs;
@@ -591,7 +616,10 @@ class _TrendingSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final trendingAsync = ref.watch(trendingServicesProvider);
+    final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    if (!catalogActive) return const SizedBox.shrink();
+
+    final termsAsync = ref.watch(trendingSearchTermsProvider);
 
     final header = _PanelHeader(
       icon: Icons.local_fire_department_rounded,
@@ -599,7 +627,7 @@ class _TrendingSection extends ConsumerWidget {
       iconColor: const Color(0xFFF97316),
     );
 
-    final inner = trendingAsync.when(
+    final inner = termsAsync.when(
       loading: () => const Padding(
         padding: EdgeInsets.all(20),
         child: Center(
@@ -611,22 +639,21 @@ class _TrendingSection extends ConsumerWidget {
           ),
         ),
       ),
-      error: (_, _) => const _PanelMessage('Could not load trending services'),
-      data: (nodes) {
-        final visible =
-            nodes.where((n) => n.isBookable).take(8).toList();
-        if (visible.isEmpty) {
-          return const _PanelMessage('No trending services right now');
+      error: (_, _) => const _PanelMessage('No trending searches right now'),
+      data: (terms) {
+        if (terms.isEmpty) {
+          return const _PanelMessage('No trending searches right now');
         }
         if (!compact) {
           return ListView.separated(
             padding: EdgeInsets.zero,
-            itemCount: visible.length,
+            itemCount: terms.length,
             separatorBuilder: (_, _) =>
                 const Divider(height: 1, indent: 64, color: AppColors.border),
-            itemBuilder: (_, i) => _TrendingRow(
-              node: visible[i],
-              onTap: () => onNodeTap(visible[i]),
+            itemBuilder: (_, i) => _GenericTrendingRow(
+              label: terms[i],
+              icon: Icons.search_rounded,
+              onTap: () => onTrendingTap(terms[i]),
             ),
           );
         }
@@ -635,10 +662,10 @@ class _TrendingSection extends ConsumerWidget {
           child: Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: visible
-                .map((n) => _TrendingChip(
-                      label: n.name,
-                      onTap: () => onNodeTap(n),
+            children: terms
+                .map((t) => _TrendingChip(
+                      label: t,
+                      onTap: () => onTrendingTap(t),
                     ))
                 .toList(),
           ),
@@ -1727,9 +1754,21 @@ class _MobileSearchModalState extends State<_MobileSearchModal> {
 
   void _onCustomServiceTap(VendorCustomServiceModel svc) {
     final parentCtx = widget.parentContext;
+    final scope = widget.scope;
     Navigator.pop(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (parentCtx.mounted) VendorCustomServiceSheet.show(parentCtx, svc);
+      if (!parentCtx.mounted) return;
+      if (scope == null || scope is GlobalSearchScope) {
+        parentCtx.push(
+          AppRoutes.vcVendorDirect.replaceFirst(':vendorId', svc.vendorId),
+          extra: {
+            'vendorName': svc.vendorName,
+            'selectedServiceId': svc.id,
+          },
+        );
+      } else {
+        VendorCustomServiceSheet.show(parentCtx, svc);
+      }
     });
   }
 

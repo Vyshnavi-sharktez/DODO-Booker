@@ -117,6 +117,8 @@ class AppRoutes {
   static const String vcVendorList = '/vendor-catalog/category/:categoryId';
   static const String vcVendorDetail =
       '/vendor-catalog/category/:categoryId/vendor/:vendorId';
+  static const String vcVendorDirect = '/vendor-catalog/vendor/:vendorId';
+
 }
 
 final appRouter = GoRouter(
@@ -365,6 +367,20 @@ final appRouter = GoRouter(
               vendorName: extra?['vendorName'] as String?,
               categoryName: extra?['categoryName'] as String?,
               initialVendor: extra?['vendor'] as VcsVendorModel?,
+              selectedServiceId: extra?['selectedServiceId'] as String?,
+              selectedRootCategoryName: extra?['selectedRootCategoryName'] as String?,
+            );
+          },
+        ),
+        GoRoute(
+          path: AppRoutes.vcVendorDirect,
+          builder: (context, state) {
+            final vendorId = state.pathParameters['vendorId']!;
+            final extra = state.extra as Map<String, dynamic>?;
+            return VendorDetailScreen(
+              vendorId: vendorId,
+              vendorName: extra?['vendorName'] as String?,
+              selectedServiceId: extra?['selectedServiceId'] as String?,
             );
           },
         ),

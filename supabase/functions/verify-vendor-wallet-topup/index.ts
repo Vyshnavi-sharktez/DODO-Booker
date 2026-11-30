@@ -17,29 +17,54 @@ interface TopupAttemptRow {
   vendor_id: string;
   gateway: string;
   gateway_order_id: string | null;
+  gateway_mode: "test" | "live" | null;
   status: string;
   amount: number;
 }
 
 // ── Credential loading ────────────────────────────────────────────────────────
-// Identical to verify-razorpay-payment:
-//   1. Vault / Admin Panel (get_gateway_secret_value RPC, service_role only)
-//   2. RAZORPAY_KEY_SECRET env var (backward-compat fallback)
 
-async function loadKeySecret(supabaseAdmin: SupabaseClient): Promise<string | null> {
-  const { data: vaultSecret } = await supabaseAdmin.rpc(
-    "get_gateway_secret_value",
-    { p_gateway: "razorpay", p_secret_name: "key_secret" },
-  );
-  if (vaultSecret) return vaultSecret as string;
+async function loadCandidateKeySecrets(
+  supabaseAdmin: SupabaseClient,
+  orderMode: "test" | "live" | null,
+): Promise<string[]> {
+  let primaryMode: "test" | "live" = orderMode ?? "test";
+  if (!orderMode) {
+    const { data: cfg } = await supabaseAdmin
+      .from("payment_gateway_configs")
+      .select("mode")
+      .eq("gateway", "razorpay")
+      .maybeSingle();
+    if (cfg?.mode === "live") primaryMode = "live";
+  }
 
-  return Deno.env.get("RAZORPAY_KEY_SECRET") ?? null;
+  const secondaryMode: "test" | "live" = primaryMode === "live" ? "test" : "live";
+  const secretNames = [
+    `${primaryMode}_key_secret`,
+    "key_secret",
+    `${secondaryMode}_key_secret`,
+  ];
+
+  const secrets: string[] = [];
+  for (const name of secretNames) {
+    const { data: val } = await supabaseAdmin.rpc("get_gateway_secret_value", {
+      p_gateway: "razorpay",
+      p_secret_name: name,
+    });
+    if (val && typeof val === "string" && val.trim() !== "" && !secrets.includes(val.trim())) {
+      secrets.push(val.trim());
+    }
+  }
+
+  const envSecret = Deno.env.get("RAZORPAY_KEY_SECRET")?.trim();
+  if (envSecret && !secrets.includes(envSecret)) {
+    secrets.push(envSecret);
+  }
+
+  return secrets;
 }
 
 // ── HMAC-SHA256 signature verification ───────────────────────────────────────
-// Same algorithm as verify-razorpay-payment.
-// message = razorpay_order_id + "|" + razorpay_payment_id
-// HMAC-SHA256(message, key_secret) must equal razorpay_signature (hex).
 
 async function verifyRazorpaySignature(
   razorpayOrderId: string,
@@ -67,7 +92,6 @@ async function verifyRazorpaySignature(
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 
-  // Constant-time comparison.
   if (computed.length !== razorpaySignature.length) return false;
   let diff = 0;
   for (let i = 0; i < computed.length; i++) {
@@ -80,7 +104,6 @@ async function verifyRazorpaySignature(
 
 export default {
   fetch: withSupabase({ auth: ["publishable", "secret"] }, async (req, ctx) => {
-    // ── Parse request body ──────────────────────────────────────────────────
     let body: RequestBody;
     try {
       body = await req.json() as RequestBody;
@@ -112,19 +135,10 @@ export default {
       return Response.json({ error: "razorpay_signature is required." }, { status: 400 });
     }
 
-    // ── Load key secret ────────────────────────────────────────────────────
-    const keySecret = await loadKeySecret(ctx.supabaseAdmin);
-    if (!keySecret) {
-      return Response.json(
-        { error: "Payment gateway is not configured." },
-        { status: 503 },
-      );
-    }
-
     // ── Fetch the top-up attempt ───────────────────────────────────────────
     const { data: attempt, error: attemptError } = await ctx.supabaseAdmin
       .from("vendor_wallet_topup_attempts")
-      .select("id, vendor_id, gateway, gateway_order_id, status, amount")
+      .select("id, vendor_id, gateway, gateway_order_id, gateway_mode, status, amount")
       .eq("id", topup_attempt_id)
       .single<TopupAttemptRow>();
 
@@ -135,7 +149,6 @@ export default {
       );
     }
 
-    // ── Validate caller-supplied fields against DB ─────────────────────────
     if (attempt.vendor_id !== vendor_id) {
       return Response.json(
         { error: "vendor_id does not match the top-up attempt." },
@@ -157,12 +170,10 @@ export default {
       );
     }
 
-    // ── Idempotency: already verified — return success without mutating ────
     if (attempt.status === "success") {
       return Response.json({ success: true, idempotent: true });
     }
 
-    // Non-pending attempts cannot be completed via this path.
     if (attempt.status !== "pending") {
       return Response.json(
         { error: `Top-up attempt is in status '${attempt.status}' and cannot be verified.` },
@@ -170,16 +181,35 @@ export default {
       );
     }
 
-    // ── Verify HMAC-SHA256 signature ───────────────────────────────────────
-    const signatureValid = await verifyRazorpaySignature(
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-      keySecret,
+    // ── Load key secret(s) matching the order's gateway_mode ───────────────
+    const keySecrets = await loadCandidateKeySecrets(
+      ctx.supabaseAdmin,
+      attempt.gateway_mode,
     );
+    if (keySecrets.length === 0) {
+      return Response.json(
+        { error: "Payment gateway is not configured." },
+        { status: 503 },
+      );
+    }
+
+    // ── Verify HMAC-SHA256 signature ───────────────────────────────────────
+    let signatureValid = false;
+    for (const secret of keySecrets) {
+      if (
+        await verifyRazorpaySignature(
+          razorpay_order_id,
+          razorpay_payment_id,
+          razorpay_signature,
+          secret,
+        )
+      ) {
+        signatureValid = true;
+        break;
+      }
+    }
 
     if (!signatureValid) {
-      // Mark failed via RPC so the state machine stays consistent.
       await ctx.supabaseAdmin.rpc("fail_vendor_wallet_topup", {
         p_topup_attempt_id: topup_attempt_id,
         p_failure_reason: "signature_mismatch",
@@ -192,8 +222,6 @@ export default {
     }
 
     // ── Call complete_vendor_wallet_topup RPC ─────────────────────────────
-    // This atomically: marks the attempt success, credits the wallet, inserts
-    // the ledger row, and sends the vendor notification. It is idempotent.
     const { data: rpcResult, error: rpcError } = await ctx.supabaseAdmin.rpc(
       "complete_vendor_wallet_topup",
       {

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/application/providers/auth_provider.dart';
+import '../../../auth/domain/models/admin_user.dart';
 import '../../data/notifications_repository.dart';
 import '../../domain/models/app_notification.dart';
 
@@ -11,14 +12,35 @@ final notificationsRepositoryProvider =
 class NotificationsNotifier
     extends StateNotifier<AsyncValue<List<AppNotification>>> {
   final NotificationsRepository _repo;
+  final Ref _ref;
 
-  NotificationsNotifier(this._repo) : super(const AsyncValue.loading()) {
+  NotificationsNotifier(this._repo, this._ref)
+      : super(const AsyncValue.loading()) {
     _load();
   }
 
+  bool _isVisibleToCurrentAdmin(AppNotification n) {
+    final user = _ref.read(currentAdminUserProvider);
+    if (user == null) return false;
+    return user.canViewNotification(
+      userType: n.userType,
+      targetUserId: n.userId,
+      notificationType: n.notificationType,
+      entityType: n.entityType,
+    );
+  }
+
   Future<void> _load() async {
+    final user = _ref.read(currentAdminUserProvider);
+    if (user == null) {
+      state = const AsyncValue.data([]);
+      return;
+    }
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(_repo.fetchNotifications);
+    state = await AsyncValue.guard(() async {
+      final fetched = await _repo.fetchNotifications();
+      return fetched.where(_isVisibleToCurrentAdmin).toList();
+    });
   }
 
   Future<void> refresh() => _load();
@@ -41,6 +63,7 @@ class NotificationsNotifier
       entityType: entityType,
       entityId: entityId,
     );
+    if (!_isVisibleToCurrentAdmin(created)) return;
     final current = state.valueOrNull ?? [];
     state = AsyncValue.data([created, ...current]);
   }
@@ -50,6 +73,7 @@ class NotificationsNotifier
   void applyRealtimeInsert(Map<String, dynamic> record) {
     if ((record['user_type'] as String?) != 'admin') return;
     final inserted = AppNotification.fromMap(record);
+    if (!_isVisibleToCurrentAdmin(inserted)) return;
     final current = state.valueOrNull;
     if (current == null) {
       _load();
@@ -64,9 +88,16 @@ class NotificationsNotifier
     if (id == null) return;
     final current = state.valueOrNull;
     if (current == null) return;
-    final idx = current.indexWhere((n) => n.id == id);
-    if (idx == -1) return;
     final updated = AppNotification.fromMap(record);
+    if (!_isVisibleToCurrentAdmin(updated)) {
+      state = AsyncValue.data(current.where((n) => n.id != id).toList());
+      return;
+    }
+    final idx = current.indexWhere((n) => n.id == id);
+    if (idx == -1) {
+      state = AsyncValue.data([updated, ...current]);
+      return;
+    }
     final newList = List<AppNotification>.from(current);
     newList[idx] = updated;
     state = AsyncValue.data(newList);
@@ -137,7 +168,21 @@ class NotificationsNotifier
 
 final notificationsNotifierProvider = StateNotifierProvider<
     NotificationsNotifier, AsyncValue<List<AppNotification>>>((ref) {
-  return NotificationsNotifier(ref.watch(notificationsRepositoryProvider));
+  final notifier = NotificationsNotifier(
+    ref.watch(notificationsRepositoryProvider),
+    ref,
+  );
+  ref.listen<AdminUser?>(currentAdminUserProvider, (prev, next) {
+    if (prev?.id != next?.id ||
+        prev?.isSuperAdmin != next?.isSuperAdmin ||
+        prev?.permissions.length != next?.permissions.length ||
+        (prev != null &&
+            next != null &&
+            !prev.permissions.containsAll(next.permissions))) {
+      notifier.refresh();
+    }
+  });
+  return notifier;
 });
 
 /// Unread count — useful for badge indicators.

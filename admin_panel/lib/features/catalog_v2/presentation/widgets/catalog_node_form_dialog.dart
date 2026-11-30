@@ -46,8 +46,8 @@ class CatalogNodeFormDialog extends StatefulWidget {
     double? minimumOrderAmount,
     String discountType,
     double discountValue,
-    List<String> includedItems,
-    List<String> excludedItems,
+    List<Map<String, dynamic>> includedItems,
+    List<Map<String, dynamic>> excludedItems,
     bool warrantyEnabled,
     int? warrantyDays,
     String? warrantyCovers,
@@ -75,8 +75,9 @@ class _CatalogNodeFormDialogState extends State<CatalogNodeFormDialog> {
   late bool _isBookable;
   late String _discountType;
   late final TextEditingController _discountValue;
-  List<String> _includedItems = [];
-  List<String> _excludedItems = [];
+  List<Map<String, dynamic>> _includedItems = [];
+  List<Map<String, dynamic>> _excludedItems = [];
+  late final String _tempNodeId;
   bool _addingIncluded = false;
   bool _addingExcluded = false;
   late final TextEditingController _newIncludedCtrl;
@@ -99,9 +100,12 @@ class _CatalogNodeFormDialogState extends State<CatalogNodeFormDialog> {
   bool get _isEffectivelyBookable =>
       _isBookable && !_isRootContext && !widget.hasChildren;
 
+  String get _nodeImageId => widget.existing?.id ?? _tempNodeId;
+
   @override
   void initState() {
     super.initState();
+    _tempNodeId = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
     final e = widget.existing;
     _name = TextEditingController(text: e?.name ?? '');
     _description = TextEditingController(text: e?.description ?? '');
@@ -680,7 +684,7 @@ class _CatalogNodeFormDialogState extends State<CatalogNodeFormDialog> {
                       final v = _newIncludedCtrl.text.trim();
                       if (v.isNotEmpty) {
                         setState(() {
-                          _includedItems.add(v);
+                          _includedItems.add({'name': v, 'image_url': null});
                           _newIncludedCtrl.clear();
                           _addingIncluded = false;
                         });
@@ -719,7 +723,7 @@ class _CatalogNodeFormDialogState extends State<CatalogNodeFormDialog> {
                       final v = _newExcludedCtrl.text.trim();
                       if (v.isNotEmpty) {
                         setState(() {
-                          _excludedItems.add(v);
+                          _excludedItems.add({'name': v, 'image_url': null});
                           _newExcludedCtrl.clear();
                           _addingExcluded = false;
                         });
@@ -816,10 +820,13 @@ class _CatalogNodeFormDialogState extends State<CatalogNodeFormDialog> {
   }
 
   Widget _buildItemRow(
-    String text, {
+    Map<String, dynamic> item, {
     required VoidCallback onRemove,
-    required void Function(String updated) onEdit,
+    required void Function(Map<String, dynamic> updated) onEdit,
   }) {
+    final name = item['name'] as String? ?? '';
+    final imgUrl = item['image_url'] as String?;
+    final hasImage = imgUrl != null && imgUrl.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
@@ -827,74 +834,103 @@ class _CatalogNodeFormDialogState extends State<CatalogNodeFormDialog> {
           const Icon(Icons.drag_indicator_rounded,
               size: 16, color: AppColors.textSecondary),
           const SizedBox(width: 6),
+          if (hasImage)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.network(imgUrl!, width: 36, height: 36, fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox(width: 36, height: 36)),
+              ),
+            ),
           Expanded(
-            child: Text(text,
+            child: Text(name,
                 style: const TextStyle(
                     fontSize: 13, color: AppColors.textPrimary)),
           ),
           GestureDetector(
             onTap: () async {
-              final ctrl = TextEditingController(text: text);
-              final updated = await showDialog<String>(
+              final ctrl = TextEditingController(text: name);
+              String? editedImgUrl = imgUrl;
+              final result = await showDialog<Map<String, dynamic>?>(
                 context: context,
-                builder: (ctx) => Dialog(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                  child: SizedBox(
-                    width: 400,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Edit item',
-                              style: TextStyle(
-                                  fontSize: 15, fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: ctrl,
-                            autofocus: true,
-                            maxLines: null,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
+                builder: (ctx) => StatefulBuilder(
+                  builder: (ctx, setDlg) => Dialog(
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    child: SizedBox(
+                      width: 420,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Edit item',
+                                style: TextStyle(
+                                    fontSize: 15, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: ctrl,
+                              autofocus: true,
+                              maxLines: null,
+                              decoration: const InputDecoration(
+                                labelText: 'Item name',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 8),
+                              ),
+                              style: const TextStyle(fontSize: 13),
                             ),
-                            style: const TextStyle(fontSize: 13),
-                            onSubmitted: (v) => Navigator.of(ctx)
-                                .pop(v.trim().isEmpty ? null : v.trim()),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              TextButton(
-                                onPressed: () => Navigator.of(ctx).pop(null),
-                                child: const Text('Cancel'),
-                              ),
-                              const SizedBox(width: 4),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                    visualDensity: VisualDensity.compact),
-                                onPressed: () {
-                                  final v = ctrl.text.trim();
-                                  Navigator.of(ctx).pop(v.isEmpty ? null : v);
-                                },
-                                child: const Text('Save',
-                                    style: TextStyle(fontSize: 13)),
-                              ),
-                            ],
-                          ),
-                        ],
+                            const SizedBox(height: 12),
+                            ImageUploadField(
+                              label: 'Image (optional)',
+                              value: editedImgUrl,
+                              onChanged: (url) =>
+                                  setDlg(() => editedImgUrl = url),
+                              bucket: 'catalog-images',
+                              pathPrefix:
+                                  'catalog-nodes/$_nodeImageId/items/',
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.of(ctx).pop(null),
+                                  child: const Text('Cancel'),
+                                ),
+                                const SizedBox(width: 4),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                      visualDensity: VisualDensity.compact),
+                                  onPressed: () {
+                                    final v = ctrl.text.trim();
+                                    if (v.isEmpty) return;
+                                    Navigator.of(ctx).pop({
+                                      'name': v,
+                                      'image_url': editedImgUrl?.isEmpty ==
+                                              true
+                                          ? null
+                                          : editedImgUrl,
+                                    });
+                                  },
+                                  child: const Text('Save',
+                                      style: TextStyle(fontSize: 13)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               );
               ctrl.dispose();
-              if (updated != null) onEdit(updated);
+              if (result != null) onEdit(result);
             },
             child: const Icon(Icons.edit_outlined,
                 size: 16, color: AppColors.textSecondary),
@@ -919,7 +955,7 @@ class _CatalogNodeFormDialogState extends State<CatalogNodeFormDialog> {
                               style: TextStyle(
                                   fontSize: 15, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 8),
-                          Text('Remove "$text"?',
+                          Text('Remove "$name"?',
                               style: const TextStyle(fontSize: 13),
                               softWrap: true),
                           const SizedBox(height: 10),

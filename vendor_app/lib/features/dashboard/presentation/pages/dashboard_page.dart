@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routes/route_names.dart';
+import '../../../../core/services/contact_settings_provider.dart';
 import '../../../../core/utils/format_utils.dart';
 import '../../../../core/widgets/clickable.dart';
 
@@ -44,47 +46,41 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   void _showProfileCompletionDialog(BuildContext context, VendorProfile profile) {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.person_outline_rounded, size: 22, color: AppColors.primary),
-            SizedBox(width: 10),
-            Text(
-              'Complete Your Profile',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.person_outline_rounded, size: 22, color: AppColors.primary),
+              SizedBox(width: 10),
+              Text(
+                'Complete Your Profile',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Add your details so customers can find and trust your business.',
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          actions: [
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                context.pushNamed(RouteNames.editProfile, extra: profile);
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Complete Profile'),
             ),
           ],
         ),
-        content: const Text(
-          'Add your details so customers can find and trust your business.',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.textSecondary,
-              side: const BorderSide(color: AppColors.border),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text('Later'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              context.pushNamed(RouteNames.editProfile, extra: profile);
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            icon: const Icon(Icons.edit_outlined, size: 16),
-            label: const Text('Complete Profile'),
-          ),
-        ],
       ),
     );
   }
@@ -204,7 +200,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                             value: FormatUtils.compact(stats.totalEarnings),
                             icon: Icons.account_balance_wallet_outlined,
                             color: AppColors.success,
-                            onTap: () => context.push(RoutePaths.wallet),
+                            onTap: () => context.push(RoutePaths.earnings),
                           ),
                           StatsCard(
                             label: "Today's Bookings",
@@ -227,7 +223,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         today: stats.todayEarnings,
                         weekly: stats.weeklyEarnings,
                         monthly: stats.monthlyEarnings,
-                        onTap: () => context.push(RoutePaths.wallet),
+                        onTap: () => context.push(RoutePaths.earnings),
                       ),
                       const SizedBox(height: 28),
 
@@ -327,6 +323,10 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 28),
+
+                      // ── Contact Us ───────────────────────────────────────────
+                      const _ContactUsSection(),
                     ],
                   ),
                 );
@@ -962,6 +962,152 @@ class _QuickAction extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ── Contact Us section ────────────────────────────────────────────────────────
+
+class _ContactUsSection extends ConsumerWidget {
+  const _ContactUsSection();
+
+  void _copy(BuildContext context, String value, String label) {
+    Clipboard.setData(ClipboardData(text: value));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$label copied to clipboard'),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final contactAsync = ref.watch(contactSettingsProvider);
+    final contact = contactAsync.valueOrNull;
+
+    // Don't render if neither is configured yet
+    if (contact != null && contact.email == null && contact.phone == null) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeader('Any Queries? Contact Us'),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: contactAsync.isLoading
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : Column(
+                  children: [
+                    if (contact?.email != null)
+                      _ContactRow(
+                        icon: Icons.email_outlined,
+                        label: 'Email',
+                        value: contact!.email!,
+                        onTap: () => _copy(context, contact.email!, 'Email'),
+                      ),
+                    if (contact?.email != null && contact?.phone != null)
+                      const Divider(height: 20),
+                    if (contact?.phone != null)
+                      _ContactRow(
+                        icon: Icons.phone_outlined,
+                        label: 'Phone',
+                        value: contact!.phone!,
+                        onTap: () => _copy(context, contact.phone!, 'Phone number'),
+                      ),
+                    if (contact?.email == null && contact?.phone == null)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          'Contact details not configured yet.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textHint,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ContactRow extends StatelessWidget {
+  const _ContactRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Clickable(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: AppColors.textSecondary),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.copy_rounded,
+            size: 15,
+            color: AppColors.textHint,
+          ),
+        ],
       ),
     );
   }

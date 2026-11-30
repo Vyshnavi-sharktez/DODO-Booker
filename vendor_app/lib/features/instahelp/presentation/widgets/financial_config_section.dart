@@ -100,12 +100,6 @@ class VendorFinancialConfigSection extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 child: Wrap(spacing: 16, runSpacing: 10, children: [
                   _Chip(
-                    icon: Icons.percent_rounded,
-                    label: 'GST',
-                    value: config.gstPercent > 0 ? '${config.gstPercent.toStringAsFixed(1)}%' : 'None',
-                    valueColor: config.gstPercent > 0 ? AppColors.textPrimary : AppColors.textSecondary,
-                  ),
-                  _Chip(
                     icon: Icons.trending_up_rounded,
                     label: 'Surge Fee',
                     value: config.surgeFeeLabel,
@@ -285,21 +279,6 @@ class _FinancialConfigDialogState extends State<_FinancialConfigDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // GST
-              TextField(
-                controller: _gstCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'GST %',
-                  hintText: '0',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  suffixText: '%',
-                ),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
-              ),
-              const SizedBox(height: 20),
-
               // Surge fee
               const Text('Surge Fee',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),

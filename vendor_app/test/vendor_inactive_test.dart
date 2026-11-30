@@ -9,6 +9,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 import 'package:vendor_app/features/auth/domain/entities/vendor_user.dart';
 import 'package:vendor_app/features/auth/domain/repositories/i_auth_repository.dart';
 import 'package:vendor_app/features/auth/presentation/providers/auth_controller.dart';
@@ -19,17 +20,42 @@ import 'package:vendor_app/features/auth/presentation/providers/auth_state.dart'
 class _FakeAuthRepository implements IAuthRepository {
   VendorUser? currentUser;
   bool signedOut = false;
+  bool isDeletedVendor = false;
 
   @override
-  Future<VendorUser?> getCurrentUser() async => currentUser;
+  Future<VendorUser?> getCurrentUser() async {
+    if (isDeletedVendor) {
+      signedOut = true;
+      currentUser = null;
+      return null;
+    }
+    return currentUser;
+  }
 
   @override
-  Future<void> signInWithOtp(String phone) async {}
+  Future<void> signInWithOtp(String phone) async {
+    if (isDeletedVendor) {
+      throw const AuthException(
+        'Your vendor account has been deleted. Please contact DODO support.',
+        code: 'vendor_deleted',
+      );
+    }
+  }
 
   @override
   Future<VendorUser> verifyOtp(
-          {required String phone, required String token}) async =>
-      throw UnimplementedError();
+      {required String phone, required String token}) async {
+    if (isDeletedVendor) {
+      signedOut = true;
+      currentUser = null;
+      throw const AuthException(
+        'Your vendor account has been deleted. Please contact DODO support.',
+        code: 'vendor_deleted',
+      );
+    }
+    if (currentUser != null) return currentUser!;
+    throw UnimplementedError();
+  }
 
   @override
   Future<void> signOut() async {
@@ -39,7 +65,7 @@ class _FakeAuthRepository implements IAuthRepository {
 
   @override
   Stream<VendorUser?> authStateChanges() async* {
-    yield currentUser;
+    yield await getCurrentUser();
   }
 }
 
@@ -213,6 +239,110 @@ void main() {
 
       // dodo_team members use a different is_active column (dodo_teams.is_active)
       // and are not subject to vendor deactivation flow.
+      expect(container.read(authControllerProvider), isA<AuthAuthenticated>());
+    });
+  });
+
+  group('AuthController — permanent vendor deletion & reactivation', () {
+    test('deleted vendor during active session is logged out to AuthUnauthenticated',
+        () async {
+      final repo = _FakeAuthRepository()
+        ..currentUser = _vendor(isActive: true);
+      final container = _makeContainer(repo);
+      addTearDown(container.dispose);
+
+      await _waitForRestore(container);
+      expect(container.read(authControllerProvider), isA<AuthAuthenticated>());
+
+      // Simulate admin permanently deleting the vendor.
+      repo.isDeletedVendor = true;
+      await container
+          .read(authControllerProvider.notifier)
+          .recheckActiveStatus();
+
+      expect(
+          container.read(authControllerProvider), isA<AuthUnauthenticated>());
+      expect(repo.signedOut, isTrue);
+      expect(repo.currentUser, isNull);
+    });
+
+    test('deleted vendor cannot restore session on cold start', () async {
+      final repo = _FakeAuthRepository()
+        ..currentUser = _vendor(isActive: true)
+        ..isDeletedVendor = true;
+      final container = _makeContainer(repo);
+      addTearDown(container.dispose);
+
+      await _waitForRestore(container);
+
+      expect(
+          container.read(authControllerProvider), isA<AuthUnauthenticated>());
+      expect(repo.signedOut, isTrue);
+    });
+
+    test('deleted vendor is blocked from sending OTP or re-registering',
+        () async {
+      final repo = _FakeAuthRepository()..isDeletedVendor = true;
+      final container = _makeContainer(repo);
+      addTearDown(container.dispose);
+
+      await _waitForRestore(container);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .sendOtp('+911234567890');
+
+      final state = container.read(authControllerProvider);
+      expect(state, isA<AuthError>());
+      expect((state as AuthError).message,
+          contains('Your vendor account has been deleted'));
+    });
+
+    test('deleted vendor is blocked at verifyOtp if deleted after OTP sent',
+        () async {
+      final repo = _FakeAuthRepository();
+      final container = _makeContainer(repo);
+      addTearDown(container.dispose);
+
+      await _waitForRestore(container);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .sendOtp('+911234567890');
+      expect(container.read(authControllerProvider), isA<AuthOtpSent>());
+
+      // Admin deletes vendor before OTP verification completes.
+      repo.isDeletedVendor = true;
+      await container
+          .read(authControllerProvider.notifier)
+          .verifyOtp(phone: '+911234567890', token: '123456');
+
+      final state = container.read(authControllerProvider);
+      expect(state, isA<AuthError>());
+      expect((state as AuthError).message,
+          contains('Your vendor account has been deleted'));
+    });
+
+    test('admin reactivation allows previously deleted vendor to log in again',
+        () async {
+      final repo = _FakeAuthRepository()..isDeletedVendor = true;
+      final container = _makeContainer(repo);
+      addTearDown(container.dispose);
+
+      await _waitForRestore(container);
+
+      // Admin explicitly reactivates the deleted vendor.
+      repo.isDeletedVendor = false;
+      repo.currentUser = _vendor(isActive: true);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .sendOtp('+911234567890');
+      expect(container.read(authControllerProvider), isA<AuthOtpSent>());
+
+      await container
+          .read(authControllerProvider.notifier)
+          .verifyOtp(phone: '+911234567890', token: '123456');
       expect(container.read(authControllerProvider), isA<AuthAuthenticated>());
     });
   });

@@ -10,10 +10,11 @@ class VendorServiceRequestsRepository {
       'image_url, status, rejection_reason, request_type, parent_request_id, '
       'is_active, warranty_enabled, warranty_days, warranty_covers, warranty_exclusions, '
       'included_items, excluded_items, before_after_pairs, '
-      'pricing_type, discount_type, discount_value, vendor_category_id, '
+      'pricing_type, discount_type, discount_value, vendor_category_id, source_catalog_node_id, '
+      'vendor_node_id, availability_status, '
       'mode_id, instahelp_resource_id, request_data, '
       'created_at, updated_at, vendors(id, business_name, vendor_tiers(id, name)), '
-      'vendor_categories(id, name)';
+      'vendor_categories(id, name), vendor_catalog_nodes(id, name)';
 
   Future<List<VendorServiceRequest>> fetchAll() async {
     final data = await _supabase
@@ -62,6 +63,49 @@ class VendorServiceRequestsRepository {
     await _supabase
         .from('vendor_service_requests')
         .update({'status': 'completed'}).eq('id', id);
+  }
+
+  Future<void> acceptConfigChange(String id) async {
+    await _supabase.rpc('admin_accept_config_change', params: {
+      'p_request_id': id,
+    });
+  }
+
+  Future<void> acceptDisableRequest(String id) async {
+    await _supabase.rpc('admin_accept_disable_request', params: {
+      'p_request_id': id,
+    });
+  }
+
+  Future<void> acceptCalendarOverride(String id) async {
+    await _supabase.rpc('admin_accept_calendar_override', params: {
+      'p_request_id': id,
+    });
+  }
+
+  Future<void> acceptVcsAmcPlan(String id) async {
+    await _supabase.rpc('admin_accept_vcs_amc_plan', params: {
+      'p_request_id': id,
+    });
+  }
+
+  Future<void> acceptVcsAmcPlanEdit(String id) async {
+    await _supabase.rpc('admin_accept_vcs_amc_plan_edit', params: {
+      'p_request_id': id,
+    });
+  }
+
+  Future<void> acceptVcsAmcPlanDelete(String id) async {
+    await _supabase.rpc('admin_accept_vcs_amc_plan_delete', params: {
+      'p_request_id': id,
+    });
+  }
+
+  Future<void> rejectVcsAmcPlan(String id, {required String reason}) async {
+    await _supabase.rpc('admin_reject_vcs_amc_plan', params: {
+      'p_request_id': id,
+      'p_reason': reason.trim(),
+    });
   }
 
   Future<void> complete(String id) async {
@@ -118,5 +162,34 @@ class VendorServiceRequestsRepository {
         .inFilter('booking_id', bookingIds)
         .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(reviews as List);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDodoCloneGroups({
+    String? status,
+  }) async {
+    final data = await _supabase.rpc('get_dodo_clone_groups',
+        params: status != null ? {'p_status': status} : {});
+    return List<Map<String, dynamic>>.from(data as List);
+  }
+
+  Future<void> approveDodoCloneCategory(
+      String vendorId, String? vendorCategoryId,
+      {String? requestType}) async {
+    await _supabase.rpc('approve_dodo_clone_category', params: {
+      'p_vendor_id': vendorId,
+      'p_vendor_category_id': vendorCategoryId,
+      if (requestType != null) 'p_request_type': requestType,
+    });
+  }
+
+  Future<void> rejectDodoCloneCategory(
+      String vendorId, String? vendorCategoryId,
+      {String reason = '', String? requestType}) async {
+    await _supabase.rpc('reject_dodo_clone_category', params: {
+      'p_vendor_id': vendorId,
+      'p_vendor_category_id': vendorCategoryId,
+      'p_reason': reason,
+      if (requestType != null) 'p_request_type': requestType,
+    });
   }
 }

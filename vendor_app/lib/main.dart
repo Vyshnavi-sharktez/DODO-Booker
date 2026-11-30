@@ -7,10 +7,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config/supabase_config.dart';
 import 'core/routes/app_router.dart';
 import 'core/routes/route_names.dart';
+import 'core/services/connectivity_provider.dart';
 import 'core/services/fcm_background_handler.dart';
 import 'core/services/local_notification_service.dart';
 import 'core/services/realtime_sync.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/no_internet_screen.dart';
 import 'features/auth/presentation/providers/auth_controller.dart';
 import 'features/notifications/presentation/providers/notifications_provider.dart';
 import 'firebase_options.dart';
@@ -123,11 +125,16 @@ class _VendorAppState extends ConsumerState<VendorApp>
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final isOnline = ref.watch(isOnlineProvider);
     return MaterialApp.router(
       title: 'DODO Booker — Vendor',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       routerConfig: router,
+      builder: (context, child) {
+        if (!isOnline) return const NoInternetScreen();
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

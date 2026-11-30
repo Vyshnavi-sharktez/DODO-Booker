@@ -65,6 +65,7 @@ import '../../features/vendor_root_categories/presentation/pages/vendor_root_cat
 import '../../features/instahelp/presentation/pages/instahelp_orders_page.dart';
 import '../../features/instahelp/presentation/pages/vendor_instahelp_page.dart';
 import '../../features/cancellation_policy/presentation/pages/cancellation_policy_page.dart';
+import '../../features/vendor_global_scheduling/presentation/pages/vendor_global_scheduling_approvals_page.dart';
 import '../../shared/pages/unauthorized_page.dart';
 import '../rbac/permission_guard.dart';
 
@@ -529,6 +530,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             name: 'vendorInstaHelp',
             pageBuilder: (context, state) => const NoTransitionPage(
               child: VendorInstaHelpPage(),
+            ),
+          ),
+          GoRoute(
+            path: '/dashboard/vendor-global-scheduling',
+            name: 'vendorGlobalScheduling',
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: VendorGlobalSchedulingApprovalsPage(),
             ),
           ),
           GoRoute(

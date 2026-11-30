@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -69,6 +69,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   double _serviceChargeTotal = 0.0;
   Set<String> _soldOutServiceIds = {};
   RealtimeChannel? _slotChannel;
+  bool? _liveVcsCodAllowed;
 
   @override
   void initState() {
@@ -76,28 +77,117 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     _fetchPendingCancellationFee();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.invalidate(timeSlotsProvider);
+      _refreshVcsCodAllowed();
       _subscribeSlotRealtime();
     });
   }
 
+  Future<void> _refreshVcsCodAllowed() async {
+    if (!mounted) return;
+    final items = ref.read(cartProvider);
+    final vcsItemForCod = items
+        .cast<CartItem?>()
+        .firstWhere((i) => i!.isCustomService, orElse: () => null);
+    final vendorId = vcsItemForCod?.vendorId;
+    if (vendorId == null) {
+      if (_liveVcsCodAllowed != true) {
+        setState(() => _liveVcsCodAllowed = true);
+      }
+      return;
+    }
+    try {
+      final result = await Supabase.instance.client.rpc(
+        'get_vendor_wallet_cod_allowed',
+        params: {'p_vendor_id': vendorId},
+      );
+      if (!mounted) return;
+      final allowed = result as bool? ?? true;
+      if (_liveVcsCodAllowed != allowed) {
+        setState(() => _liveVcsCodAllowed = allowed);
+      }
+    } catch (_) {}
+  }
+
   void _subscribeSlotRealtime() {
+    void refreshSlots() {
+      if (!mounted) return;
+      ref.invalidate(timeSlotsProvider);
+      ref.invalidate(resolvedSchedulingConfigProvider);
+    }
+
     _slotChannel = Supabase.instance.client
         .channel('checkout_slot_refresh')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'slot_locks',
-          callback: (_) {
-            if (mounted) ref.invalidate(timeSlotsProvider);
-          },
+          callback: (_) => refreshSlots(),
         )
         .onPostgresChanges(
-          event: PostgresChangeEvent.update,
+          event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'bookings',
-          callback: (_) {
-            if (mounted) ref.invalidate(timeSlotsProvider);
-          },
+          callback: (_) => refreshSlots(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'catalog_node_configs',
+          callback: (_) => refreshSlots(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_global_scheduling',
+          callback: (_) => refreshSlots(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'global_scheduling',
+          callback: (_) => refreshSlots(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'service_scheduling',
+          callback: (_) => refreshSlots(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'calendar_schedules',
+          callback: (_) => refreshSlots(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'availability_blocks',
+          callback: (_) => refreshSlots(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_wallets',
+          callback: (_) => _refreshVcsCodAllowed(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'wallet_transactions',
+          callback: (_) => _refreshVcsCodAllowed(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendors',
+          callback: (_) => _refreshVcsCodAllowed(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'settings',
+          callback: (_) => _refreshVcsCodAllowed(),
         )
         .subscribe();
   }
@@ -214,12 +304,20 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
   }
 
-  Future<String?> _selectPaymentMethod({bool isAmc = false}) {
+  Future<String?> _selectPaymentMethod({
+    bool isAmc = false,
+    bool codAllowed = true,
+    String? vendorId,
+  }) {
     return showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => PaymentSelectionSheet(isAmc: isAmc),
+      builder: (_) => PaymentSelectionSheet(
+        isAmc: isAmc,
+        codAllowed: codAllowed,
+        vendorId: vendorId,
+      ),
     );
   }
 
@@ -351,7 +449,27 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
 
     // ── Payment method selection ─────────────────────────────────────────────
-    final paymentMethod = await _selectPaymentMethod(isAmc: items.any((i) => i.isAmc));
+    // For VCS carts, check vendor wallet before showing Cash option.
+    final vcsItemForCod = items.cast<CartItem?>()
+        .firstWhere((i) => i!.isCustomService, orElse: () => null);
+    bool codAllowed = _liveVcsCodAllowed ?? true;
+    if (vcsItemForCod?.vendorId != null) {
+      try {
+        final result = await Supabase.instance.client.rpc(
+          'get_vendor_wallet_cod_allowed',
+          params: {'p_vendor_id': vcsItemForCod!.vendorId!},
+        );
+        if (!mounted) return;
+        codAllowed = result as bool? ?? true;
+        _liveVcsCodAllowed = codAllowed;
+      } catch (_) {}
+    }
+
+    final paymentMethod = await _selectPaymentMethod(
+      isAmc: items.any((i) => i.isAmc),
+      codAllowed: codAllowed,
+      vendorId: vcsItemForCod?.vendorId,
+    );
     debugPrint('[DODO][Razorpay][TRACE] payment selected: paymentMethod=$paymentMethod');
     if (!mounted || paymentMethod == null) {
       debugPrint('[DODO][Razorpay][TRACE] ✗ paymentMethod is null or unmounted — returning early');
@@ -720,6 +838,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     if (address.latitude != null && address.longitude != null) {
       final service = CatalogService();
       for (final item in items) {
+        if (item.isCustomService) continue;
         if (checked.contains(item.serviceId)) continue;
         checked.add(item.serviceId);
         final result = await service.checkAvailability(
@@ -729,12 +848,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           lng: address.longitude,
         );
         if (result.status != 'active') {
-          return '${item.serviceName} is not available in your area.';
+          return result.message ?? '${item.serviceName} is not available in your area.';
         }
       }
     } else {
       final db = Supabase.instance.client;
       for (final item in items) {
+        if (item.isCustomService) continue;
         if (checked.contains(item.serviceId)) continue;
         checked.add(item.serviceId);
         try {
@@ -875,6 +995,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       final surgeAsync = ref.watch(resolvedSurgeFeeProvider((
         serviceId: item.serviceId,
         parentNodeId: item.parentNodeId,
+        customServiceId: item.customServiceId,
       )));
       final surgeSettings = surgeAsync.valueOrNull ?? SurgeFeeModel.defaults;
       final surgeAmount = surgeSettings.computeSurge(item.totalPrice);
@@ -905,6 +1026,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         final loyaltyAsync = ref.watch(resolvedLoyaltyConfigProvider((
           serviceId: item.serviceId,
           parentNodeId: item.parentNodeId,
+          customServiceId: item.customServiceId,
         )));
         final cfg = loyaltyAsync.valueOrNull;
         earnedPoints += computeLoyaltyPoints(cfg, globalLoyalty, item.totalPrice);
@@ -917,10 +1039,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         items.isNotEmpty ? items.first.serviceId : '';
     final parentNodeId =
         items.isNotEmpty ? items.first.parentNodeId : null;
+    final distinctVcsIds = items
+        .where((i) => i.isCustomService)
+        .map((i) => i.customServiceId ?? i.serviceId)
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final customServiceId = distinctVcsIds.length > 1
+        ? distinctVcsIds.join(',')
+        : (items.isNotEmpty ? items.first.customServiceId : null);
+    final vendorId =
+        items.isNotEmpty ? items.first.vendorId : null;
     debugPrint('[DODO][Checkout][Slots] timeSlotsProvider key: '
-        'date=$dateStr  serviceId=$serviceId  parentNodeId=$parentNodeId');
+        'date=$dateStr  serviceId=$serviceId  parentNodeId=$parentNodeId  vendorId=$vendorId  customServiceId=$customServiceId');
     final slotsAsync = dateStr != null
-        ? ref.watch(timeSlotsProvider((date: dateStr, serviceId: serviceId, parentNodeId: parentNodeId, vendorId: null)))
+        ? ref.watch(timeSlotsProvider((date: dateStr, serviceId: serviceId, parentNodeId: parentNodeId, vendorId: vendorId, customServiceId: customServiceId)))
         : null;
 
     // Pre-select default address; revert to default if selected address was deleted
@@ -1112,7 +1246,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 error: (e, _) => _ErrorRow(
                   message: 'Could not load time slots',
                   onRetry: () => ref.invalidate(
-                    timeSlotsProvider((date: dateStr!, serviceId: serviceId, parentNodeId: parentNodeId, vendorId: null)),
+                    timeSlotsProvider((date: dateStr!, serviceId: serviceId, parentNodeId: parentNodeId, vendorId: vendorId, customServiceId: customServiceId)),
                   ),
                 ),
                 data: (slots) => _SlotGrid(

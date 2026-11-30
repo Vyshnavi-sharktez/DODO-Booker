@@ -56,15 +56,18 @@ class LoyaltyService {
         .toList();
   }
 
-  /// Returns the resolved loyalty config JSONB for [serviceId] accessed via
-  /// [parentNodeId], or null when no scoped config exists (caller uses global).
+  /// Returns the resolved loyalty config JSONB for [serviceId], or null when
+  /// no scoped config exists (caller uses global rate).
+  /// Pass [customServiceId] for vendor custom services; [parentNodeId] for DODO catalog.
   Future<Map<String, dynamic>?> getResolvedLoyaltyConfigForService(
     String serviceId,
-    String? parentNodeId,
-  ) async {
+    String? parentNodeId, {
+    String? customServiceId,
+  }) async {
     debugPrint('[DODO][Loyalty] getResolvedLoyaltyConfigForService: '
-        'serviceId=$serviceId  parentNodeId=$parentNodeId');
-    if (parentNodeId != null) {
+        'serviceId=$serviceId  parentNodeId=$parentNodeId  customServiceId=$customServiceId');
+    final shouldTryScoped = customServiceId != null || parentNodeId != null;
+    if (shouldTryScoped) {
       try {
         final result = await _client.rpc(
           'resolve_catalog_module_config',
@@ -72,6 +75,8 @@ class LoyaltyService {
             'p_module': 'loyalty',
             'p_service_id': serviceId,
             'p_parent_id': parentNodeId,
+            if (customServiceId != null)
+              'p_custom_service_id': customServiceId,
           },
         );
         debugPrint('[DODO][Loyalty] RPC raw result: $result');

@@ -128,6 +128,17 @@ class _NotificationsPanelDialog extends ConsumerStatefulWidget {
 class _NotificationsPanelDialogState
     extends ConsumerState<_NotificationsPanelDialog> {
   Future<void> _handleTap(AppNotification n) async {
+    final user = ref.read(currentAdminUserProvider);
+    if (user == null ||
+        !user.canViewNotification(
+          userType: n.userType,
+          targetUserId: n.userId,
+          notificationType: n.notificationType,
+          entityType: n.entityType,
+        )) {
+      return;
+    }
+
     if (!n.isRead) {
       ref
           .read(notificationsNotifierProvider.notifier)
@@ -135,6 +146,21 @@ class _NotificationsPanelDialogState
     }
 
     final router = GoRouter.of(context);
+
+    if (n.entityType == 'vendor_catalog_node' ||
+        n.notificationType == 'vendor_tree_service_request' ||
+        n.notificationType == 'vcs_deletion') {
+      Navigator.of(context).pop();
+      router.go('/dashboard/vendor-service-requests');
+      return;
+    }
+
+    if (n.entityType == 'vendor_global_scheduling' ||
+        n.notificationType == 'vendor_scheduling_pending') {
+      Navigator.of(context).pop();
+      router.go('/dashboard/vendor-scheduling');
+      return;
+    }
 
     if (n.entityType == 'vendor_service_request' && n.entityId != null) {
       var request =
@@ -620,7 +646,11 @@ class _UserChipState extends State<_UserChip> {
       cursor: SystemMouseCursors.click,
       child: PopupMenuButton<String>(
         onSelected: (value) {
-          if (value == 'logout') widget.onLogout();
+          if (value == 'settings') {
+            context.go('/dashboard/settings');
+          } else if (value == 'logout') {
+            widget.onLogout();
+          }
         },
         offset: const Offset(0, 44),
         shape:
@@ -673,6 +703,23 @@ class _UserChipState extends State<_UserChip> {
             ),
           ),
           const PopupMenuDivider(),
+          const PopupMenuItem(
+            value: 'settings',
+            child: Row(
+              children: [
+                Icon(Icons.settings_outlined,
+                    size: 16, color: AppColors.textPrimary),
+                SizedBox(width: 8),
+                Text(
+                  'Account & Settings',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
           const PopupMenuItem(
             value: 'logout',
             child: Row(

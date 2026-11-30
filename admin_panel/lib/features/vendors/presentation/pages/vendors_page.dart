@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import '../../../../core/rbac/permission_guard.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/admin_search_bar.dart';
 import '../../../../core/widgets/highlighted_text.dart';
@@ -184,13 +185,58 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
   }
 
   Future<void> _confirmDelete(Vendor vendor) async {
+    // Fetch active service count first so the warning is accurate.
+    final serviceCount = await ref
+        .read(vendorsRepositoryProvider)
+        .fetchVendorActiveServiceCount(vendor.id);
+    if (!mounted) return;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text('Delete Vendor'),
-        content: Text(
-          'Are you sure you want to delete "${vendor.businessName}"?\n\nThis action cannot be undone.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Are you sure you want to delete "${vendor.businessName}"?'),
+            if (serviceCount > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.error.withOpacity(0.3)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        color: AppColors.error, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'This vendor has $serviceCount active '
+                        '${serviceCount == 1 ? 'service' : 'services'} listed on the customer platform. '
+                        'Deleting will remove all of them from customers and assignment.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            const Text(
+              'The vendor will be removed and logged out, while all booking and financial history will be preserved.',
+              style: TextStyle(fontSize: 13),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -207,36 +253,13 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
     );
     if (confirmed != true) return;
     try {
-      final result = await ref
+      await ref
           .read(vendorsNotifierProvider.notifier)
           .deleteVendor(vendor.id);
       if (!mounted) return;
-      final action = result['action'] as String?;
-      if (action == 'archived') {
-        final reason = result['reason'] as String? ?? 'historical records';
-        showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
-            title: const Text('Vendor Archived'),
-            content: Text(
-              '"${vendor.businessName}" has been deactivated and hidden from all lists.\n\n'
-              'Historical records were preserved ($reason).',
-            ),
-            actions: [
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Vendor deleted')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Vendor deleted')),
+      );
     } catch (e) {
       if (mounted) {
         showDialog<void>(
@@ -256,6 +279,13 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
         );
       }
     }
+  }
+
+  Future<void> _openDeletedVendorsDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => _DeletedVendorsDialog(ref: ref),
+    );
   }
 
   Future<void> _toggle(Vendor vendor) async {
@@ -343,31 +373,61 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                     ],
                   ),
                   if (narrow) const SizedBox(height: 12) else const Spacer(),
-                  OutlinedButton.icon(
-                    onPressed: () => BulkUploadDialog.show(
-                      context,
-                      VendorBulkModule(),
-                      onComplete: () =>
-                          ref.read(vendorsNotifierProvider.notifier).refresh(),
+                  PermissionGuard(
+                    permission: 'vendor.delete',
+                    fallback: const SizedBox.shrink(),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: OutlinedButton.icon(
+                        onPressed: _openDeletedVendorsDialog,
+                        icon: const Icon(Icons.restore_from_trash_rounded,
+                            size: 16),
+                        label: const Text('Deleted Vendors'),
+                      ),
                     ),
-                    icon: const Icon(Icons.upload_file_rounded, size: 16),
-                    label: const Text('Bulk Upload'),
                   ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: _showMarkAllPreferredDialog,
-                    icon: const Icon(Icons.star_rounded, size: 16),
-                    label: const Text('Mark All Preferred'),
+                  PermissionGuard(
+                    permission: 'vendor.create',
+                    fallback: const SizedBox.shrink(),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: OutlinedButton.icon(
+                        onPressed: () => BulkUploadDialog.show(
+                          context,
+                          VendorBulkModule(),
+                          onComplete: () => ref
+                              .read(vendorsNotifierProvider.notifier)
+                              .refresh(),
+                        ),
+                        icon: const Icon(Icons.upload_file_rounded, size: 16),
+                        label: const Text('Bulk Upload'),
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: _openCreate,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Add Vendor'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 12),
+                  PermissionGuard(
+                    permission: 'vendor.update',
+                    fallback: const SizedBox.shrink(),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: OutlinedButton.icon(
+                        onPressed: _showMarkAllPreferredDialog,
+                        icon: const Icon(Icons.star_rounded, size: 16),
+                        label: const Text('Mark All Preferred'),
+                      ),
+                    ),
+                  ),
+                  PermissionGuard(
+                    permission: 'vendor.create',
+                    fallback: const SizedBox.shrink(),
+                    child: FilledButton.icon(
+                      onPressed: _openCreate,
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Add Vendor'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 12),
+                      ),
                     ),
                   ),
                 ],
@@ -884,33 +944,44 @@ class _VendorRow extends StatelessWidget {
           // Actions
           Expanded(
             flex: 2,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Transform.scale(
-                  scale: 0.8,
-                  child: Switch(
-                    value: vendor.isActive,
-                    onChanged: (_) => onToggle(),
-                    activeThumbColor: AppColors.success,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-                IconButton(
-                  onPressed: onViewDetails,
-                  icon: Icon(Icons.open_in_new_rounded,
-                      size: 16, color: AppColors.primary),
-                  tooltip: 'View Details',
-                  visualDensity: VisualDensity.compact,
-                ),
-                IconButton(
-                  onPressed: onDelete,
-                  icon: Icon(Icons.delete_outline_rounded,
-                      size: 16, color: AppColors.error),
-                  tooltip: 'Delete',
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
+            child: Consumer(
+              builder: (context, ref, _) {
+                final canUpdate =
+                    ref.watch(hasPermissionProvider('vendor.update'));
+                final canDelete =
+                    ref.watch(hasPermissionProvider('vendor.delete'));
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (canUpdate)
+                      Transform.scale(
+                        scale: 0.8,
+                        child: Switch(
+                          value: vendor.isActive,
+                          onChanged: (_) => onToggle(),
+                          activeThumbColor: AppColors.success,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                    IconButton(
+                      onPressed: onViewDetails,
+                      icon: Icon(Icons.open_in_new_rounded,
+                          size: 16, color: AppColors.primary),
+                      tooltip: 'View Details',
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    if (canDelete)
+                      IconButton(
+                        onPressed: onDelete,
+                        icon: Icon(Icons.delete_outline_rounded,
+                            size: 16, color: AppColors.error),
+                        tooltip: 'Delete',
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -1111,6 +1182,174 @@ class _VendorTierPill extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DeletedVendorsDialog extends StatefulWidget {
+  final WidgetRef ref;
+  const _DeletedVendorsDialog({required this.ref});
+
+  @override
+  State<_DeletedVendorsDialog> createState() => _DeletedVendorsDialogState();
+}
+
+class _DeletedVendorsDialogState extends State<_DeletedVendorsDialog> {
+  List<Map<String, dynamic>>? _deletedVendors;
+  String? _error;
+  bool _loading = true;
+  String? _reactivatingId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final rows = await widget.ref
+          .read(vendorsRepositoryProvider)
+          .fetchDeletedVendors();
+      if (mounted) {
+        setState(() {
+          _deletedVendors = rows;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _reactivate(Map<String, dynamic> row) async {
+    final id = row['id'] as String;
+    final name = (row['business_name'] as String?)?.isNotEmpty == true
+        ? row['business_name'] as String
+        : (row['phone'] as String? ?? 'Vendor');
+    setState(() => _reactivatingId = id);
+    try {
+      await widget.ref
+          .read(vendorsNotifierProvider.notifier)
+          .reactivateVendor(id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('"$name" has been reactivated.')),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _reactivatingId = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Reactivation failed: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _reactivatingId = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('dd MMM yyyy, hh:mm a');
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      title: const Text('Deleted Vendors'),
+      content: SizedBox(
+        width: 560,
+        height: 400,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+                ? Center(
+                    child: Text(
+                      'Failed to load deleted vendors:\n$_error',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.error),
+                    ),
+                  )
+                : (_deletedVendors == null || _deletedVendors!.isEmpty)
+                    ? Center(
+                        child: Text(
+                          'No deleted vendors.',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: _deletedVendors!.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (ctx, i) {
+                          final r = _deletedVendors![i];
+                          final id = r['id'] as String;
+                          final name =
+                              (r['business_name'] as String?)?.isNotEmpty == true
+                                  ? r['business_name'] as String
+                                  : 'Unnamed Vendor';
+                          final phone = r['phone'] as String? ?? '';
+                          final vNum = r['vendor_number'] as String? ?? '';
+                          final deletedAtRaw = r['deleted_at'] as String?;
+                          final deletedAt = deletedAtRaw != null
+                              ? DateTime.tryParse(deletedAtRaw)?.toLocal()
+                              : null;
+                          final isBusy = _reactivatingId == id;
+
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            title: Text(
+                              vNum.isNotEmpty ? '$name ($vNum)' : name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              [
+                                if (phone.isNotEmpty) phone,
+                                if (deletedAt != null)
+                                  'Deleted ${fmt.format(deletedAt)}',
+                              ].join(' • '),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            trailing: FilledButton.icon(
+                              onPressed: isBusy ? null : () => _reactivate(r),
+                              icon: isBusy
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.restore_rounded, size: 16),
+                              label: const Text('Reactivate'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.success,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
         ),
       ],
     );

@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/clickable.dart';
-import '../../../../core/screens/map_picker_screen.dart';
 import '../../../../core/services/nominatim_service.dart';
-import '../../../../core/services/pin_code_service.dart';
 import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../../serving_areas/presentation/providers/serving_areas_provider.dart';
 import '../../../serving_areas/presentation/widgets/serving_areas_selector.dart';
@@ -27,19 +26,20 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   late final TextEditingController _businessNameCtrl;
   late final TextEditingController _ownerNameCtrl;
   late final TextEditingController _emailCtrl;
-  late final TextEditingController _cityCtrl;
   late final TextEditingController _addressCtrl;
-  late final TextEditingController _pincodeCtrl;
 
   double? _latitude;
   double? _longitude;
+  String? _city;
   bool _isLocating = false;
   String? _locationError;
 
-  PinLookupStatus _pinStatus = PinLookupStatus.idle;
-  final _pinCtrl = PinLookupController();
+  // Map picker state
+  bool _showMapPicker = false;
+  LatLng _mapCenter = const LatLng(17.3850, 78.4867);
+  double _mapZoom = 13.0;
+  bool _isConfirmingMap = false;
 
-  // Serving-area selection — seeded once from server, persisted on submit.
   bool _areasInitialized = false;
   Set<String> _selectedAreaIds = {};
   bool _savingAreas = false;
@@ -62,74 +62,19 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     _ownerNameCtrl =
         TextEditingController(text: widget.profile.ownerName ?? '');
     _emailCtrl = TextEditingController(text: widget.profile.email ?? '');
-    _cityCtrl = TextEditingController(text: widget.profile.city ?? '');
     _addressCtrl = TextEditingController(text: widget.profile.address ?? '');
     _latitude = widget.profile.latitude;
     _longitude = widget.profile.longitude;
-    _pincodeCtrl = TextEditingController();
-    _pincodeCtrl.addListener(_onPincodeChanged);
+    _city = widget.profile.city;
   }
 
   @override
   void dispose() {
-    _pinCtrl.dispose();
     _businessNameCtrl.dispose();
     _ownerNameCtrl.dispose();
     _emailCtrl.dispose();
-    _cityCtrl.dispose();
     _addressCtrl.dispose();
-    _pincodeCtrl.dispose();
     super.dispose();
-  }
-
-  void _onPincodeChanged() {
-    _pinCtrl.onPinChanged(
-      _pincodeCtrl.text.trim(),
-      isMounted: () => mounted,
-      onPinActive: () {
-        if (!mounted) return;
-        setState(() {
-          _pinStatus = PinLookupStatus.loading;
-          _clearPinFilledFields();
-        });
-      },
-      onResult: (result, lat, lng) {
-        if (!mounted) return;
-        setState(() {
-          _pinStatus = PinLookupStatus.found;
-          _cityCtrl.text = result.district;
-          if (lat != null && lng != null) {
-            _latitude = lat;
-            _longitude = lng;
-          }
-        });
-      },
-      onFailed: () {
-        if (!mounted) return;
-        setState(() => _pinStatus = PinLookupStatus.notFound);
-      },
-      onIdle: () {
-        if (!mounted) return;
-        setState(() {
-          _pinStatus = PinLookupStatus.idle;
-          _clearPinFilledFields();
-        });
-      },
-    );
-  }
-
-  void _clearPinFilledFields() {
-    final fc = _pinCtrl.lastFilledCity;
-    final fLat = _pinCtrl.lastFilledLat;
-    final fLng = _pinCtrl.lastFilledLng;
-    if (fc != null && _cityCtrl.text.trim() == fc.trim()) {
-      _cityCtrl.text = '';
-    }
-    if (fLat != null && fLng != null &&
-        _latitude == fLat && _longitude == fLng) {
-      _latitude = null;
-      _longitude = null;
-    }
   }
 
   Future<void> _useCurrentLocation() async {
@@ -163,21 +108,25 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         locationSettings:
             const LocationSettings(accuracy: LocationAccuracy.high),
       ).timeout(const Duration(seconds: 10));
+
+      String? resolvedCity;
       try {
         final addr = await NominatimService()
             .reverseGeocode(pos.latitude, pos.longitude);
-        if (addr.city?.isNotEmpty ?? false) {
-          _cityCtrl.text = addr.city!;
-        }
-        if (addr.line1?.isNotEmpty ?? false) {
-          _addressCtrl.text = addr.line1!;
-        }
+        resolvedCity = addr.city;
+        final parts = <String>[
+          if (addr.line1?.isNotEmpty ?? false) addr.line1!,
+          if (addr.city?.isNotEmpty ?? false) addr.city!,
+        ];
+        if (parts.isNotEmpty) _addressCtrl.text = parts.join(', ');
       } catch (_) {
-        // Geocoding failed — coordinates still captured, fill fields manually
+        // Geocoding failed — coordinates still captured
       }
+
       setState(() {
         _latitude = pos.latitude;
         _longitude = pos.longitude;
+        _city = resolvedCity ?? _city;
         _locationError = null;
       });
     } on TimeoutException {
@@ -193,24 +142,48 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     }
   }
 
-  Future<void> _pickOnMap() async {
-    final result = await Navigator.of(context).push<MapPickerResult>(
-      MaterialPageRoute(
-        builder: (_) => MapPickerScreen(
-          initialLatitude: _latitude,
-          initialLongitude: _longitude,
-        ),
-        fullscreenDialog: true,
-      ),
-    );
-    if (result == null || !mounted) return;
+  void _openMapPicker() {
     setState(() {
-      _locationError = null;
-      _latitude = result.latitude;
-      _longitude = result.longitude;
-      if (result.line1?.isNotEmpty ?? false) _addressCtrl.text = result.line1!;
-      if (result.city?.isNotEmpty ?? false) _cityCtrl.text = result.city!;
+      _showMapPicker = true;
+      if (_latitude != null && _longitude != null) {
+        _mapCenter = LatLng(_latitude!, _longitude!);
+        _mapZoom = 15.0;
+      } else {
+        _mapCenter = const LatLng(17.3850, 78.4867);
+        _mapZoom = 13.0;
+      }
     });
+  }
+
+  Future<void> _confirmMapPicker() async {
+    setState(() => _isConfirmingMap = true);
+    try {
+      final addr = await NominatimService()
+          .reverseGeocode(_mapCenter.latitude, _mapCenter.longitude);
+      if (!mounted) return;
+      final parts = <String>[
+        if (addr.line1?.isNotEmpty ?? false) addr.line1!,
+        if (addr.city?.isNotEmpty ?? false) addr.city!,
+      ];
+      setState(() {
+        _latitude = _mapCenter.latitude;
+        _longitude = _mapCenter.longitude;
+        _city = addr.city ?? _city;
+        _locationError = null;
+        if (parts.isNotEmpty) _addressCtrl.text = parts.join(', ');
+        _showMapPicker = false;
+        _isConfirmingMap = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _latitude = _mapCenter.latitude;
+        _longitude = _mapCenter.longitude;
+        _locationError = null;
+        _showMapPicker = false;
+        _isConfirmingMap = false;
+      });
+    }
   }
 
   Future<void> _submit() async {
@@ -218,7 +191,6 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     final user = ref.read(currentVendorUserProvider);
     if (user == null) return;
 
-    // 1. Persist serving-area assignments first.
     setState(() => _savingAreas = true);
     try {
       await ref.read(servingAreasDatasourceProvider).syncAssignments(
@@ -241,7 +213,6 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     }
     if (mounted) setState(() => _savingAreas = false);
 
-    // 2. Persist profile fields (ref.listen handles success/pop).
     if (!mounted) return;
     ref.read(editProfileProvider.notifier).save(
       phone: user.phone,
@@ -249,8 +220,8 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         'business_name': _businessNameCtrl.text.trim(),
         'owner_name': _ownerNameCtrl.text.trim(),
         'email': _emailCtrl.text.trim(),
-        'city': _cityCtrl.text.trim(),
         'address': _addressCtrl.text.trim(),
+        'city': _city ?? '',
         'updated_at': DateTime.now().toIso8601String(),
         'latitude': ?_latitude,
         'longitude': ?_longitude,
@@ -282,7 +253,6 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
       }
     });
 
-    // Seed _selectedAreaIds once from server — post-frame to avoid setState-in-build.
     ref
         .watch(vendorAssignedAreaIdsProvider(widget.profile.id))
         .whenData((ids) {
@@ -297,212 +267,323 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     final isSaving =
         ref.watch(editProfileProvider).isLoading || _savingAreas;
 
-    return AbsorbPointer(
-      absorbing: isSaving,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-                _buildField(
-                  controller: _businessNameCtrl,
-                  label: 'Business Name',
-                  icon: Icons.store_outlined,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Business name is required'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                _buildField(
-                  controller: _ownerNameCtrl,
-                  label: 'Owner Name',
-                  icon: Icons.person_outline_rounded,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Owner name is required'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                _buildField(
-                  controller: _emailCtrl,
-                  label: 'Email',
-                  icon: Icons.email_outlined,
-                  keyboardType: TextInputType.emailAddress,
-                  validator: _validateEmail,
-                ),
-                const SizedBox(height: 16),
-                _buildField(
-                  controller: _cityCtrl,
-                  label: 'City',
-                  icon: Icons.location_city_outlined,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'City is required'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                _buildField(
-                  controller: _addressCtrl,
-                  label: 'Business Address',
-                  icon: Icons.place_outlined,
-                  maxLines: 3,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Business address is required'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _pincodeCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
-                  decoration: InputDecoration(
-                    labelText: 'PIN Code',
-                    hintText: 'e.g. 500072',
-                    prefixIcon: const Icon(Icons.pin_drop_outlined),
-                    helperText: 'Auto-fills city from India Post',
-                    suffixIcon: switch (_pinStatus) {
-                      PinLookupStatus.loading => const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                      PinLookupStatus.found => const Icon(
-                        Icons.check_circle_rounded,
-                        color: Color(0xFF2E7D32),
-                        size: 20,
-                      ),
-                      PinLookupStatus.notFound => const Icon(
-                        Icons.error_outline_rounded,
-                        color: AppColors.error,
-                        size: 20,
-                      ),
-                      _ => null,
-                    },
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    filled: true,
-                    fillColor: AppColors.background,
+    return Stack(
+      children: [
+        AbsorbPointer(
+          absorbing: isSaving || _showMapPicker,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildField(
+                    controller: _businessNameCtrl,
+                    label: 'Business Name',
+                    icon: Icons.store_outlined,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Business name is required'
+                        : null,
                   ),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 16),
+                  _buildField(
+                    controller: _ownerNameCtrl,
+                    label: 'Owner Name',
+                    icon: Icons.person_outline_rounded,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Owner name is required'
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildField(
+                    controller: _emailCtrl,
+                    label: 'Email',
+                    icon: Icons.email_outlined,
+                    keyboardType: TextInputType.emailAddress,
+                    validator: _validateEmail,
+                  ),
+                  const SizedBox(height: 16),
 
-                // Location buttons row
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: (_isLocating || isSaving)
-                            ? null
-                            : _useCurrentLocation,
-                        icon: _isLocating
-                            ? const SizedBox.square(
-                                dimension: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation(
-                                      AppColors.primary),
-                                ),
-                              )
-                            : const Icon(Icons.my_location_rounded, size: 16),
-                        label: Text(
-                          _isLocating ? 'Locating…' : 'Use My Location',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: isSaving ? null : _pickOnMap,
-                        icon: const Icon(Icons.map_outlined, size: 16),
-                        label: const Text(
-                          'Pick on Map',
-                          style: TextStyle(fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_locationError != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _locationError!,
-                    style: TextStyle(fontSize: 12, color: AppColors.error),
-                  ),
-                ],
-                if (_latitude != null && _longitude != null) ...[
-                  const SizedBox(height: 6),
+                  // Location buttons row
                   Row(
                     children: [
-                      const Icon(Icons.check_circle_outline_rounded,
-                          size: 13, color: Color(0xFF2E7D32)),
-                      const SizedBox(width: 4),
                       Expanded(
-                        child: Text(
-                          'Location pinned  '
-                          '(${_latitude!.toStringAsFixed(5)}, '
-                          '${_longitude!.toStringAsFixed(5)})',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF2E7D32),
-                            fontWeight: FontWeight.w500,
+                        child: OutlinedButton.icon(
+                          onPressed: (_isLocating || isSaving)
+                              ? null
+                              : _useCurrentLocation,
+                          icon: _isLocating
+                              ? const SizedBox.square(
+                                  dimension: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation(
+                                        AppColors.primary),
+                                  ),
+                                )
+                              : const Icon(Icons.my_location_rounded, size: 16),
+                          label: Text(
+                            _isLocating ? 'Locating…' : 'Use My Location',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
                         ),
                       ),
-                      Clickable(
-                        onTap: () => setState(() {
-                          _latitude = null;
-                          _longitude = null;
-                        }),
-                        child: Icon(Icons.close_rounded,
-                            size: 14, color: AppColors.textSecondary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: isSaving ? null : _openMapPicker,
+                          icon: const Icon(Icons.map_outlined, size: 16),
+                          label: const Text(
+                            'Pick on Map',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ],
-                const SizedBox(height: 20),
-
-                // Serving Areas — admin-controlled zones the vendor selects
-                ServingAreasSelector(
-                  selected: _selectedAreaIds,
-                  onToggle: _toggleArea,
-                ),
-
-                const SizedBox(height: 32),
-                FilledButton.icon(
-                  onPressed: isSaving ? null : _submit,
-                  icon: isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
+                  if (_locationError != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _locationError!,
+                      style: TextStyle(fontSize: 12, color: AppColors.error),
+                    ),
+                  ],
+                  if (_latitude != null && _longitude != null) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(Icons.check_circle_outline_rounded,
+                            size: 13, color: Color(0xFF2E7D32)),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            'Location pinned  '
+                            '(${_latitude!.toStringAsFixed(5)}, '
+                            '${_longitude!.toStringAsFixed(5)})',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF2E7D32),
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: Text(isSaving ? 'Saving…' : 'Save Changes'),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        Clickable(
+                          onTap: () => setState(() {
+                            _latitude = null;
+                            _longitude = null;
+                          }),
+                          child: Icon(Icons.close_rounded,
+                              size: 14, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  _buildField(
+                    controller: _addressCtrl,
+                    label: 'Business Address',
+                    icon: Icons.place_outlined,
+                    maxLines: 3,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Business address is required'
+                        : null,
                   ),
-                ),
-                const SizedBox(height: 24),
-              ],
+                  const SizedBox(height: 20),
+
+                  ServingAreasSelector(
+                    selected: _selectedAreaIds,
+                    onToggle: _toggleArea,
+                  ),
+
+                  const SizedBox(height: 32),
+                  FilledButton.icon(
+                    onPressed: isSaving ? null : _submit,
+                    icon: isSaving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: Text(isSaving ? 'Saving…' : 'Save Changes'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
           ),
         ),
-      );
+
+        // Floating map picker overlay
+        if (_showMapPicker)
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () => setState(() => _showMapPicker = false),
+              child: Container(
+                color: Colors.black.withValues(alpha: 0.45),
+                child: Center(
+                  child: GestureDetector(
+                    onTap: () {}, // absorb taps inside the card
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 32),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 20,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: _buildMapPickerCard(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildMapPickerCard() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Header
+        Container(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: Border(
+                bottom: BorderSide(color: AppColors.border, width: 1)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.map_outlined, size: 18, color: AppColors.primary),
+              const SizedBox(width: 8),
+              const Text(
+                'Pick Location',
+                style: TextStyle(
+                    fontWeight: FontWeight.w600, fontSize: 15),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: () => setState(() => _showMapPicker = false),
+                child: const Icon(Icons.close_rounded,
+                    size: 20, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+
+        // Map
+        SizedBox(
+          height: 320,
+          child: Stack(
+            children: [
+              FlutterMap(
+                options: MapOptions(
+                  initialCenter: _mapCenter,
+                  initialZoom: _mapZoom,
+                  interactionOptions: const InteractionOptions(
+                    flags: InteractiveFlag.all,
+                  ),
+                  onPositionChanged: (camera, _) {
+                    if (mounted) {
+                      setState(() => _mapCenter = camera.center);
+                    }
+                  },
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.dodo.vendor_app',
+                  ),
+                ],
+              ),
+              // Crosshair pin
+              const IgnorePointer(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.location_pin,
+                          size: 40, color: AppColors.primary),
+                      SizedBox(height: 20),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Bottom bar
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border:
+                Border(top: BorderSide(color: AppColors.border, width: 1)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${_mapCenter.latitude.toStringAsFixed(5)},  '
+                '${_mapCenter.longitude.toStringAsFixed(5)}',
+                style: const TextStyle(
+                    fontSize: 11, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Drag map to position the pin',
+                style: TextStyle(
+                    fontSize: 11, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 10),
+              FilledButton(
+                onPressed: _isConfirmingMap ? null : _confirmMapPicker,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                  backgroundColor: AppColors.primary,
+                ),
+                child: _isConfirmingMap
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text(
+                        'Confirm Location',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildField({

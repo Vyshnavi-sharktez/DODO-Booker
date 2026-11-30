@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -13,24 +13,9 @@ import '../../profile/screens/privacy_policy_screen.dart';
 
 /// Site-wide footer with brand, navigation links, download buttons, and social icons.
 class FooterSection extends StatelessWidget {
-  const FooterSection({super.key});
+  const FooterSection({super.key, this.config});
 
-  static const _websiteUrl = ContactScreen.websiteUrl;
-  static const _supportEmail = ContactScreen.supportEmail;
-  static const _supportPhone = ContactScreen.supportPhone;
-
-  static const _googlePlayUrl =
-      'https://play.google.com/store/apps/details?id=com.example.customer_app';
-  static const _appStoreUrl =
-      'https://apps.apple.com/app/dodo-booker/id000000000';
-
-  static const _socialLinks = [
-    _SocialLink('Facebook', Icons.public_rounded, 'https://facebook.com/dodobooker'),
-    _SocialLink('Instagram', Icons.camera_alt_outlined, 'https://instagram.com/dodobooker'),
-    _SocialLink('X (Twitter)', Icons.alternate_email_rounded, 'https://twitter.com/dodobooker'),
-    _SocialLink('LinkedIn', Icons.work_outline_rounded, 'https://linkedin.com/company/dodobooker'),
-    _SocialLink('YouTube', Icons.play_circle_outline_rounded, 'https://youtube.com/@dodobooker'),
-  ];
+  final Map<String, dynamic>? config;
 
   static Future<void> openExternalUrl(
     BuildContext context,
@@ -84,9 +69,14 @@ class FooterSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final urls = _FooterUrls.fromConfig(config);
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 1024;
     final isTablet = width >= 768;
+    final rawCopyright = (config?['copyright_text'] as String?)?.trim();
+    final copyright = (rawCopyright != null && rawCopyright.isNotEmpty)
+        ? rawCopyright
+        : '© ${DateTime.now().year} DODO Booker. All rights reserved.';
 
     return ColoredBox(
       color: const Color(0xFF111111),
@@ -96,8 +86,8 @@ class FooterSection extends StatelessWidget {
           // ── Top banner ────────────────────────────────────────────────
           _FooterTopBanner(
             isDesktop: isDesktop,
-            onGooglePlay: () => openExternalUrl(context, _googlePlayUrl),
-            onAppStore: () => openExternalUrl(context, _appStoreUrl),
+            onGooglePlay: () => openExternalUrl(context, urls.googlePlayUrl),
+            onAppStore: () => openExternalUrl(context, urls.appStoreUrl),
           ),
 
           Padding(
@@ -106,10 +96,10 @@ class FooterSection extends StatelessWidget {
               vertical: isDesktop ? 52 : 36,
             ),
             child: isDesktop
-                ? _DesktopLayout(onLink: (action) => action(context))
+                ? _DesktopLayout(urls: urls, onLink: (action) => action(context))
                 : isTablet
-                    ? _TabletLayout(onLink: (action) => action(context))
-                    : _MobileLayout(onLink: (action) => action(context)),
+                    ? _TabletLayout(urls: urls, onLink: (action) => action(context))
+                    : _MobileLayout(urls: urls, onLink: (action) => action(context)),
           ),
           Container(
             padding: EdgeInsets.symmetric(
@@ -122,7 +112,7 @@ class FooterSection extends StatelessWidget {
               ),
             ),
             child: Text(
-              '© ${DateTime.now().year} DODO Booker. All rights reserved.',
+              copyright,
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 fontSize: 12,
@@ -347,8 +337,9 @@ class _BannerStoreButtonState extends State<_BannerStoreButton> {
 typedef _FooterAction = void Function(BuildContext context);
 
 class _DesktopLayout extends StatelessWidget {
-  const _DesktopLayout({required this.onLink});
+  const _DesktopLayout({required this.urls, required this.onLink});
 
+  final _FooterUrls urls;
   final void Function(_FooterAction action) onLink;
 
   @override
@@ -356,7 +347,7 @@ class _DesktopLayout extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(flex: 3, child: _BrandColumn(onLink: onLink)),
+        Expanded(flex: 3, child: _BrandColumn(urls: urls, onLink: onLink)),
         const SizedBox(width: 32),
         Expanded(
           flex: 2,
@@ -377,22 +368,7 @@ class _DesktopLayout extends StatelessWidget {
           flex: 2,
           child: _LinkColumn(
             title: 'Help & Legal',
-            links: [
-              _FooterLinkData('Help & Support', (context) => FooterSection.openRoute(context, AppRoutes.help)),
-              _FooterLinkData('Privacy Policy', (context) => FooterSection.openInternalPage(
-                    context,
-                    title: 'Privacy Policy',
-                    modal: const PrivacyPolicyScreen(inModal: true),
-                    screen: const PrivacyPolicyScreen(),
-                  )),
-              _FooterLinkData('Terms & Conditions', (context) => FooterSection.openInternalPage(
-                    context,
-                    title: 'Terms & Conditions',
-                    modal: const TermsScreen(inModal: true),
-                    screen: const TermsScreen(),
-                  )),
-              _FooterLinkData('Refund Policy', (context) => FooterSection.openRoute(context, AppRoutes.refundPolicy)),
-            ],
+            links: _helpLegalLinks,
             onLink: onLink,
           ),
         ),
@@ -402,9 +378,9 @@ class _DesktopLayout extends StatelessWidget {
             title: 'Contact Us',
             links: [
               _FooterLinkData('Contact Page', (context) => FooterSection.openRoute(context, AppRoutes.contact)),
-              _FooterLinkData(FooterSection._supportEmail, (context) => FooterSection.openEmail(context, FooterSection._supportEmail)),
-              _FooterLinkData(FooterSection._supportPhone, (context) => FooterSection.openPhone(context, FooterSection._supportPhone)),
-              _FooterLinkData('Visit Website', (context) => FooterSection.openExternalUrl(context, FooterSection._websiteUrl)),
+              _FooterLinkData(urls.supportEmail, (context) => FooterSection.openEmail(context, urls.supportEmail)),
+              _FooterLinkData(urls.supportPhone, (context) => FooterSection.openPhone(context, urls.supportPhone)),
+              _FooterLinkData('Visit Website', (context) => FooterSection.openExternalUrl(context, urls.websiteUrl)),
             ],
             onLink: onLink,
           ),
@@ -415,8 +391,9 @@ class _DesktopLayout extends StatelessWidget {
 }
 
 class _TabletLayout extends StatelessWidget {
-  const _TabletLayout({required this.onLink});
+  const _TabletLayout({required this.urls, required this.onLink});
 
+  final _FooterUrls urls;
   final void Function(_FooterAction action) onLink;
 
   @override
@@ -424,7 +401,7 @@ class _TabletLayout extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _BrandColumn(onLink: onLink, centered: true),
+        _BrandColumn(urls: urls, onLink: onLink, centered: true),
         const SizedBox(height: 32),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -453,7 +430,12 @@ class _TabletLayout extends StatelessWidget {
             Expanded(
               child: _LinkColumn(
                 title: 'Contact Us',
-                links: _contactLinks,
+                links: [
+                  _FooterLinkData('Contact Page', (context) => FooterSection.openRoute(context, AppRoutes.contact)),
+                  _FooterLinkData(urls.supportEmail, (context) => FooterSection.openEmail(context, urls.supportEmail)),
+                  _FooterLinkData(urls.supportPhone, (context) => FooterSection.openPhone(context, urls.supportPhone)),
+                  _FooterLinkData('Visit Website', (context) => FooterSection.openExternalUrl(context, urls.websiteUrl)),
+                ],
                 onLink: onLink,
               ),
             ),
@@ -465,8 +447,9 @@ class _TabletLayout extends StatelessWidget {
 }
 
 class _MobileLayout extends StatelessWidget {
-  const _MobileLayout({required this.onLink});
+  const _MobileLayout({required this.urls, required this.onLink});
 
+  final _FooterUrls urls;
   final void Function(_FooterAction action) onLink;
 
   @override
@@ -474,7 +457,7 @@ class _MobileLayout extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _BrandColumn(onLink: onLink, centered: true),
+        _BrandColumn(urls: urls, onLink: onLink, centered: true),
         const SizedBox(height: 28),
         _LinkColumn(
           title: 'About Us',
@@ -497,7 +480,12 @@ class _MobileLayout extends StatelessWidget {
         const SizedBox(height: 20),
         _LinkColumn(
           title: 'Contact Us',
-          links: _contactLinks,
+          links: [
+            _FooterLinkData('Contact Page', (context) => FooterSection.openRoute(context, AppRoutes.contact)),
+            _FooterLinkData(urls.supportEmail, (context) => FooterSection.openEmail(context, urls.supportEmail)),
+            _FooterLinkData(urls.supportPhone, (context) => FooterSection.openPhone(context, urls.supportPhone)),
+            _FooterLinkData('Visit Website', (context) => FooterSection.openExternalUrl(context, urls.websiteUrl)),
+          ],
           onLink: onLink,
         ),
       ],
@@ -510,13 +498,6 @@ const _helpLegalLinks = [
   _FooterLinkData('Privacy Policy', _openPrivacy),
   _FooterLinkData('Terms & Conditions', _openTerms),
   _FooterLinkData('Refund Policy', _openRefund),
-];
-
-const _contactLinks = [
-  _FooterLinkData('Contact Page', _openContact),
-  _FooterLinkData(FooterSection._supportEmail, _openSupportEmail),
-  _FooterLinkData(FooterSection._supportPhone, _openSupportPhone),
-  _FooterLinkData('Visit Website', _openWebsite),
 ];
 
 void _openHelp(BuildContext context) =>
@@ -539,24 +520,14 @@ void _openTerms(BuildContext context) => FooterSection.openInternalPage(
 void _openRefund(BuildContext context) =>
     FooterSection.openRoute(context, AppRoutes.refundPolicy);
 
-void _openContact(BuildContext context) =>
-    FooterSection.openRoute(context, AppRoutes.contact);
-
-void _openSupportEmail(BuildContext context) =>
-    FooterSection.openEmail(context, FooterSection._supportEmail);
-
-void _openSupportPhone(BuildContext context) =>
-    FooterSection.openPhone(context, FooterSection._supportPhone);
-
-void _openWebsite(BuildContext context) =>
-    FooterSection.openExternalUrl(context, FooterSection._websiteUrl);
-
 class _BrandColumn extends StatelessWidget {
   const _BrandColumn({
+    required this.urls,
     required this.onLink,
     this.centered = false,
   });
 
+  final _FooterUrls urls;
   final void Function(_FooterAction action) onLink;
   final bool centered;
 
@@ -603,20 +574,20 @@ class _BrandColumn extends StatelessWidget {
               label: 'Google Play',
               icon: Icons.android_rounded,
               onTap: () => onLink(
-                (ctx) => FooterSection.openExternalUrl(ctx, FooterSection._googlePlayUrl),
+                (ctx) => FooterSection.openExternalUrl(ctx, urls.googlePlayUrl),
               ),
             ),
             _DownloadButton(
               label: 'App Store',
               icon: Icons.phone_iphone_rounded,
               onTap: () => onLink(
-                (ctx) => FooterSection.openExternalUrl(ctx, FooterSection._appStoreUrl),
+                (ctx) => FooterSection.openExternalUrl(ctx, urls.appStoreUrl),
               ),
             ),
           ],
         ),
         const SizedBox(height: 20),
-        _SocialRow(onLink: onLink, centered: centered),
+        _SocialRow(urls: urls, onLink: onLink, centered: centered),
       ],
     );
   }
@@ -761,8 +732,13 @@ class _DownloadButtonState extends State<_DownloadButton> {
 }
 
 class _SocialRow extends StatelessWidget {
-  const _SocialRow({required this.onLink, this.centered = false});
+  const _SocialRow({
+    required this.urls,
+    required this.onLink,
+    this.centered = false,
+  });
 
+  final _FooterUrls urls;
   final void Function(_FooterAction action) onLink;
   final bool centered;
 
@@ -773,7 +749,7 @@ class _SocialRow extends StatelessWidget {
       spacing: 10,
       runSpacing: 10,
       children: [
-        for (final social in FooterSection._socialLinks)
+        for (final social in urls.socialLinks)
           _SocialIconButton(
             tooltip: social.label,
             icon: social.icon,
@@ -851,4 +827,57 @@ class _SocialLink {
   const _SocialLink(this.label, this.icon, this.url);
 }
 
+class _FooterUrls {
+  final String supportEmail;
+  final String supportPhone;
+  final String websiteUrl;
+  final String googlePlayUrl;
+  final String appStoreUrl;
+  final String facebookUrl;
+  final String instagramUrl;
+  final String twitterUrl;
+  final String linkedinUrl;
+  final String youtubeUrl;
 
+  const _FooterUrls({
+    required this.supportEmail,
+    required this.supportPhone,
+    required this.websiteUrl,
+    required this.googlePlayUrl,
+    required this.appStoreUrl,
+    required this.facebookUrl,
+    required this.instagramUrl,
+    required this.twitterUrl,
+    required this.linkedinUrl,
+    required this.youtubeUrl,
+  });
+
+  factory _FooterUrls.fromConfig(Map<String, dynamic>? config) {
+    String v(String key, String fallback) {
+      final val = config?[key] as String?;
+      return (val != null && val.trim().isNotEmpty) ? val.trim() : fallback;
+    }
+    return _FooterUrls(
+      supportEmail: v('support_email', ContactScreen.supportEmail),
+      supportPhone: v('support_phone', ContactScreen.supportPhone),
+      websiteUrl: v('website_url', ContactScreen.websiteUrl),
+      googlePlayUrl: v('google_play_url',
+          'https://play.google.com/store/apps/details?id=com.example.customer_app'),
+      appStoreUrl: v('app_store_url',
+          'https://apps.apple.com/app/dodo-booker/id000000000'),
+      facebookUrl: v('facebook_url', 'https://facebook.com/dodobooker'),
+      instagramUrl: v('instagram_url', 'https://instagram.com/dodobooker'),
+      twitterUrl: v('twitter_url', 'https://twitter.com/dodobooker'),
+      linkedinUrl: v('linkedin_url', 'https://linkedin.com/company/dodobooker'),
+      youtubeUrl: v('youtube_url', 'https://youtube.com/@dodobooker'),
+    );
+  }
+
+  List<_SocialLink> get socialLinks => [
+        _SocialLink('Facebook', Icons.public_rounded, facebookUrl),
+        _SocialLink('Instagram', Icons.camera_alt_outlined, instagramUrl),
+        _SocialLink('X (Twitter)', Icons.alternate_email_rounded, twitterUrl),
+        _SocialLink('LinkedIn', Icons.work_outline_rounded, linkedinUrl),
+        _SocialLink('YouTube', Icons.play_circle_outline_rounded, youtubeUrl),
+      ];
+}

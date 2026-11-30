@@ -1,4 +1,4 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +11,9 @@ import '../../../core/widgets/app_header.dart';
 import '../../cart/providers/cart_provider.dart';
 import '../../profile/utils/profile_launcher.dart';
 import '../models/vcs_vendor_model.dart';
+import '../providers/vcs_hierarchical_filter.dart';
 import '../providers/vcs_providers.dart';
+import '../widgets/hierarchical_filter_panel.dart';
 
 class VendorListScreen extends ConsumerStatefulWidget {
   const VendorListScreen({
@@ -31,6 +33,20 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
   final Set<String> _selectedServiceNames = {};
   int? _minDiscount;
   RangeValues? _selectedPriceRange;
+  bool _didSeedInitialCategory = false;
+
+  static String _norm(String s) =>
+      s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.categoryName.trim();
+    if (initial.isNotEmpty && initial.toLowerCase() != 'vendors') {
+      _selectedServiceNames.add(initial);
+      _didSeedInitialCategory = true;
+    }
+  }
 
   void _clearAll() => setState(() {
         _selectedServiceNames.clear();
@@ -38,7 +54,7 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
         _selectedPriceRange = null;
       });
 
-  static (double, double) _sliderBounds(VcsCategoryFilterData? filterData) {
+  static (double, double) _sliderBounds(VcsHierarchicalFilterData? filterData) {
     final rawMin = filterData?.minPrice;
     final rawMax = filterData?.maxPrice;
     if (rawMin == null || rawMax == null) return (0.0, 1000.0);
@@ -48,7 +64,7 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
   }
 
   static bool _isPriceFilterActive(
-    VcsCategoryFilterData? filterData,
+    VcsHierarchicalFilterData? filterData,
     RangeValues? range,
   ) {
     if (range == null ||
@@ -74,33 +90,64 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
     return RangeValues(s, e);
   }
 
-  int _activeFilterCount(VcsCategoryFilterData? filterData) =>
+  int _activeFilterCount(VcsHierarchicalFilterData? filterData) =>
       _selectedServiceNames.length +
       (_minDiscount != null ? 1 : 0) +
       (_isPriceFilterActive(filterData, _selectedPriceRange) ? 1 : 0);
 
+  void _toggleServiceName(
+      String name, VcsHierarchicalFilterData? hierarchyData) {
+    setState(() {
+      final normName = _norm(name);
+      final hadMatch =
+          _selectedServiceNames.any((s) => _norm(s) == normName);
+      if (hadMatch) {
+        _selectedServiceNames.removeWhere((s) => _norm(s) == normName);
+      } else {
+        _selectedServiceNames.add(name);
+        if (hierarchyData != null) {
+          final rootNode = hierarchyData.roots.entries
+              .where((e) => _norm(e.key) == normName)
+              .map((e) => e.value)
+              .firstOrNull;
+          if (rootNode != null) {
+            // Root selected — remove any selected subcats under it
+            for (final sub in rootNode.children.keys) {
+              _selectedServiceNames.removeWhere((s) => _norm(s) == _norm(sub));
+            }
+          } else {
+            // Subcat selected — deselect its parent root if it was selected
+            for (final entry in hierarchyData.roots.entries) {
+              if (entry.value.children.keys.any((k) => _norm(k) == normName)) {
+                _selectedServiceNames
+                    .removeWhere((s) => _norm(s) == _norm(entry.key));
+                break;
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
   List<VcsVendorModel> _filtered(
     List<VcsVendorModel> vendors,
-    VcsCategoryFilterData? filterData,
+    VcsHierarchicalFilterData? hierarchyData,
   ) {
     final seenVendorIds = <String>{};
     var list = vendors.where((v) => seenVendorIds.add(v.id)).toList();
 
-    final serviceMap = filterData?.rootCategoriesMap;
-    if (_selectedServiceNames.isNotEmpty && serviceMap != null) {
-      final ids = <String>{};
-      for (final n in _selectedServiceNames) {
-        ids.addAll(serviceMap[n] ?? {});
-      }
+    if (_selectedServiceNames.isNotEmpty && hierarchyData != null) {
+      final ids = hierarchyData.resolveVendorIds(_selectedServiceNames);
       list = list.where((v) => ids.contains(v.id)).toList();
     }
 
     final hasDiscountFilter = _minDiscount != null;
     final hasPriceFilter =
-        _isPriceFilterActive(filterData, _selectedPriceRange);
+        _isPriceFilterActive(hierarchyData, _selectedPriceRange);
 
-    if ((hasDiscountFilter || hasPriceFilter) && filterData != null) {
-      final (sliderMin, sliderMax) = _sliderBounds(filterData);
+    if ((hasDiscountFilter || hasPriceFilter) && hierarchyData != null) {
+      final (sliderMin, sliderMax) = _sliderBounds(hierarchyData);
       final activeRange = _resolvePriceRange(
         _selectedPriceRange,
         sliderMin,
@@ -109,15 +156,24 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
       final minP = activeRange.start.round();
       final maxP = activeRange.end.round();
 
+      // For root-level selections, cross-filter entries by root category name.
+      // For subcat-level selections, skip the cross-filter (vendor is already
+      // narrowed from the first pass and VcsServiceFilterEntry has no subcat field).
+      final selectedRoots = hierarchyData.roots.keys
+          .where((r) => _selectedServiceNames.contains(r))
+          .toSet();
+      final onlyRootsSelected =
+          _selectedServiceNames.isNotEmpty && selectedRoots.length == _selectedServiceNames.length;
+
       list = list.where((v) {
         final entries =
-            filterData.vendorEntries[v.id] ?? const <VcsServiceFilterEntry>[];
+            hierarchyData.vendorEntries[v.id] ?? const <VcsServiceFilterEntry>[];
         if (entries.isEmpty) return false;
 
         return entries.any((e) {
-          if (_selectedServiceNames.isNotEmpty &&
+          if (onlyRootsSelected &&
               (e.rootCategoryName == null ||
-                  !_selectedServiceNames.contains(e.rootCategoryName))) {
+                  !selectedRoots.contains(e.rootCategoryName))) {
             return false;
           }
           if (hasDiscountFilter) {
@@ -139,13 +195,27 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
     return list;
   }
 
-  void _onVendorTap(BuildContext context, VcsVendorModel vendor) {
+  void _onVendorTap(
+    BuildContext context,
+    VcsVendorModel vendor,
+    String? resolvedCategoryName,
+  ) {
+    final fallbackCat = resolvedCategoryName?.trim();
+    final preselectedRoot = _selectedServiceNames.isNotEmpty
+        ? _selectedServiceNames.first
+        : (fallbackCat != null &&
+                fallbackCat.isNotEmpty &&
+                fallbackCat.toLowerCase() != 'vendors'
+            ? fallbackCat
+            : null);
     context.push(
       '/vendor-catalog/category/${widget.categoryId}/vendor/${vendor.id}',
       extra: {
         'vendorName': vendor.businessName,
-        'categoryName': widget.categoryName,
+        'categoryName': resolvedCategoryName ?? widget.categoryName,
         'vendor': vendor,
+        if (preselectedRoot != null)
+          'selectedRootCategoryName': preselectedRoot,
       },
     );
   }
@@ -154,8 +224,28 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
   Widget build(BuildContext context) {
     final vendorsAsync = ref.watch(vcsVendorsProvider(widget.categoryId));
     final filterDataAsync =
-        ref.watch(vcsCategoryFilterDataProvider(widget.categoryId));
+        ref.watch(vcsHierarchicalFilterDataProvider(widget.categoryId));
     final filterData = filterDataAsync.asData?.value;
+    final vcsCategories = ref.watch(vcsCategoriesProvider).asData?.value;
+    final resolvedCategoryName = (widget.categoryName.trim().isNotEmpty &&
+            widget.categoryName.trim().toLowerCase() != 'vendors')
+        ? widget.categoryName.trim()
+        : (vcsCategories
+                ?.where((c) => c.id == widget.categoryId)
+                .map((c) => c.name)
+                .firstOrNull ??
+            widget.categoryName);
+
+    if (!_didSeedInitialCategory &&
+        resolvedCategoryName.trim().isNotEmpty &&
+        resolvedCategoryName.trim().toLowerCase() != 'vendors') {
+      _didSeedInitialCategory = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _selectedServiceNames.add(resolvedCategoryName.trim()));
+        }
+      });
+    }
     final activeCount = _activeFilterCount(filterData);
     final isWide = MediaQuery.sizeOf(context).width >= 768;
 
@@ -186,11 +276,8 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
                 children: [
                   _FilterSidebar(
                     selectedServiceNames: _selectedServiceNames,
-                    onToggleServiceName: (n) => setState(() {
-                      _selectedServiceNames.contains(n)
-                          ? _selectedServiceNames.remove(n)
-                          : _selectedServiceNames.add(n);
-                    }),
+                    onToggleServiceName: (n) =>
+                        _toggleServiceName(n, filterData),
                     minDiscount: _minDiscount,
                     onDiscountChanged: (d) =>
                         setState(() => _minDiscount = d),
@@ -215,7 +302,8 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
                         }
                         return _VendorGrid(
                           vendors: filtered,
-                          onTap: (v) => _onVendorTap(context, v),
+                          onTap: (v) =>
+                              _onVendorTap(context, v, resolvedCategoryName),
                         );
                       },
                     ),
@@ -261,7 +349,8 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
                   }
                   return _MobileVendorGrid(
                     vendors: filtered,
-                    onTap: (v) => _onVendorTap(context, v),
+                    onTap: (v) =>
+                        _onVendorTap(context, v, resolvedCategoryName),
                   );
                 },
               ),
@@ -273,7 +362,7 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
   }
 
   void _openMobileFilters(
-      BuildContext context, VcsCategoryFilterData? filterData) {
+      BuildContext context, VcsHierarchicalFilterData? filterData) {
     final Set<String> tempSelectedServices =
         Set<String>.from(_selectedServiceNames);
     int? tempMinDiscount = _minDiscount;
@@ -313,9 +402,26 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
                     child: _FilterSidebar(
                       selectedServiceNames: tempSelectedServices,
                       onToggleServiceName: (n) => setModal(() {
-                        tempSelectedServices.contains(n)
-                            ? tempSelectedServices.remove(n)
-                            : tempSelectedServices.add(n);
+                        if (tempSelectedServices.contains(n)) {
+                          tempSelectedServices.remove(n);
+                        } else {
+                          tempSelectedServices.add(n);
+                          if (filterData != null) {
+                            final rootNode = filterData.roots[n];
+                            if (rootNode != null) {
+                              for (final sub in rootNode.children.keys) {
+                                tempSelectedServices.remove(sub);
+                              }
+                            } else {
+                              for (final entry in filterData.roots.entries) {
+                                if (entry.value.children.containsKey(n)) {
+                                  tempSelectedServices.remove(entry.key);
+                                  break;
+                                }
+                              }
+                            }
+                          }
+                        }
                       }),
                       minDiscount: tempMinDiscount,
                       onDiscountChanged: (d) =>
@@ -714,7 +820,7 @@ class _FilterSidebar extends StatelessWidget {
   final void Function(int?) onDiscountChanged;
   final RangeValues? selectedPriceRange;
   final void Function(RangeValues?) onPriceRangeChanged;
-  final VcsCategoryFilterData? filterData;
+  final VcsHierarchicalFilterData? filterData;
   final VoidCallback onClearAll;
   final bool isModal;
 
@@ -727,7 +833,7 @@ class _FilterSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final serviceNames = filterData?.rootCategoriesMap.keys.toList() ?? [];
+    final hierarchyRoots = filterData?.roots ?? {};
     final rawMin = filterData?.minPrice;
     final rawMax = filterData?.maxPrice;
     final hasPriceBounds = rawMin != null && rawMax != null;
@@ -783,12 +889,17 @@ class _FilterSidebar extends StatelessWidget {
         const SizedBox(height: 14),
         const _SectionTitle('Services'),
         const SizedBox(height: 10),
-        if (serviceNames.isNotEmpty)
-          ...serviceNames.map((n) => _CheckboxOption(
-                label: n,
-                checked: selectedServiceNames.contains(n),
-                onTap: () => onToggleServiceName(n),
-              )),
+        if (hierarchyRoots.isNotEmpty)
+          HierarchicalFilterPanel(
+            roots: hierarchyRoots,
+            selectedNames: selectedServiceNames,
+            onToggle: onToggleServiceName,
+          )
+        else if (filterData == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: LinearProgressIndicator(),
+          ),
 
         // ── B. Discount ───────────────────────────────────────────────────────
         const SizedBox(height: 14),

@@ -241,7 +241,7 @@ class VendorSettlementRepository {
     final bookingsData = await _supabase
         .from('bookings')
         .select('id, subtotal, discount_amount, total_amount, service_charge_amount, created_at')
-        .eq('vendor_id', vendorId)
+        .or('vendor_id.eq.$vendorId,deleted_vendor_id.eq.$vendorId')
         .eq('status', 'completed')
         .inFilter('payment_method', ['razorpay', 'online', 'upi_dodo'])
         .order('created_at', ascending: false);
@@ -430,13 +430,12 @@ class VendorSettlementRepository {
         .order('business_name');
     final bookingsFuture = _supabase
         .from('bookings')
-        .select('id, vendor_id, subtotal, total_amount')
+        .select('id, vendor_id, deleted_vendor_id, vendor_name, subtotal, total_amount')
         .eq('status', 'completed')
-        .not('vendor_id', 'is', null)
         .inFilter('payment_method', ['razorpay', 'online', 'upi_dodo']);
     final settlementsFuture = _supabase
         .from('vendor_settlements')
-        .select('vendor_id, settled_at');
+        .select('vendor_id, vendor_name, settled_at');
     final rulesFuture = _supabase
         .from('commission_rules')
         .select('rule_type, target_id, commission_type, commission_value')
@@ -477,10 +476,17 @@ class VendorSettlementRepository {
     final rulesIndex = _indexRules(allRulesRaw.cast<Map<String, dynamic>>());
 
     final bookingsByVendor = <String, List<Map<String, dynamic>>>{};
+    final deletedVendorNames = <String, String>{};
     for (final b in bookings) {
-      final vid = b['vendor_id'] as String? ?? '';
+      final vid = (b['vendor_id'] as String?) ??
+          (b['deleted_vendor_id'] as String?) ??
+          '';
       if (vid.isNotEmpty) {
         bookingsByVendor.putIfAbsent(vid, () => []).add(b);
+        final vName = b['vendor_name'] as String?;
+        if (vName != null && vName.isNotEmpty) {
+          deletedVendorNames[vid] = vName;
+        }
       }
     }
 
@@ -505,6 +511,30 @@ class VendorSettlementRepository {
       if (vid.isNotEmpty) {
         settlementsByVendor.putIfAbsent(vid, () => [])
             .add(s as Map<String, dynamic>);
+        final vName = s['vendor_name'] as String?;
+        if (vName != null && vName.isNotEmpty) {
+          deletedVendorNames.putIfAbsent(vid, () => vName);
+        }
+      }
+    }
+
+    final allVendorsList = <Map<String, dynamic>>[
+      ...(vendors as List).cast<Map<String, dynamic>>(),
+    ];
+    final knownVendorIds =
+        allVendorsList.map((v) => v['id'] as String).toSet();
+    final historicalVendorIds = <String>{
+      ...bookingsByVendor.keys,
+      ...settlementsByVendor.keys,
+    };
+    for (final vid in historicalVendorIds) {
+      if (!knownVendorIds.contains(vid)) {
+        allVendorsList.add({
+          'id': vid,
+          'business_name': deletedVendorNames[vid] ?? 'Deleted Vendor',
+          'owner_name': null,
+          'is_active': false,
+        });
       }
     }
 
@@ -512,7 +542,7 @@ class VendorSettlementRepository {
     await _batchResolveScopedCommission(uniquePairs, scopedConfigs);
     final reducedPctsMap = await reducedPctsFuture;
 
-    return (vendors as List).map<VendorEarningsSummary>((v) {
+    return allVendorsList.map<VendorEarningsSummary>((v) {
       final vendorId = v['id'] as String;
       final vb = bookingsByVendor[vendorId] ?? [];
       final vs = settlementsByVendor[vendorId] ?? [];
@@ -591,16 +621,16 @@ class VendorSettlementRepository {
         .from('vendors')
         .select('business_name, owner_name, is_active')
         .eq('id', vendorId)
-        .single();
+        .maybeSingle();
     final bookingsFuture = _supabase
         .from('bookings')
-        .select('id, subtotal, total_amount')
-        .eq('vendor_id', vendorId)
+        .select('id, subtotal, total_amount, vendor_name')
+        .or('vendor_id.eq.$vendorId,deleted_vendor_id.eq.$vendorId')
         .eq('status', 'completed')
         .inFilter('payment_method', ['razorpay', 'online', 'upi_dodo']);
     final settlementsFuture = _supabase
         .from('vendor_settlements')
-        .select('settled_at')
+        .select('settled_at, vendor_name')
         .eq('vendor_id', vendorId)
         .order('settled_at', ascending: false);
     final rulesFuture = _supabase
@@ -699,11 +729,22 @@ class VendorSettlementRepository {
           settlementsData.first['settled_at'] as String? ?? '');
     }
 
+    String fallbackVendorName = '';
+    if ((bookingsData as List).isNotEmpty) {
+      fallbackVendorName =
+          (bookingsData.first['vendor_name'] as String?) ?? '';
+    }
+    if (fallbackVendorName.isEmpty && (settlementsData as List).isNotEmpty) {
+      fallbackVendorName =
+          (settlementsData.first['vendor_name'] as String?) ?? '';
+    }
+
     return VendorEarningsSummary(
       vendorId: vendorId,
-      vendorName: vendorData['business_name'] as String? ?? '',
-      ownerName: vendorData['owner_name'] as String?,
-      isActive: vendorData['is_active'] as bool? ?? false,
+      vendorName: (vendorData?['business_name'] as String?) ??
+          (fallbackVendorName.isNotEmpty ? fallbackVendorName : 'Deleted Vendor'),
+      ownerName: vendorData?['owner_name'] as String?,
+      isActive: vendorData?['is_active'] as bool? ?? false,
       pendingOrdersCount: pendingOrdersCount,
       paidOrdersCount: paidOrdersCount,
       totalPending: totalPending,

@@ -44,10 +44,12 @@ class ServiceEditableItemList extends StatefulWidget {
     required this.items,
     required this.onChanged,
     required this.addLabel,
+    required this.vendorId,
   });
-  final List<String> items;
-  final ValueChanged<List<String>> onChanged;
+  final List<Map<String, dynamic>> items;
+  final ValueChanged<List<Map<String, dynamic>>> onChanged;
   final String addLabel;
+  final String vendorId;
 
   @override
   State<ServiceEditableItemList> createState() =>
@@ -55,11 +57,7 @@ class ServiceEditableItemList extends StatefulWidget {
 }
 
 class _ServiceEditableItemListState extends State<ServiceEditableItemList> {
-  late List<String> _items;
-  bool _adding = false;
-  final _addCtrl = TextEditingController();
-  int? _editingIndex;
-  final _editCtrl = TextEditingController();
+  late List<Map<String, dynamic>> _items;
 
   @override
   void initState() {
@@ -73,46 +71,166 @@ class _ServiceEditableItemListState extends State<ServiceEditableItemList> {
     if (old.items != widget.items) _items = List.from(widget.items);
   }
 
-  @override
-  void dispose() {
-    _addCtrl.dispose();
-    _editCtrl.dispose();
-    super.dispose();
-  }
-
-  void _commit() {
-    final text = _addCtrl.text.trim();
-    if (text.isNotEmpty) {
-      setState(() {
-        _items.add(text);
-        _addCtrl.clear();
-        _adding = false;
-      });
-      widget.onChanged(List.from(_items));
-    } else {
-      setState(() => _adding = false);
-    }
-  }
-
-  void _startEdit(int i) {
-    setState(() {
-      _editingIndex = i;
-      _editCtrl.text = _items[i];
-    });
-  }
-
-  void _commitEdit(int i) {
-    final text = _editCtrl.text.trim();
-    if (text.isNotEmpty && text != _items[i]) {
-      setState(() => _items[i] = text);
-      widget.onChanged(List.from(_items));
-    }
-    setState(() => _editingIndex = null);
-  }
-
   void _delete(int i) {
     setState(() => _items.removeAt(i));
     widget.onChanged(List.from(_items));
+  }
+
+  void _openAdd() {
+    final ctrl = TextEditingController();
+    String imgUrl = '';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Dialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          child: SizedBox(
+            width: 400,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Add Item',
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: const InputDecoration(
+                      labelText: 'Item name *',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ServiceImageUploadField(
+                    label: 'Image (optional)',
+                    url: imgUrl,
+                    vendorId: widget.vendorId,
+                    onChanged: (url) => setDlg(() => imgUrl = url),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                      const SizedBox(width: 4),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact),
+                        onPressed: () {
+                          final v = ctrl.text.trim();
+                          if (v.isEmpty) return;
+                          setState(() => _items.add({
+                                'name': v,
+                                'image_url': imgUrl.isEmpty ? null : imgUrl,
+                              }));
+                          widget.onChanged(List.from(_items));
+                          Navigator.of(ctx).pop();
+                        },
+                        child: const Text('Add',
+                            style: TextStyle(fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openEdit(int i) {
+    final item = _items[i];
+    final ctrl = TextEditingController(text: item['name'] as String? ?? '');
+    String imgUrl = (item['image_url'] as String?) ?? '';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Dialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          child: SizedBox(
+            width: 400,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Edit Item',
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: const InputDecoration(
+                      labelText: 'Item name *',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ServiceImageUploadField(
+                    label: 'Image (optional)',
+                    url: imgUrl,
+                    vendorId: widget.vendorId,
+                    onChanged: (url) => setDlg(() => imgUrl = url),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                      const SizedBox(width: 4),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact),
+                        onPressed: () {
+                          final v = ctrl.text.trim();
+                          if (v.isEmpty) return;
+                          setState(() => _items[i] = {
+                                'name': v,
+                                'image_url': imgUrl.isEmpty ? null : imgUrl,
+                              });
+                          widget.onChanged(List.from(_items));
+                          Navigator.of(ctx).pop();
+                        },
+                        child: const Text('Save',
+                            style: TextStyle(fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -120,7 +238,7 @@ class _ServiceEditableItemListState extends State<ServiceEditableItemList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_items.isEmpty && !_adding)
+        if (_items.isEmpty)
           const Padding(
             padding: EdgeInsets.only(bottom: 8),
             child: Text('No items yet.',
@@ -137,7 +255,6 @@ class _ServiceEditableItemListState extends State<ServiceEditableItemList> {
               setState(() {
                 final item = _items.removeAt(oldIdx);
                 _items.insert(newIdx, item);
-                if (_editingIndex == oldIdx) _editingIndex = newIdx;
               });
               widget.onChanged(List.from(_items));
             },
@@ -146,7 +263,10 @@ class _ServiceEditableItemListState extends State<ServiceEditableItemList> {
                 borderRadius: BorderRadius.circular(6),
                 child: child),
             itemBuilder: (_, i) {
-              final isEditing = _editingIndex == i;
+              final item = _items[i];
+              final name = item['name'] as String? ?? '';
+              final imgUrl = item['image_url'] as String?;
+              final hasImage = imgUrl != null && imgUrl.isNotEmpty;
               return Container(
                 key: ValueKey('item_$i'),
                 margin: const EdgeInsets.only(bottom: 4),
@@ -165,47 +285,32 @@ class _ServiceEditableItemListState extends State<ServiceEditableItemList> {
                             size: 16, color: AppColors.textSecondary),
                       ),
                     ),
-                    Expanded(
-                      child: isEditing
-                          ? TextField(
-                              controller: _editCtrl,
-                              autofocus: true,
-                              style: const TextStyle(fontSize: 13),
-                              decoration: const InputDecoration(
-                                  isDense: true,
-                                  border: InputBorder.none,
-                                  contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 4, vertical: 6)),
-                              onSubmitted: (_) => _commitEdit(i),
-                            )
-                          : GestureDetector(
-                              onDoubleTap: () => _startEdit(i),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 10),
-                                child: Text(_items[i],
-                                    style: const TextStyle(fontSize: 13)),
-                              ),
-                            ),
-                    ),
-                    if (isEditing)
-                      IconButton(
-                        icon: const Icon(Icons.check_rounded,
-                            size: 16, color: AppColors.success),
-                        onPressed: () => _commitEdit(i),
-                        tooltip: 'Save',
-                        padding: const EdgeInsets.all(8),
-                        constraints: const BoxConstraints(),
-                      )
-                    else
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined,
-                            size: 14, color: AppColors.textSecondary),
-                        onPressed: () => _startEdit(i),
-                        tooltip: 'Edit',
-                        padding: const EdgeInsets.all(8),
-                        constraints: const BoxConstraints(),
+                    if (hasImage)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: Image.network(imgUrl!, width: 32, height: 32,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const SizedBox(width: 32, height: 32)),
+                        ),
                       ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(name,
+                            style: const TextStyle(fontSize: 13)),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined,
+                          size: 14, color: AppColors.textSecondary),
+                      onPressed: () => _openEdit(i),
+                      tooltip: 'Edit',
+                      padding: const EdgeInsets.all(8),
+                      constraints: const BoxConstraints(),
+                    ),
                     IconButton(
                       icon: const Icon(Icons.close_rounded,
                           size: 14, color: AppColors.error),
@@ -219,53 +324,8 @@ class _ServiceEditableItemListState extends State<ServiceEditableItemList> {
               );
             },
           ),
-        if (_adding)
-          Container(
-            margin: const EdgeInsets.only(bottom: 6),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.accent),
-            ),
-            child: Row(
-              children: [
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _addCtrl,
-                    autofocus: true,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      hintText: 'Enter item…',
-                      contentPadding: EdgeInsets.symmetric(vertical: 10),
-                    ),
-                    onSubmitted: (_) => _commit(),
-                  ),
-                ),
-                TextButton(
-                  onPressed: _commit,
-                  style: TextButton.styleFrom(
-                      foregroundColor: AppColors.accent,
-                      padding: const EdgeInsets.symmetric(horizontal: 10)),
-                  child: const Text('Add', style: TextStyle(fontSize: 12)),
-                ),
-                TextButton(
-                  onPressed: () => setState(() {
-                    _adding = false;
-                    _addCtrl.clear();
-                  }),
-                  style: TextButton.styleFrom(
-                      foregroundColor: AppColors.textSecondary,
-                      padding: const EdgeInsets.symmetric(horizontal: 8)),
-                  child: const Text('Cancel', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
-          ),
         TextButton.icon(
-          onPressed: () => setState(() => _adding = true),
+          onPressed: _openAdd,
           icon: const Icon(Icons.add_rounded, size: 14),
           label: Text(widget.addLabel, style: const TextStyle(fontSize: 12)),
           style: TextButton.styleFrom(
@@ -284,11 +344,11 @@ class ServiceBeforeAfterEditor extends StatefulWidget {
   const ServiceBeforeAfterEditor({
     super.key,
     required this.pairs,
-    required this.serviceId,
+    required this.vendorId,
     required this.onChanged,
   });
   final List<Map<String, String>> pairs;
-  final String serviceId;
+  final String vendorId;
   final ValueChanged<List<Map<String, String>>> onChanged;
 
   @override
@@ -405,7 +465,7 @@ class _ServiceBeforeAfterEditorState extends State<ServiceBeforeAfterEditor> {
                         child: ServiceImageUploadField(
                           label: 'Before',
                           url: pair['before_url'] ?? '',
-                          serviceId: widget.serviceId,
+                          vendorId: widget.vendorId,
                           onChanged: (url) => _setUrl(i, 'before_url', url),
                         ),
                       ),
@@ -414,7 +474,7 @@ class _ServiceBeforeAfterEditorState extends State<ServiceBeforeAfterEditor> {
                         child: ServiceImageUploadField(
                           label: 'After',
                           url: pair['after_url'] ?? '',
-                          serviceId: widget.serviceId,
+                          vendorId: widget.vendorId,
                           onChanged: (url) => _setUrl(i, 'after_url', url),
                         ),
                       ),
@@ -447,12 +507,12 @@ class ServiceImageUploadField extends StatefulWidget {
     super.key,
     required this.label,
     required this.url,
-    required this.serviceId,
+    required this.vendorId,
     required this.onChanged,
   });
   final String label;
   final String url;
-  final String serviceId;
+  final String vendorId;
   final ValueChanged<String> onChanged;
 
   @override
@@ -477,7 +537,7 @@ class _ServiceImageUploadFieldState extends State<ServiceImageUploadField> {
     final ext = (file.extension ?? 'jpg').toLowerCase();
     final ts = DateTime.now().millisecondsSinceEpoch;
     final path =
-        '${widget.serviceId}/content/$ts.${file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
+        '${widget.vendorId}/content/$ts.${file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
     setState(() => _uploading = true);
     try {
       final mime = const {

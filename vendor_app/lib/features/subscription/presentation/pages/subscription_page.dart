@@ -299,7 +299,12 @@ class _PlanSummaryCard extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: () {
                     final pending = sub.pendingPayment;
-                    if (pending == null) return;
+                    if (pending == null) {
+                      // All previous attempts failed — go to browse plans which
+                      // creates a fresh retry payment on the pending subscription.
+                      context.push(RoutePaths.browsePlans);
+                      return;
+                    }
                     onCompletePayment(PendingPaymentInfo(
                       subscriptionId: sub.id,
                       paymentId: pending.id,

@@ -46,9 +46,260 @@ class BookingService {
     String serviceId, {
     String? parentNodeId,
     String? vendorId,
+    String? customServiceId,
   }) async {
     debugPrint('[DODO][Slots] ══════════ fetchAvailableSlots ══════════');
-    debugPrint('[DODO][Slots] date=$dateStr  serviceId="$serviceId"  parentNodeId=$parentNodeId');
+    debugPrint('[DODO][Slots] date=$dateStr  serviceId="$serviceId"  parentNodeId=$parentNodeId  vendorId=$vendorId  customServiceId=$customServiceId');
+
+    // ── VCS (Vendor Catalog Services) Scheduling Priority ────────────────────
+    // Single-service VCS cart priority:
+    //   1. Service-level scheduling (if enabled and configured)
+    //   2. Vendor global scheduling (approved)
+    //   3. Admin global scheduling
+    //
+    // Multi-service VCS cart priority (multiple distinct services from the same vendor):
+    //   1. Vendor global scheduling (approved) — do NOT merge individual service schedules
+    //   2. Admin global scheduling
+    final isVcs = customServiceId != null;
+    if (isVcs) {
+      final vcsIds = customServiceId
+          .split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+      final isMultiServiceVcs = vcsIds.length > 1;
+      final vcsId = vcsIds.isNotEmpty ? vcsIds.first : serviceId;
+      final allVcsIds = vcsIds.isNotEmpty
+          ? vcsIds
+          : (serviceId.isNotEmpty ? <String>[serviceId] : const <String>[]);
+      var effectiveVendorId = vendorId;
+
+      if (effectiveVendorId == null && vcsId.isNotEmpty) {
+        try {
+          final vsrRow = await _client
+              .from('vendor_service_requests')
+              .select('vendor_id')
+              .eq('id', vcsId)
+              .maybeSingle();
+          effectiveVendorId = vsrRow?['vendor_id'] as String?;
+          debugPrint('[DODO][Slots][VCS] Resolved vendorId=$effectiveVendorId for customServiceId=$vcsId');
+        } catch (e) {
+          debugPrint('[DODO][Slots][VCS] Warning: vendor_id lookup failed: $e');
+        }
+      }
+
+      if (isMultiServiceVcs) {
+        debugPrint('[DODO][Slots][VCS] Multi-service cart (${vcsIds.length} services: $vcsIds) → skipping Tier 1 (individual service schedules), prioritizing Vendor Global → Admin Global');
+      }
+
+      // ── Tier 1: Service-level scheduling (Single-service cart ONLY) ────────
+      if (!isMultiServiceVcs && vcsId.isNotEmpty) {
+        // 1a. Service-specific calendar override for this date
+        try {
+          final calRows = await _client
+              .from('calendar_schedules')
+              .select()
+              .eq('service_id', vcsId)
+              .eq('schedule_date', dateStr);
+          if (calRows.isNotEmpty) {
+            final calCfg = Map<String, dynamic>.from(calRows.first as Map);
+            final calEnabled = (calCfg['is_enabled'] as bool?) ?? true;
+            final calSlots = _extractOrGenerateSlotLabels(calCfg);
+            if (calEnabled && calSlots.isNotEmpty) {
+              debugPrint('[DODO][Slots][VCS] Tier 1: using service calendar override for $dateStr');
+              return await _buildSlots(
+                dateStr,
+                vcsId,
+                calCfg,
+                configSource: 'vcs-service-calendar',
+                vendorId: effectiveVendorId,
+                skipWorkingDaysCheck: true,
+                allServiceIds: allVcsIds,
+              );
+            }
+          }
+        } catch (e) {
+          debugPrint('[DODO][Slots][VCS] Warning: service calendar check failed: $e');
+        }
+
+        // 1b. Service-level schedule in catalog_node_configs (via RPC or direct query)
+        Map<String, dynamic>? serviceNodeCfg;
+        try {
+          final scopedResult = await _client.rpc(
+            'resolve_catalog_module_config',
+            params: {
+              'p_module': 'scheduling',
+              'p_service_id': vcsId,
+              'p_parent_id': parentNodeId,
+              'p_custom_service_id': vcsId,
+            },
+          );
+          if (scopedResult != null && scopedResult is Map) {
+            serviceNodeCfg = Map<String, dynamic>.from(scopedResult);
+          }
+        } catch (e) {
+          debugPrint('[DODO][Slots][VCS] Warning: resolve_catalog_module_config failed: $e');
+        }
+
+        if (serviceNodeCfg == null) {
+          try {
+            final row = await _client
+                .from('catalog_node_configs')
+                .select('config, is_enabled')
+                .eq('custom_service_id', vcsId)
+                .eq('module', 'scheduling')
+                .maybeSingle();
+            if (row != null && (row['is_enabled'] as bool? ?? true)) {
+              final rawCfg = row['config'];
+              if (rawCfg is Map) {
+                serviceNodeCfg = Map<String, dynamic>.from(rawCfg);
+              }
+            }
+          } catch (e) {
+            debugPrint('[DODO][Slots][VCS] Warning: direct catalog_node_configs query failed: $e');
+          }
+        }
+
+        if (_isScheduleConfigured(serviceNodeCfg)) {
+          debugPrint('[DODO][Slots][VCS] Tier 1: using service-level schedule (catalog_node_configs)');
+          return await _buildSlots(
+            dateStr,
+            vcsId,
+            serviceNodeCfg!,
+            configSource: 'vcs-service-level',
+            vendorId: effectiveVendorId,
+            allServiceIds: allVcsIds,
+          );
+        }
+
+        // 1c. Service-level schedule in service_scheduling (Admin Vendor Catalog Scheduling dialog)
+        try {
+          final svcRows = await _client
+              .from('service_scheduling')
+              .select()
+              .eq('service_id', vcsId)
+              .limit(1);
+          if (svcRows.isNotEmpty) {
+            final svcCfg = Map<String, dynamic>.from(svcRows.first as Map);
+            final useGlobal = (svcCfg['use_global_schedule'] as bool?) ?? false;
+            if (!useGlobal && _isScheduleConfigured(svcCfg)) {
+              debugPrint('[DODO][Slots][VCS] Tier 1: using service-level schedule (service_scheduling)');
+              return await _buildSlots(
+                dateStr,
+                vcsId,
+                svcCfg,
+                configSource: 'vcs-service-scheduling',
+                vendorId: effectiveVendorId,
+                allServiceIds: allVcsIds,
+              );
+            }
+          }
+        } catch (e) {
+          debugPrint('[DODO][Slots][VCS] Warning: service_scheduling check failed: $e');
+        }
+
+        debugPrint('[DODO][Slots][VCS] Tier 1 (Service-level) not enabled/configured → falling back to Tier 2 (Vendor global)');
+      }
+
+      // ── Tier 2: Vendor global scheduling ───────────────────────────────────
+      if (effectiveVendorId != null && effectiveVendorId.isNotEmpty) {
+        try {
+          final vendorGlobalRows = await _client
+              .from('vendor_global_scheduling')
+              .select()
+              .eq('vendor_id', effectiveVendorId)
+              .eq('status', 'approved')
+              .limit(1);
+          if (vendorGlobalRows.isNotEmpty) {
+            final vgCfg = Map<String, dynamic>.from(vendorGlobalRows.first as Map);
+            if (_isScheduleConfigured(vgCfg)) {
+              debugPrint('[DODO][Slots][VCS] Tier 2: using approved vendor global schedule for vendor=$effectiveVendorId');
+              return await _buildSlots(
+                dateStr,
+                vcsId,
+                vgCfg,
+                configSource: isMultiServiceVcs
+                    ? 'vcs-multi-vendor-global'
+                    : 'vcs-vendor-global',
+                vendorId: effectiveVendorId,
+                allServiceIds: allVcsIds,
+                preserveScheduleCapacity: isMultiServiceVcs,
+              );
+            }
+          }
+        } catch (e) {
+          debugPrint('[DODO][Slots][VCS] Warning: vendor_global_scheduling check failed: $e');
+        }
+      }
+
+      debugPrint('[DODO][Slots][VCS] Tier 2 (Vendor global) not enabled/configured → falling back to Tier 3 (Admin global)');
+
+      // ── Tier 3: Admin global scheduling ────────────────────────────────────
+      // 3a. Admin global calendar override for this date
+      try {
+        final globalCalRows = await _client
+            .from('calendar_schedules')
+            .select()
+            .isFilter('service_id', null)
+            .eq('schedule_date', dateStr);
+        if (globalCalRows.isNotEmpty) {
+          final calCfg = Map<String, dynamic>.from(globalCalRows.first as Map);
+          final calEnabled = (calCfg['is_enabled'] as bool?) ?? true;
+          if (!calEnabled) {
+            debugPrint('[DODO][Slots][VCS] Tier 3: global calendar override disabled for $dateStr → returning []');
+            return [];
+          }
+          if (_extractOrGenerateSlotLabels(calCfg).isNotEmpty) {
+            debugPrint('[DODO][Slots][VCS] Tier 3: using admin global calendar override for $dateStr');
+            return await _buildSlots(
+              dateStr,
+              vcsId,
+              calCfg,
+              configSource: isMultiServiceVcs
+                  ? 'vcs-multi-admin-global-calendar'
+                  : 'vcs-admin-global-calendar',
+              vendorId: effectiveVendorId,
+              skipWorkingDaysCheck: true,
+              allServiceIds: allVcsIds,
+              preserveScheduleCapacity: isMultiServiceVcs,
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('[DODO][Slots][VCS] Warning: admin global calendar check failed: $e');
+      }
+
+      // 3b. Admin global weekly schedule (global_scheduling)
+      try {
+        final globalRows = await _client
+            .from('global_scheduling')
+            .select()
+            .order('updated_at', ascending: false)
+            .limit(1);
+        if (globalRows.isNotEmpty) {
+          final adminGlobalCfg = Map<String, dynamic>.from(globalRows.first as Map);
+          if (_isScheduleConfigured(adminGlobalCfg)) {
+            debugPrint('[DODO][Slots][VCS] Tier 3: using admin global schedule (global_scheduling)');
+            return await _buildSlots(
+              dateStr,
+              vcsId,
+              adminGlobalCfg,
+              configSource: isMultiServiceVcs
+                  ? 'vcs-multi-admin-global'
+                  : 'vcs-admin-global',
+              vendorId: effectiveVendorId,
+              allServiceIds: allVcsIds,
+              preserveScheduleCapacity: isMultiServiceVcs,
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('[DODO][Slots][VCS] Warning: global_scheduling check failed: $e');
+      }
+
+      debugPrint('[DODO][Slots][VCS] No configured schedule found across Tiers 1, 2, or 3 → returning []');
+      return [];
+    }
 
     // ── -1. Check calendar schedule overrides (highest priority) ────────────
     // A calendar override for this specific date bypasses the normal weekly
@@ -114,6 +365,8 @@ class BookingService {
             'p_module': 'scheduling',
             'p_service_id': serviceId,
             'p_parent_id': parentNodeId,
+            if (customServiceId != null)
+              'p_custom_service_id': customServiceId,
           },
         );
         if (scopedResult != null && scopedResult is Map) {
@@ -134,6 +387,37 @@ class BookingService {
         }
       } catch (e) {
         debugPrint('[DODO][Slots] Warning: scoped scheduling RPC failed, falling through: $e');
+      }
+    }
+
+    // ── 0.5. Check approved vendor global scheduling ────────────────────────
+    // Applies to vendor-associated services (VCS / vendor own catalog).
+    // Only effective when approved; pending/rejected are ignored.
+    if (vendorId != null) {
+      try {
+        final vendorGlobalRows = await _client
+            .from('vendor_global_scheduling')
+            .select()
+            .eq('vendor_id', vendorId)
+            .eq('status', 'approved')
+            .limit(1);
+        if (vendorGlobalRows.isNotEmpty) {
+          final vgCfg =
+              Map<String, dynamic>.from(vendorGlobalRows.first as Map);
+          debugPrint('[DODO][Slots] CONFIG SOURCE: vendor-global (approved)');
+          if (_isScheduleConfigured(vgCfg)) {
+            return await _buildSlots(dateStr, serviceId, vgCfg,
+                configSource: 'vendor-global', vendorId: vendorId);
+          }
+          debugPrint(
+              '[DODO][Slots] Vendor global scheduling not enabled/configured, falling through');
+        } else {
+          debugPrint(
+              '[DODO][Slots] No approved vendor global scheduling for vendor=$vendorId, falling through');
+        }
+      } catch (e) {
+        debugPrint(
+            '[DODO][Slots] Warning: vendor global scheduling check failed (non-fatal): $e');
       }
     }
 
@@ -258,7 +542,9 @@ class BookingService {
       String dateStr, String serviceId, Map<String, dynamic> cfg,
       {String configSource = 'unknown',
       String? vendorId,
-      bool skipWorkingDaysCheck = false}) async {
+      bool skipWorkingDaysCheck = false,
+      List<String>? allServiceIds,
+      bool preserveScheduleCapacity = false}) async {
     debugPrint('[DODO][Slots] ── _buildSlots: configSource=$configSource');
 
     // ── Check working day ────────────────────────────────────────────────────
@@ -280,107 +566,131 @@ class BookingService {
       debugPrint('[DODO][Slots] STAGE working-day: skipped (calendar override)');
     }
 
-    // ── Availability block check ─────────────────────────────────────────────
-    // A full-day block returns [] immediately.
-    // A partial-day block populates blockedSlots for filtering below.
-    var blockedSlots = <String>[];
-    if (serviceId.isNotEmpty) {
-      try {
-        final blockResult = await _client.rpc('check_availability_block', params: {
-          'p_service_id': serviceId,
-          'p_vendor_id': vendorId,
-          'p_date': dateStr,
-        });
-        if (blockResult is List && blockResult.isNotEmpty) {
-          final row = blockResult.first as Map<String, dynamic>;
-          final isFullDayBlocked = row['is_full_day_blocked'] as bool? ?? false;
-          if (isFullDayBlocked) {
-            debugPrint('[DODO][Slots] → returning [] (full-day availability block on $dateStr)');
-            return [];
-          }
-          final rawSlots = row['blocked_slots'];
-          if (rawSlots is List && rawSlots.isNotEmpty) {
-            blockedSlots = rawSlots.cast<String>();
-            debugPrint('[DODO][Slots] Partial-day block: filtering slots $blockedSlots');
-          }
-        }
-      } catch (e) {
-        debugPrint('[DODO][Slots] Warning: availability block check failed (non-fatal): $e');
-      }
-    }
-
-    // ── Read slot list and max bookings ──────────────────────────────────────
-    // Trim each label to handle slots stored with surrounding spaces
-    // (e.g. when admin enters "09:00 AM, 10:00 AM" and split(',') is used).
-    final rawLabels = (cfg['slots'] as List?)?.cast<dynamic>().toList() ?? [];
-    debugPrint('[DODO][Slots] STAGE parse-slots: raw=${rawLabels.length} labels=$rawLabels');
-    final labels = rawLabels
-        .map((e) => (e as String).trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
+    // ── Read slot list (or generate from start/end/interval if slots is empty) ─
+    final labels = _extractOrGenerateSlotLabels(cfg);
+    debugPrint('[DODO][Slots] STAGE parse-slots: count=${labels.length} labels=$labels');
     var maxBookings = (cfg['max_bookings_per_slot'] as num?)?.toInt() ?? 5;
 
-    // Per-custom-service max_bookings override stored in catalog_node_configs.
-    // This is set by the vendor via the Edit/Create Service dialog and takes
-    // priority over the global/service-level schedule config.
-    if (serviceId.isNotEmpty) {
-      try {
-        final customRow = await _client
-            .from('catalog_node_configs')
-            .select('config')
-            .eq('custom_service_id', serviceId)
-            .eq('module', 'scheduling')
-            .maybeSingle();
-        if (customRow != null) {
-          final c = customRow['config'] as Map<String, dynamic>?;
-          final customMax = (c?['max_bookings_per_slot'] as num?)?.toInt();
-          if (customMax != null && customMax > 0) {
-            maxBookings = customMax;
-            debugPrint('[DODO][Slots] Custom service max_bookings override → $customMax');
-          }
-        }
-      } catch (e) {
-        debugPrint('[DODO][Slots] Warning: custom service config check failed (non-fatal): $e');
-      }
-    }
+    final effectiveServiceIds = (allServiceIds != null && allServiceIds.isNotEmpty)
+        ? allServiceIds
+        : (serviceId.isNotEmpty ? <String>[serviceId] : const <String>[]);
 
-    debugPrint('[DODO][Slots] STAGE parse-slots: after trim=${labels.length} labels=$labels  maxBookings=$maxBookings');
-
-    // ── Load existing booking counts for this service+date ───────────────────
-    // Two paths because VCS bookings store the service ID in
-    // booking_items.custom_service_id (bookings.service_id is NULL for VCS).
+    // ── Parallel data fetch: availability block + node config + bookings ─────
+    // All four are independent — run them concurrently instead of sequentially.
+    var blockedSlots = <String>[];
     final capacityMap = <String, int>{};
-    if (serviceId.isNotEmpty) {
-      try {
-        // Path A: catalog service bookings (service_id on the booking row)
-        final baseQ = _client
-            .from('bookings')
-            .select('scheduled_time, status')
-            .eq('service_date', dateStr)
-            .eq('service_id', serviceId)
-            .not('scheduled_time', 'is', null);
-        final rows = vendorId != null
-            ? await baseQ.eq('preferred_vendor_id', vendorId)
-            : await baseQ;
-        for (final row in rows) {
-          final status = (row['status'] as String?) ?? '';
-          if (status == 'cancelled' || status == 'rejected') continue;
-          final t = row['scheduled_time'] as String?;
-          if (t != null) capacityMap[t] = (capacityMap[t] ?? 0) + 1;
-        }
 
-        // Path B: VCS custom-service bookings (service ID lives in booking_items)
-        final itemRows = await _client
+    if (effectiveServiceIds.isNotEmpty) {
+      // Build queries now; execute in parallel below.
+      final baseBookingsQ = _client
+          .from('bookings')
+          .select('id, scheduled_time, status')
+          .eq('service_date', dateStr)
+          .inFilter('service_id', effectiveServiceIds)
+          .not('scheduled_time', 'is', null);
+
+      final results = await Future.wait<dynamic>([
+        // 0 — availability blocks across all services in the cart
+        Future.wait<dynamic>(
+          effectiveServiceIds.map<Future<dynamic>>(
+            (sid) => _client.rpc('check_availability_block', params: {
+              'p_service_id': sid,
+              'p_vendor_id': vendorId,
+              'p_date': dateStr,
+            }).catchError((e) {
+              debugPrint(
+                  '[DODO][Slots] Warning: availability block check failed (non-fatal): $e');
+              return null;
+            }),
+          ),
+        ),
+        // 1 — custom service max_bookings override (single-service only)
+        preserveScheduleCapacity
+            ? Future<dynamic>.value(null)
+            : _client
+                .from('catalog_node_configs')
+                .select('config')
+                .eq('custom_service_id', serviceId)
+                .eq('module', 'scheduling')
+                .maybeSingle()
+                .catchError((e) {
+                debugPrint(
+                    '[DODO][Slots] Warning: custom service config check failed (non-fatal): $e');
+                return null;
+              }),
+        // 2 — catalog service bookings (Path A)
+        (vendorId != null
+                ? baseBookingsQ.eq('preferred_vendor_id', vendorId)
+                : baseBookingsQ)
+            .catchError((e) {
+          debugPrint('[DODO][Slots] Warning: could not load booking counts: $e');
+          return <dynamic>[];
+        }),
+        // 3 — VCS booking_items (Path B, step 1)
+        _client
             .from('booking_items')
             .select('booking_id')
-            .eq('custom_service_id', serviceId);
-        final vcsBookingIds = (itemRows as List)
-            .map((r) => (r as Map<String, dynamic>)['booking_id'] as String)
-            .toList();
-        if (vcsBookingIds.isNotEmpty) {
+            .inFilter('custom_service_id', effectiveServiceIds)
+            .catchError((e) {
+          debugPrint('[DODO][Slots] Warning: booking_items fetch failed: $e');
+          return <dynamic>[];
+        }),
+      ]);
+
+      // Process availability block results across all cart services
+      final blockResults = results[0] as List;
+      final blockedSet = <String>{};
+      for (final blockResult in blockResults) {
+        if (blockResult is List && blockResult.isNotEmpty) {
+          final row = blockResult.first as Map<String, dynamic>;
+          if (row['is_full_day_blocked'] as bool? ?? false) {
+            debugPrint(
+                '[DODO][Slots] → returning [] (full-day availability block on $dateStr)');
+            return [];
+          }
+          final rawBlocked = row['blocked_slots'];
+          if (rawBlocked is List && rawBlocked.isNotEmpty) {
+            blockedSet.addAll(rawBlocked.cast<String>());
+          }
+        }
+      }
+      if (blockedSet.isNotEmpty) {
+        blockedSlots = blockedSet.toList();
+        debugPrint('[DODO][Slots] Partial-day block: filtering slots $blockedSlots');
+      }
+
+      // Process custom service max_bookings override (single-service mode)
+      final customRow = results[1] as Map<String, dynamic>?;
+      if (customRow != null && !preserveScheduleCapacity) {
+        final c = customRow['config'] as Map<String, dynamic>?;
+        final customMax = (c?['max_bookings_per_slot'] as num?)?.toInt();
+        if (customMax != null && customMax > 0) {
+          maxBookings = customMax;
+          debugPrint('[DODO][Slots] Custom service max_bookings override → $customMax');
+        }
+      }
+
+      // Process Path A bookings (deduplicated by booking id)
+      final countedBookingIds = <String>{};
+      for (final row in (results[2] as List? ?? [])) {
+        final bId = row['id'] as String?;
+        if (bId != null && !countedBookingIds.add(bId)) continue;
+        final status = (row['status'] as String?) ?? '';
+        if (status == 'cancelled' || status == 'rejected') continue;
+        final t = row['scheduled_time'] as String?;
+        if (t != null) capacityMap[t] = (capacityMap[t] ?? 0) + 1;
+      }
+
+      // Process Path B (VCS) — needs booking_items result first, then one more fetch
+      final vcsBookingIds = ((results[3] as List?) ?? [])
+          .map((r) => (r as Map<String, dynamic>)['booking_id'] as String)
+          .toSet()
+          .toList();
+      if (vcsBookingIds.isNotEmpty) {
+        try {
           final vcsQ = _client
               .from('bookings')
-              .select('scheduled_time, status')
+              .select('id, scheduled_time, status')
               .eq('service_date', dateStr)
               .inFilter('id', vcsBookingIds)
               .not('scheduled_time', 'is', null);
@@ -388,18 +698,22 @@ class BookingService {
               ? await vcsQ.eq('preferred_vendor_id', vendorId)
               : await vcsQ;
           for (final row in vcsRows) {
+            final bId = row['id'] as String?;
+            if (bId != null && !countedBookingIds.add(bId)) continue;
             final status = (row['status'] as String?) ?? '';
             if (status == 'cancelled' || status == 'rejected') continue;
             final t = row['scheduled_time'] as String?;
             if (t != null) capacityMap[t] = (capacityMap[t] ?? 0) + 1;
           }
+        } catch (e) {
+          debugPrint('[DODO][Slots] Warning: VCS booking counts failed: $e');
         }
-
-        debugPrint('[DODO][Slots] Capacity map: $capacityMap');
-      } catch (e) {
-        debugPrint('[DODO][Slots] Warning: could not load booking counts: $e');
       }
+
+      debugPrint('[DODO][Slots] Capacity map: $capacityMap');
     }
+
+    debugPrint('[DODO][Slots] STAGE parse-slots: after trim=${labels.length} labels=$labels  maxBookings=$maxBookings');
 
     // ── Same-day lead-time filter ────────────────────────────────────────────
     final now = DateTime.now();
@@ -441,6 +755,53 @@ class BookingService {
       }
     }
 
+    // ── Batch-fetch all slot_locks for this service+date in two queries ───────
+    // Previously: 2 queries × N slots = 2N roundtrips. Now: 2 total.
+    final lockCountMap = <String, int>{};   // slot_time → checkout lock count
+    final rejectionSet = <String>{};         // slot_times with active rejection locks
+    if (effectiveServiceIds.isNotEmpty) {
+      try {
+        final nowIso = DateTime.now().toUtc().toIso8601String();
+        final lockResults = await Future.wait([
+          () {
+            var q = _client
+                .from('slot_locks')
+                .select('slot_time')
+                .inFilter('service_id', effectiveServiceIds)
+                .eq('service_date', dateStr)
+                .eq('lock_type', 'checkout')
+                .gt('expires_at', nowIso);
+            return vendorId != null
+                ? q.eq('vendor_id', vendorId)
+                : q.isFilter('vendor_id', null);
+          }(),
+          () {
+            var q = _client
+                .from('slot_locks')
+                .select('slot_time')
+                .inFilter('service_id', effectiveServiceIds)
+                .eq('service_date', dateStr)
+                .eq('lock_type', 'rejection')
+                .gt('expires_at', nowIso);
+            return vendorId != null
+                ? q.eq('vendor_id', vendorId)
+                : q.isFilter('vendor_id', null);
+          }(),
+        ]);
+        for (final row in (lockResults[0] as List)) {
+          final t = (row as Map<String, dynamic>)['slot_time'] as String?;
+          if (t != null) lockCountMap[t] = (lockCountMap[t] ?? 0) + 1;
+        }
+        for (final row in (lockResults[1] as List)) {
+          final t = (row as Map<String, dynamic>)['slot_time'] as String?;
+          if (t != null) rejectionSet.add(t);
+        }
+        debugPrint('[DODO][Slots] Slot locks: checkout=$lockCountMap  rejections=$rejectionSet');
+      } catch (e) {
+        debugPrint('[DODO][Slots] Warning: slot_locks batch check failed (non-fatal): $e');
+      }
+    }
+
     // ── Build TimeSlotModel list ─────────────────────────────────────────────
     final result = <TimeSlotModel>[];
     for (final label in labels) {
@@ -460,46 +821,11 @@ class BookingService {
         continue;
       }
       final bookedCount = capacityMap[label] ?? 0;
-      // Count active slot_locks for this service+date+slot so that slots held
-      // by other customers in checkout are shown as unavailable.
-      // VCS locks are vendor-scoped; regular service locks have vendor_id NULL.
-      int lockCount = 0;
-      bool hasRejectionLock = false;
-      if (serviceId.isNotEmpty) {
-        try {
-          final nowIso = DateTime.now().toUtc().toIso8601String();
-          var checkoutQ = _client
-              .from('slot_locks')
-              .select('id')
-              .eq('service_id', serviceId)
-              .eq('service_date', dateStr)
-              .eq('slot_time', label)
-              .eq('lock_type', 'checkout')
-              .gt('expires_at', nowIso);
-          checkoutQ = vendorId != null
-              ? checkoutQ.eq('vendor_id', vendorId)
-              : checkoutQ.isFilter('vendor_id', null);
-          lockCount = ((await checkoutQ) as List).length;
-
-          var rejectionQ = _client
-              .from('slot_locks')
-              .select('id')
-              .eq('service_id', serviceId)
-              .eq('service_date', dateStr)
-              .eq('slot_time', label)
-              .eq('lock_type', 'rejection')
-              .gt('expires_at', nowIso);
-          rejectionQ = vendorId != null
-              ? rejectionQ.eq('vendor_id', vendorId)
-              : rejectionQ.isFilter('vendor_id', null);
-          hasRejectionLock = ((await rejectionQ) as List).isNotEmpty;
-        } catch (e) {
-          debugPrint('[DODO][Slots] Warning: slot_locks check failed (non-fatal): $e');
-        }
-      }
+      final lockCount = lockCountMap[label] ?? 0;
+      final hasRejectionLock = rejectionSet.contains(label);
       final isAvailable = !hasRejectionLock && (bookedCount + lockCount < maxBookings);
       debugPrint(
-          '[DODO][Slots]   "$label" ($slotMin min) — KEPT  booked=$bookedCount/$maxBookings  available=$isAvailable');
+          '[DODO][Slots]   "$label" ($slotMin min) — KEPT  booked=$bookedCount/$maxBookings  locks=$lockCount  available=$isAvailable');
       result.add(TimeSlotModel(
         id: 'ts_${label.replaceAll(RegExp(r'[^0-9]'), '')}',
         label: label,
@@ -509,7 +835,6 @@ class BookingService {
     }
     final filteredByTime = labels.length - result.length;
     debugPrint('[DODO][Slots] STAGE summary: '
-        'raw=${rawLabels.length}  '
         'parsed=${labels.length}  '
         'filtered-by-time=$filteredByTime  '
         'returned=${result.length}');
@@ -521,6 +846,59 @@ class BookingService {
     }
     debugPrint('[DODO][Slots] → returning ${result.length} slot(s)');
     return result;
+  }
+
+  /// Returns true when [cfg] represents an enabled and configured schedule
+  /// (i.e. `is_enabled == true`, non-empty `working_days`, and at least one
+  /// configured or generated time slot). Capacity-only stub rows created by
+  /// `saveMaxBookingsConfig` (`working_days: [], slots: []`) return false.
+  bool _isScheduleConfigured(Map<String, dynamic>? cfg) {
+    if (cfg == null) return false;
+    final isEnabled = (cfg['is_enabled'] as bool?) ?? false;
+    if (!isEnabled) return false;
+    final rawDays = cfg['working_days'];
+    if (rawDays is! List || rawDays.isEmpty) return false;
+    final slots = _extractOrGenerateSlotLabels(cfg);
+    return slots.isNotEmpty;
+  }
+
+  /// Extracts non-empty slot labels from `cfg['slots']`, or dynamically
+  /// generates them from `slot_start_time`, `slot_end_time`,
+  /// `slot_interval_hours`, and `slot_interval_minutes` when `slots` is empty.
+  List<String> _extractOrGenerateSlotLabels(Map<String, dynamic> cfg) {
+    final rawLabels = (cfg['slots'] as List?)?.cast<dynamic>().toList() ?? [];
+    final explicit = rawLabels
+        .map((e) => e.toString().trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (explicit.isNotEmpty) return explicit;
+
+    final startTime = (cfg['slot_start_time'] as String?)?.trim();
+    final endTime = (cfg['slot_end_time'] as String?)?.trim();
+    if (startTime == null ||
+        startTime.isEmpty ||
+        endTime == null ||
+        endTime.isEmpty) {
+      return const [];
+    }
+    final iH = (cfg['slot_interval_hours'] as num?)?.toInt() ?? 0;
+    final iM = (cfg['slot_interval_minutes'] as num?)?.toInt() ?? 30;
+    final interval = iH * 60 + iM;
+    if (interval <= 0) return const [];
+    try {
+      final startMin = _labelToMinutes(startTime);
+      final endMin = _labelToMinutes(endTime);
+      if (startMin >= endMin) return const [];
+      final generated = <String>[];
+      var current = startMin;
+      while (current < endMin) {
+        generated.add(_minutesToLabel(current));
+        current += interval;
+      }
+      return generated;
+    } catch (_) {
+      return const [];
+    }
   }
 
   // ── Create booking ──────────────────────────────────────────────────────────
@@ -667,6 +1045,8 @@ class BookingService {
         'tax_amount': tax,
         'discount_amount': discountAmount,
         'total_amount': totalAmount,
+        'payment_method': paymentMethod,
+        'payment_status': 'pending',
         'preferred_vendor_id': ?preferredVendorId,
         'vendor_id': ?preferredVendorId,
         if (pvFee > 0) 'preferred_vendor_fee_amount': pvFee,
@@ -855,6 +1235,16 @@ int _labelToMinutes(String label) {
   if (isPm && hour != 12) hour += 12;
   if (!isPm && hour == 12) hour = 0;
   return hour * 60 + minute;
+}
+
+/// Converts minutes-since-midnight to a 12-hour slot label (e.g. "09:00 AM").
+String _minutesToLabel(int totalMinutes) {
+  final hour24 = totalMinutes ~/ 60;
+  final minute = totalMinutes % 60;
+  final isPm = hour24 >= 12;
+  var hour12 = hour24 % 12;
+  if (hour12 == 0) hour12 = 12;
+  return '${hour12.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} ${isPm ? 'PM' : 'AM'}';
 }
 
 /// Maps minutes-since-midnight to a SlotPeriod bucket.

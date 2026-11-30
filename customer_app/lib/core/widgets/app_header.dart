@@ -1,4 +1,4 @@
-﻿import 'dart:ui';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,14 +15,16 @@ import '../../features/cart/utils/cart_launcher.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/utils/auth_modal_gate.dart';
 import '../../features/loyalty/providers/loyalty_providers.dart';
-import '../../features/catalog/providers/catalog_providers.dart';
-import '../../features/catalog/models/catalog_node_model.dart';
 import '../../features/service_areas/providers/service_areas_providers.dart';
 import '../../routes/app_router.dart';
 import '../../features/wishlist/screens/wishlist_screen.dart';
 import '../search/search_scope.dart';
+import 'location_picker_sheet.dart' show PickedLocation;
+import '../../models/address_model.dart';
+import '../../features/booking/modals/address_modal.dart';
 import 'nav_search.dart';
 import 'page_sheet.dart';
+import '../../features/home/services/home_providers.dart';
 
 /// Persistent DODO BOOKER header. Implements [PreferredSizeWidget].
 class AppHeader extends ConsumerWidget implements PreferredSizeWidget {
@@ -142,20 +144,10 @@ class _DesktopRow extends StatelessWidget {
             child: const _DodoBrand(),
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 28),
 
-        // Nav dropdowns
-        _NavDropdownAnchor(
-          label: 'Services',
-          alignRight: false,
-          contentBuilder: (close) => _ServicesDropdownPanel(close: close),
-        ),
-        const SizedBox(width: 2),
-        _NavDropdownAnchor(
-          label: 'Service Areas',
-          alignRight: false,
-          contentBuilder: (close) => _ServiceAreasDropdownPanel(close: close),
-        ),
+        // Location chip
+        const _LocationChip(),
         const SizedBox(width: 12),
 
         // Search
@@ -226,18 +218,8 @@ class _WideRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
 
-        // Nav dropdowns (right-aligned so panels don't clip off-screen)
-        _NavDropdownAnchor(
-          label: 'Services',
-          alignRight: true,
-          contentBuilder: (close) => _ServicesDropdownPanel(close: close),
-        ),
-        const SizedBox(width: 2),
-        _NavDropdownAnchor(
-          label: 'Service Areas',
-          alignRight: true,
-          contentBuilder: (close) => _ServiceAreasDropdownPanel(close: close),
-        ),
+        // Location chip
+        const _LocationChip(),
         const SizedBox(width: 8),
 
         // Utility
@@ -292,7 +274,9 @@ class _MobileRow extends StatelessWidget {
             child: const _DodoBrand(),
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 6),
+        const Flexible(child: _LocationChip(compact: true)),
+        const SizedBox(width: 4),
         NavSearchButton(scope: searchScope),
         const SizedBox(width: 4),
         const _CartButton(),
@@ -311,488 +295,160 @@ class _MobileRow extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Nav Dropdown Anchor — click-only toggle, no hover open/close
+// Location chip — shows current location; tap to change
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _NavDropdownAnchor extends StatefulWidget {
-  final String label;
-  final bool alignRight;
-  final Widget Function(VoidCallback close) contentBuilder;
-
-  const _NavDropdownAnchor({
-    required this.label,
-    required this.alignRight,
-    required this.contentBuilder,
-  });
+class _LocationChip extends ConsumerStatefulWidget {
+  /// [compact] — truncates label to 12 chars for the mobile row.
+  final bool compact;
+  const _LocationChip({this.compact = false});
 
   @override
-  State<_NavDropdownAnchor> createState() => _NavDropdownAnchorState();
+  ConsumerState<_LocationChip> createState() => _LocationChipState();
 }
 
-class _NavDropdownAnchorState extends State<_NavDropdownAnchor> {
-  final LayerLink _link = LayerLink();
-  OverlayEntry? _entry;
-  bool _open = false;
+class _LocationChipState extends ConsumerState<_LocationChip> {
+  bool _hovered = false;
 
-  @override
-  void dispose() {
-    _entry?.remove();
-    super.dispose();
-  }
-
-  void _openDropdown() {
-    if (_open) return;
-    final entry = OverlayEntry(builder: _buildOverlay);
-    Overlay.of(context, rootOverlay: false).insert(entry);
-    _entry = entry;
-    if (mounted) setState(() => _open = true);
-  }
-
-  void _close() {
-    _entry?.remove();
-    _entry = null;
-    if (mounted) setState(() => _open = false);
-  }
-
-  void _toggle() => _open ? _close() : _openDropdown();
-
-  Widget _buildOverlay(BuildContext ctx) {
-    final targetAnchor =
-        widget.alignRight ? Alignment.bottomRight : Alignment.bottomLeft;
-    final followerAnchor =
-        widget.alignRight ? Alignment.topRight : Alignment.topLeft;
-
-    return Stack(
-      children: [
-        // Transparent barrier — catches taps outside the panel
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _close,
-          ),
-        ),
-        // Dropdown panel — higher Z-order, absorbs its own taps before barrier
-        CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor: targetAnchor,
-          followerAnchor: followerAnchor,
-          offset: const Offset(0, 8),
-          child: Material(
-            elevation: 24,
-            shadowColor: Colors.black.withAlpha(36),
-            borderRadius: BorderRadius.circular(16),
-            color: Colors.transparent,
-            child: widget.contentBuilder(_close),
-          ),
-        ),
-      ],
+  Future<void> _pick() async {
+    final addr = await AppModalDialog.show<AddressModel>(
+      context: context,
+      child: const AddressModal(),
     );
+    if (addr != null && mounted) {
+      ref.read(selectedLocationProvider.notifier).state = PickedLocation(
+        lat: addr.latitude ?? 0,
+        lng: addr.longitude ?? 0,
+        label: addr.fullAddress,
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
-      link: _link,
-      child: MouseRegion(
+    final loc = ref.watch(selectedLocationProvider);
+    final label = loc?.label ?? 'Set location';
+
+    // For compact mode (mobile nav): short area name only, single line
+    if (widget.compact) {
+      final area = loc != null ? _locationArea(label) : label;
+      final displayLabel = area.length > 12 ? '${area.substring(0, 12)}…' : area;
+      return MouseRegion(
         cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
-          onTap: _toggle,
+          onTap: _pick,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: _open ? Colors.white.withAlpha(18) : Colors.transparent,
+              color: _hovered ? Colors.white.withAlpha(18) : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _hovered
+                    ? Colors.white.withAlpha(60)
+                    : Colors.white.withAlpha(28),
+                width: 0.8,
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Icon(Icons.location_on_rounded, size: 14,
+                    color: loc != null ? AppColors.gold : Colors.white.withAlpha(160)),
+                const SizedBox(width: 5),
                 Text(
-                  widget.label,
+                  displayLabel,
                   style: GoogleFonts.inter(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: _open
-                        ? Colors.white
-                        : const Color(0xFFEDEAE4),
+                    color: loc != null ? Colors.white : Colors.white.withAlpha(160),
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(width: 2),
-                AnimatedRotation(
-                  turns: _open ? 0.5 : 0.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: _open
-                        ? Colors.white
-                        : const Color(0xFFEDEAE4),
-                  ),
-                ),
+                const SizedBox(width: 3),
+                Icon(Icons.keyboard_arrow_down_rounded, size: 14,
+                    color: Colors.white.withAlpha(160)),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-}
+      );
+    }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Services Dropdown Panel
-// ─────────────────────────────────────────────────────────────────────────────
+    // Desktop / wide: 2-line format
+    final area = loc != null ? _locationArea(label) : 'Set location';
 
-class _ServicesDropdownPanel extends ConsumerWidget {
-  final VoidCallback close;
-  const _ServicesDropdownPanel({required this.close});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final nodesAsync = ref.watch(rootCatalogNodesProvider);
-
-    return Container(
-      width: 240,
-      constraints: const BoxConstraints(maxHeight: 380),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border, width: 0.8),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Panel header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 5,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: AppColors.gold,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  'Our Services',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textSecondary,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1, color: AppColors.border),
-
-          // Content
-          Flexible(
-            child: nodesAsync.when(
-              loading: () => const _PanelSkeleton(itemCount: 6),
-              error: (e, _) => const _PanelError(message: 'Could not load services'),
-              data: (nodes) {
-                final active = nodes
-                    .where((n) =>
-                        n.isActive && n.availabilityStatus != 'hidden')
-                    .toList();
-                if (active.isEmpty) {
-                  return const _PanelEmpty(message: 'No services available');
-                }
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: active
-                        .map((n) => Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: _ServiceChip(
-                                node: n,
-                                onTap: () {
-                                  close();
-                                  context.push(AppRoutes.categoryExplorer,
-                                      extra: <String, dynamic>{'node': n});
-                                },
-                              ),
-                            ))
-                        .toList(),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: 8),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Service Areas Dropdown Panel
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _ServiceAreasDropdownPanel extends ConsumerWidget {
-  final VoidCallback close;
-  const _ServiceAreasDropdownPanel({required this.close});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final areasAsync = ref.watch(serviceAreasProvider);
-
-    return Container(
-      width: 300,
-      constraints: const BoxConstraints(maxHeight: 380),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border, width: 0.8),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Panel header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 5,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: AppColors.gold,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  'Where We Serve',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textSecondary,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1, color: AppColors.border),
-
-          // Content
-          Flexible(
-            child: areasAsync.when(
-              loading: () => const _PanelSkeleton(itemCount: 4),
-              error: (e, _) => const _PanelError(message: 'Could not load areas'),
-              data: (areas) {
-                if (areas.isEmpty) {
-                  return const _PanelEmpty(message: 'Coming soon');
-                }
-                // Group by city
-                final Map<String, List<ServiceAreaModel>> byCity = {};
-                for (final a in areas) {
-                  byCity.putIfAbsent(a.city, () => []).add(a);
-                }
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: byCity.entries
-                        .map((e) => _CityGroup(
-                              city: e.key,
-                              areas: e.value,
-                            ))
-                        .toList(),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: 8),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Service chip (used in Services panel)
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _ServiceChip extends StatefulWidget {
-  final CatalogNodeModel node;
-  final VoidCallback onTap;
-  const _ServiceChip({required this.node, required this.onTap});
-
-  @override
-  State<_ServiceChip> createState() => _ServiceChipState();
-}
-
-class _ServiceChipState extends State<_ServiceChip> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
-        onTap: widget.onTap,
+        onTap: _pick,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          padding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color:
-                _hovered ? AppColors.goldLight : AppColors.surfaceVariant,
-            borderRadius: BorderRadius.circular(10),
+            color: _hovered ? Colors.white.withAlpha(18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: _hovered
-                  ? AppColors.gold.withAlpha(140)
-                  : AppColors.border,
-              width: _hovered ? 1.4 : 0.8,
+                  ? Colors.white.withAlpha(60)
+                  : Colors.white.withAlpha(28),
+              width: 0.8,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.home_repair_service_rounded,
-                size: 15,
-                color:
-                    _hovered ? AppColors.gold : AppColors.textSecondary,
-              ),
-              const SizedBox(width: 7),
+              Icon(Icons.location_on_rounded, size: 14,
+                  color: loc != null ? AppColors.gold : Colors.white.withAlpha(160)),
+              const SizedBox(width: 6),
               Flexible(
-                child: Text(
-                  widget.node.name,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: _hovered
-                        ? AppColors.textPrimary
-                        : AppColors.textPrimary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (widget.node.hasChildren) ...[
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 10,
-                  color: AppColors.textHint,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// City group (used in Service Areas panel)
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _CityGroup extends StatelessWidget {
-  final String city;
-  final List<ServiceAreaModel> areas;
-  const _CityGroup({required this.city, required this.areas});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.location_city_rounded,
-                  size: 13, color: AppColors.gold),
-              const SizedBox(width: 5),
-              Text(
-                city,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                  letterSpacing: -0.1,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: areas
-                .map((a) => Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 9, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceVariant,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                              color: AppColors.border, width: 0.6),
-                        ),
-                        child: Text(
-                          a.name,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w500,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            area,
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        const SizedBox(width: 2),
+                        Icon(Icons.keyboard_arrow_down_rounded, size: 14,
+                            color: Colors.white.withAlpha(160)),
+                      ],
+                    ),
+                    if (loc != null)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 160),
+                        child: Text(
+                          label,
+                          style: GoogleFonts.inter(
+                            fontSize: 10.5,
+                            color: Colors.white.withAlpha(160),
+                            fontWeight: FontWeight.w400,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ))
-                .toList(),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Dropdown shared helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _PanelSkeleton extends StatelessWidget {
-  final int itemCount;
-  const _PanelSkeleton({required this.itemCount});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: List.generate(
-          itemCount,
-          (_) => Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Container(
-              height: 38,
-              decoration: BoxDecoration(
-                color: AppColors.shimmerBase,
-                borderRadius: BorderRadius.circular(10),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -800,42 +456,13 @@ class _PanelSkeleton extends StatelessWidget {
   }
 }
 
-class _PanelError extends StatelessWidget {
-  final String message;
-  const _PanelError({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: Text(
-          message,
-          style: const TextStyle(
-              fontSize: 13, color: AppColors.textSecondary),
-        ),
-      ),
-    );
+String _locationArea(String label) {
+  final parts = label.split(',');
+  final first = parts.first.trim();
+  if (int.tryParse(first) != null && parts.length > 1) {
+    return parts[1].trim();
   }
-}
-
-class _PanelEmpty extends StatelessWidget {
-  final String message;
-  const _PanelEmpty({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: Text(
-          message,
-          style: const TextStyle(
-              fontSize: 13, color: AppColors.textSecondary),
-        ),
-      ),
-    );
-  }
+  return first;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -848,13 +475,7 @@ class _MobileNavSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final nodesAsync = ref.watch(rootCatalogNodesProvider);
     final areasAsync = ref.watch(serviceAreasProvider);
-
-    final activeNodes = nodesAsync.asData?.value
-            .where((n) => n.isActive && n.availabilityStatus != 'hidden')
-            .toList() ??
-        [];
 
     final areas = areasAsync.asData?.value ?? [];
     final Map<String, List<ServiceAreaModel>> byCity = {};
@@ -887,45 +508,6 @@ class _MobileNavSheet extends ConsumerWidget {
               controller: scrollController,
               padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
               children: [
-                // ── Services ───────────────────────────────────────────────
-                _SheetSectionHeader(
-                  icon: Icons.home_repair_service_rounded,
-                  label: 'Services',
-                ),
-                if (nodesAsync.isLoading)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  )
-                else if (activeNodes.isEmpty)
-                  const _SheetEmptyHint('No services available')
-                else
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: activeNodes
-                          .map((n) => _MobileServiceChip(
-                                node: n,
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  parentContext.push(AppRoutes.categoryExplorer,
-                                      extra: <String, dynamic>{'node': n});
-                                },
-                              ))
-                          .toList(),
-                    ),
-                  ),
-
-                const Divider(color: AppColors.border, height: 24),
-
                 // ── Service Areas ──────────────────────────────────────────
                 _SheetSectionHeader(
                   icon: Icons.location_on_rounded,
@@ -1022,42 +604,7 @@ class _SheetEmptyHint extends StatelessWidget {
   }
 }
 
-class _MobileServiceChip extends StatelessWidget {
-  final CatalogNodeModel node;
-  final VoidCallback onTap;
-  const _MobileServiceChip({required this.node, required this.onTap});
 
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.border, width: 0.8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.home_repair_service_rounded,
-                size: 14, color: AppColors.textSecondary),
-            const SizedBox(width: 6),
-            Text(
-              node.name,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class _MobileCityGroup extends StatelessWidget {
   final String city;

@@ -271,7 +271,16 @@ class Booking {
         .toList();
 
     final vendorData = map['vendors'] as Map<String, dynamic>?;
-    final vendorName = (vendorData?['business_name'] as String?) ?? '';
+    final vendorName = (vendorData?['business_name'] as String?) ??
+        (map['vendor_name'] as String?) ??
+        (map['deleted_vendor_name'] as String?) ??
+        '';
+    final vendorNumber = (vendorData?['vendor_number'] as String?) ??
+        (map['vendor_number'] as String?) ??
+        (map['deleted_vendor_number'] as String?);
+    final vendorId = (map['vendor_id'] as String?) ??
+        (map['deleted_vendor_id'] as String?) ??
+        '';
 
     final customerData = map['customers'] as Map<String, dynamic>?;
 
@@ -282,9 +291,9 @@ class Booking {
       customerName: customerData?['full_name'] as String?,
       customerPhone: customerData?['phone'] as String?,
       customerNumber: customerData?['customer_number'] as String?,
-      vendorId: map['vendor_id'] as String? ?? '',
+      vendorId: vendorId,
       vendorName: vendorName,
-      vendorNumber: vendorData?['vendor_number'] as String?,
+      vendorNumber: vendorNumber,
       dodoTeamId: map['dodo_team_id'] as String? ?? '',
       assignmentType: map['assignment_type'] as String? ?? 'Unassigned',
       serviceDate: map['service_date'] != null

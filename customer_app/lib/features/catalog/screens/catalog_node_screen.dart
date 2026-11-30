@@ -2627,6 +2627,7 @@ class _ChildListItemState extends State<_ChildListItem> {
                                   serviceId: node.id,
                                   parentNodeId:
                                       widget.parentNodeId ?? node.parentId,
+                                  customServiceId: null,
                                 )),
                               );
                               if (!cfgAsync.hasValue) {
@@ -3892,12 +3893,55 @@ class _WebAddonsGrid extends ConsumerWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// Shared: striped image placeholder for included/excluded items
+// ═══════════════════════════════════════════════════════════════════════════════
+
+class _ItemPhotoPh extends StatelessWidget {
+  const _ItemPhotoPh({this.size = 110});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _StripePainter(),
+        child: Center(
+          child: Text('photo',
+              style: TextStyle(
+                  fontSize: size * 0.13,
+                  color: const Color(0xFF9CA3AF),
+                  letterSpacing: 0.5)),
+        ),
+      ),
+    );
+  }
+}
+
+class _StripePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFE9EAEC));
+    final p = Paint()
+      ..color = const Color(0xFFD5D7DA)
+      ..strokeWidth = 7
+      ..style = PaintingStyle.stroke;
+    const step = 14.0;
+    for (double i = -size.height; i < size.width + size.height; i += step) {
+      canvas.drawLine(Offset(i, 0), Offset(i + size.height, size.height), p);
+    }
+  }
+  @override
+  bool shouldRepaint(_StripePainter _) => false;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // What's Included
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class _IncludedSection extends StatelessWidget {
   const _IncludedSection({required this.items});
-  final List<String> items;
+  final List<Map<String, dynamic>> items;
 
   @override
   Widget build(BuildContext context) {
@@ -3906,44 +3950,49 @@ class _IncludedSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "What's Included",
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: _kInk,
-            ),
-          ),
-          const SizedBox(height: 10),
-          ...items.map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: Icon(
-                      Icons.check_circle_rounded,
-                      size: 15,
-                      color: Color(0xFF22C55E),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      item,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: _kInk,
-                        height: 1.5,
+          Text("What's Included",
+              style: GoogleFonts.inter(
+                  fontSize: 15, fontWeight: FontWeight.w700, color: _kInk)),
+          const SizedBox(height: 12),
+          ...List.generate(items.length, (i) {
+            final item = items[i];
+            final name = item['name'] as String? ?? '';
+            final imgUrl = (item['image_url'] as String?)?.trim();
+            final hasImage = imgUrl != null && imgUrl.isNotEmpty;
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.check_circle_rounded,
+                          size: 16, color: Color(0xFF22C55E)),
+                      const SizedBox(width: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: hasImage
+                            ? Image.network(imgUrl, width: 110, height: 110,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const _ItemPhotoPh())
+                            : const _ItemPhotoPh(),
                       ),
-                    ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(name,
+                            style: const TextStyle(
+                                fontSize: 13, color: _kInk, height: 1.5)),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ),
+                ),
+                if (i < items.length - 1)
+                  const Divider(
+                      height: 1, thickness: 0.5, color: Color(0xFFE5E7EB)),
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -3956,7 +4005,7 @@ class _IncludedSection extends StatelessWidget {
 
 class _ExcludedSection extends StatelessWidget {
   const _ExcludedSection({required this.items});
-  final List<String> items;
+  final List<Map<String, dynamic>> items;
 
   @override
   Widget build(BuildContext context) {
@@ -3965,44 +4014,49 @@ class _ExcludedSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "What's Excluded",
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: _kInk,
-            ),
-          ),
-          const SizedBox(height: 10),
-          ...items.map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: Icon(
-                      Icons.cancel_rounded,
-                      size: 15,
-                      color: Color(0xFFEF4444),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      item,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: _kMuted,
-                        height: 1.5,
+          Text("What's Excluded",
+              style: GoogleFonts.inter(
+                  fontSize: 15, fontWeight: FontWeight.w700, color: _kInk)),
+          const SizedBox(height: 12),
+          ...List.generate(items.length, (i) {
+            final item = items[i];
+            final name = item['name'] as String? ?? '';
+            final imgUrl = (item['image_url'] as String?)?.trim();
+            final hasImage = imgUrl != null && imgUrl.isNotEmpty;
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.cancel_rounded,
+                          size: 16, color: Color(0xFFEF4444)),
+                      const SizedBox(width: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: hasImage
+                            ? Image.network(imgUrl, width: 110, height: 110,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const _ItemPhotoPh())
+                            : const _ItemPhotoPh(),
                       ),
-                    ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(name,
+                            style: const TextStyle(
+                                fontSize: 13, color: _kMuted, height: 1.5)),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ),
+                ),
+                if (i < items.length - 1)
+                  const Divider(
+                      height: 1, thickness: 0.5, color: Color(0xFFE5E7EB)),
+              ],
+            );
+          }),
         ],
       ),
     );

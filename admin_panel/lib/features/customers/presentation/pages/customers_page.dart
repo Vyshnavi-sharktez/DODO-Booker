@@ -360,15 +360,19 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ],
               ),
               const Spacer(),
-              OutlinedButton.icon(
-                onPressed: () => BulkUploadDialog.show(
-                  context,
-                  CustomerBulkModule(),
-                  onComplete: () =>
-                      ref.read(customersNotifierProvider.notifier).refresh(),
+              PermissionGuard(
+                permission: 'customer.create',
+                fallback: const SizedBox.shrink(),
+                child: OutlinedButton.icon(
+                  onPressed: () => BulkUploadDialog.show(
+                    context,
+                    CustomerBulkModule(),
+                    onComplete: () =>
+                        ref.read(customersNotifierProvider.notifier).refresh(),
+                  ),
+                  icon: const Icon(Icons.upload_file_rounded, size: 16),
+                  label: const Text('Bulk Upload'),
                 ),
-                icon: const Icon(Icons.upload_file_rounded, size: 16),
-                label: const Text('Bulk Upload'),
               ),
               const SizedBox(width: 10),
               PermissionGuard(
@@ -957,7 +961,7 @@ class _CustomerRow extends StatelessWidget {
                       color: AppColors.textSecondary,
                       visualDensity: VisualDensity.compact,
                     ),
-                    if (canEdit)
+                    if (canEdit) ...[
                       IconButton(
                         onPressed: onEdit,
                         icon: const Icon(Icons.edit_rounded, size: 16),
@@ -965,20 +969,21 @@ class _CustomerRow extends StatelessWidget {
                         color: AppColors.accent,
                         visualDensity: VisualDensity.compact,
                       ),
-                    IconButton(
-                      onPressed: onToggleActive,
-                      tooltip: c.isActive ? 'Deactivate' : 'Activate',
-                      icon: Icon(
-                        c.isActive
-                            ? Icons.toggle_on_rounded
-                            : Icons.toggle_off_rounded,
-                        size: 20,
-                        color: c.isActive
-                            ? AppColors.success
-                            : AppColors.textSecondary,
+                      IconButton(
+                        onPressed: onToggleActive,
+                        tooltip: c.isActive ? 'Deactivate' : 'Activate',
+                        icon: Icon(
+                          c.isActive
+                              ? Icons.toggle_on_rounded
+                              : Icons.toggle_off_rounded,
+                          size: 20,
+                          color: c.isActive
+                              ? AppColors.success
+                              : AppColors.textSecondary,
+                        ),
+                        visualDensity: VisualDensity.compact,
                       ),
-                      visualDensity: VisualDensity.compact,
-                    ),
+                    ],
                     if (canDelete)
                       IconButton(
                         onPressed: onDelete,

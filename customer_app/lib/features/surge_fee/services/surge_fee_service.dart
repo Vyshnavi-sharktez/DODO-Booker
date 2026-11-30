@@ -19,24 +19,31 @@ class SurgeFeeService {
     }
   }
 
-  /// Returns the most-specific surge config for [serviceId] navigated via
-  /// [parentNodeId].  Always checks the global master switch first by reading
-  /// directly from DB (bypasses any Riverpod provider cache), so a disabled
-  /// global is always respected even if providers have stale cached values.
+  /// Returns the most-specific surge config for [serviceId].
+  /// Pass [customServiceId] for vendor custom services (vendor_service_requests.id)
+  /// so the RPC takes the direct catalog_node_configs lookup path.
+  /// Pass [parentNodeId] for DODO catalog services so the catalog tree walk works.
+  /// Always checks the global master switch first so a disabled global is respected.
   Future<SurgeFeeModel> getResolvedSurgeFeeForService(
     String serviceId,
-    String? parentNodeId,
-  ) async {
+    String? parentNodeId, {
+    String? customServiceId,
+  }) async {
     // Always fetch global fresh — authoritative master switch, not provider cache
     final globalModel = await getSettings();
-    if (!globalModel.isEnabled) {
+    // For VCS services, always try scoped resolution — a vendor may configure
+    // their own surge independently of the global master switch.
+    if (!globalModel.isEnabled && customServiceId == null) {
       debugPrint('[DODO][Surge] global surge is OFF — skipping catalog resolution');
       return globalModel;
     }
 
     debugPrint('[DODO][Surge] getResolvedSurgeFeeForService: '
-        'serviceId=$serviceId  parentNodeId=$parentNodeId');
-    if (parentNodeId != null) {
+        'serviceId=$serviceId  parentNodeId=$parentNodeId  customServiceId=$customServiceId');
+
+    // Try scoped resolution whenever we have either a catalog path or a custom service.
+    final shouldTryScoped = customServiceId != null || parentNodeId != null;
+    if (shouldTryScoped) {
       try {
         final result = await _client.rpc(
           'resolve_catalog_module_config',
@@ -44,6 +51,8 @@ class SurgeFeeService {
             'p_module': 'surge',
             'p_service_id': serviceId,
             'p_parent_id': parentNodeId,
+            if (customServiceId != null)
+              'p_custom_service_id': customServiceId,
           },
         );
         debugPrint('[DODO][Surge] RPC raw result: $result');
@@ -64,7 +73,7 @@ class SurgeFeeService {
         debugPrint('[DODO][Surge] RPC exception: $e — using global');
       }
     } else {
-      debugPrint('[DODO][Surge] parentNodeId is null — using global');
+      debugPrint('[DODO][Surge] no scope context — using global');
     }
     debugPrint('[DODO][Surge] → global result: ${globalModel.surgeValue} (${globalModel.surgeName})');
     return globalModel;

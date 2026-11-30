@@ -9,11 +9,27 @@ import '../services/catalog_service.dart';
 final catalogServiceProvider =
     Provider<CatalogService>((ref) => CatalogService());
 
+/// Global catalog active flag — streams the settings table in real time.
+/// Emits true (active) when the row is absent or on any stream error.
+final catalogActiveProvider = StreamProvider<bool>((ref) {
+  return Supabase.instance.client
+      .from('settings')
+      .stream(primaryKey: ['setting_key'])
+      .eq('setting_key', 'catalog_active')
+      .map((rows) => rows.isEmpty || rows.first['setting_value'] != 'false')
+      .handleError((_) => true);
+});
+
 /// All active top-level catalog items (no parent category).
-/// StreamProvider: updates in real time when catalog_nodes changes in Supabase.
+/// Returns empty immediately when the global catalog toggle is OFF.
 final rootCatalogNodesProvider =
-    StreamProvider<List<CatalogNodeModel>>((ref) {
-  return ref.read(catalogServiceProvider).watchRootNodes();
+    StreamProvider<List<CatalogNodeModel>>((ref) async* {
+  final active = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+  if (!active) {
+    yield const [];
+    return;
+  }
+  yield* ref.read(catalogServiceProvider).watchRootNodes();
 });
 
 /// A single catalog node by ID (used for deep-link recovery).
@@ -23,12 +39,16 @@ final catalogNodeProvider =
 });
 
 /// Active direct children of a catalog node.
-/// StreamProvider: updates in real time when catalog_nodes or
-/// catalog_node_relationships change in Supabase.
+/// Returns empty immediately when the global catalog toggle is OFF.
 final catalogNodeChildrenProvider =
     StreamProvider.autoDispose.family<List<CatalogNodeModel>, String>(
-        (ref, parentId) {
-  return ref.read(catalogServiceProvider).watchChildren(parentId);
+        (ref, parentId) async* {
+  final active = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+  if (!active) {
+    yield const [];
+    return;
+  }
+  yield* ref.read(catalogServiceProvider).watchChildren(parentId);
 });
 
 /// FAQs for a catalog node scoped to a parent context.
@@ -123,4 +143,17 @@ final serviceShowcaseImagesProvider = FutureProvider.autoDispose
       'image_type': img['image_type'] as String,
     };
   }).whereType<Map<String, dynamic>>().toList();
+});
+
+/// Vendor-uploaded showcase photos for a VCS custom service.
+/// Only approved photos (written by admin when accepting the config_change) appear here.
+final vcsShowcasePhotosProvider = FutureProvider.autoDispose
+    .family<List<String>, String>((ref, customServiceId) async {
+  try {
+    final rows = await Supabase.instance.client
+        .rpc('get_vcs_showcase_photos', params: {'p_custom_service_id': customServiceId});
+    return (rows as List).map((r) => r['image_url'] as String).toList();
+  } catch (_) {
+    return [];
+  }
 });

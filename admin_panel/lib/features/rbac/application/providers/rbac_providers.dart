@@ -43,12 +43,13 @@ class RolesNotifier extends StateNotifier<AsyncValue<List<Role>>> {
 
   Future<void> refresh() => _load();
 
-  Future<void> createRole({
+  Future<Role> createRole({
     required String name,
     String? description,
   }) async {
-    await _repo.createRole(name: name, description: description);
+    final role = await _repo.createRole(name: name, description: description);
     await _load();
+    return role;
   }
 
   Future<void> updateRole(

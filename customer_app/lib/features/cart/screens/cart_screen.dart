@@ -15,6 +15,8 @@ import '../../catalog/models/catalog_node_model.dart';
 import '../../catalog/providers/catalog_providers.dart';
 import '../../catalog/widgets/service_recommendation_card.dart';
 import '../../home/services/home_providers.dart';
+import '../../surge_fee/models/surge_fee_model.dart';
+import '../../surge_fee/providers/surge_fee_provider.dart';
 import '../../tax/models/tax_settings_model.dart';
 import '../../tax/providers/tax_provider.dart';
 import 'checkout_screen.dart';
@@ -1662,7 +1664,22 @@ class _CartSummaryCard extends ConsumerWidget {
       displayTax ??= taxSettings;
     }
     displayTax ??= ref.watch(taxSettingsProvider).valueOrNull ?? TaxSettingsModel.defaults;
-    final grandTotal = subtotal + totalTax;
+
+    // Resolve surge fee per item (same scoped resolution as checkout).
+    var totalSurge = 0.0;
+    SurgeFeeModel? displaySurge;
+    for (final item in items) {
+      final surgeSettings = ref.watch(resolvedSurgeFeeProvider((
+        serviceId: item.serviceId,
+        parentNodeId: item.parentNodeId,
+        customServiceId: item.customServiceId,
+      ))).valueOrNull ?? SurgeFeeModel.defaults;
+      totalSurge += surgeSettings.computeSurge(item.totalPrice);
+      displaySurge ??= surgeSettings;
+    }
+    displaySurge ??= ref.watch(surgeFeeSettingsProvider).valueOrNull ?? SurgeFeeModel.defaults;
+
+    final grandTotal = subtotal + totalTax + totalSurge;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1695,6 +1712,14 @@ class _CartSummaryCard extends ConsumerWidget {
             _SummaryRow(
               label: 'Est. ${displayTax.displayLabel}',
               value: '₹${totalTax.toInt()}',
+              tt: tt,
+            ),
+          ],
+          if (totalSurge > 0) ...[
+            const SizedBox(height: 10),
+            _SummaryRow(
+              label: displaySurge!.displayLabel,
+              value: '₹${totalSurge.toInt()}',
               tt: tt,
             ),
           ],

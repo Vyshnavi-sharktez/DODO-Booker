@@ -181,6 +181,7 @@ class _CardInfo extends StatelessWidget {
                   final cfgAsync = ref.watch(resolvedLoyaltyConfigProvider((
                     serviceId: node.id,
                     parentNodeId: node.parentId,
+                    customServiceId: null,
                   )));
                   if (!cfgAsync.hasValue) return const SizedBox.shrink();
                   final pts = computeLoyaltyPoints(

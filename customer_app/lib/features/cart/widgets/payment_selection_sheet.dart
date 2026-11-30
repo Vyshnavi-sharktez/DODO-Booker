@@ -1,24 +1,120 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 
 /// Bottom sheet that lets the user pick a payment method before checkout.
 /// Returns the selected payment method key (e.g. 'cash'), or null if dismissed.
 class PaymentSelectionSheet extends StatefulWidget {
-  const PaymentSelectionSheet({super.key, this.isAmc = false});
+  const PaymentSelectionSheet({
+    super.key,
+    this.isAmc = false,
+    this.codAllowed = true,
+    this.vendorId,
+  });
 
   final bool isAmc;
+
+  /// When false the Cash option is hidden entirely (vendor wallet insufficient).
+  final bool codAllowed;
+
+  /// Optional vendor ID to watch in Realtime so COD availability updates
+  /// instantly while the sheet is open if the vendor tops up their wallet.
+  final String? vendorId;
 
   @override
   State<PaymentSelectionSheet> createState() => _PaymentSelectionSheetState();
 }
 
 class _PaymentSelectionSheetState extends State<PaymentSelectionSheet> {
+  late bool _codAllowed;
   late String _selected;
+  RealtimeChannel? _walletChannel;
 
   @override
   void initState() {
     super.initState();
-    _selected = widget.isAmc ? 'online' : 'cash';
+    _codAllowed = widget.codAllowed;
+    _selected = (widget.isAmc || !_codAllowed) ? 'online' : 'cash';
+    if (widget.vendorId != null) {
+      _subscribeWalletRealtime(widget.vendorId!);
+      _refreshCodAllowed(widget.vendorId!);
+    }
+  }
+
+  void _subscribeWalletRealtime(String vendorId) {
+    _walletChannel = Supabase.instance.client
+        .channel('payment_sheet_wallet_$vendorId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_wallets',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: vendorId,
+          ),
+          callback: (_) => _refreshCodAllowed(vendorId),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'wallet_transactions',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: vendorId,
+          ),
+          callback: (_) => _refreshCodAllowed(vendorId),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendors',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'id',
+            value: vendorId,
+          ),
+          callback: (_) => _refreshCodAllowed(vendorId),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'settings',
+          callback: (_) => _refreshCodAllowed(vendorId),
+        )
+        .subscribe();
+  }
+
+  Future<void> _refreshCodAllowed(String vendorId) async {
+    try {
+      final result = await Supabase.instance.client.rpc(
+        'get_vendor_wallet_cod_allowed',
+        params: {'p_vendor_id': vendorId},
+      );
+      if (!mounted) return;
+      final allowed = result as bool? ?? true;
+      if (allowed != _codAllowed) {
+        setState(() {
+          final wasAllowed = _codAllowed;
+          _codAllowed = allowed;
+          if (!_codAllowed && _selected == 'cash') {
+            _selected = 'online';
+          } else if (_codAllowed && !wasAllowed && !widget.isAmc) {
+            _selected = 'cash';
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    if (_walletChannel != null) {
+      Supabase.instance.client.removeChannel(_walletChannel!);
+      _walletChannel = null;
+    }
+    super.dispose();
   }
 
   @override
@@ -52,16 +148,18 @@ class _PaymentSelectionSheetState extends State<PaymentSelectionSheet> {
             style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 20),
-          _PaymentOption(
-            selected: _selected == 'cash',
-            icon: Icons.payments_outlined,
-            title: 'Cash After Service',
-            subtitle: 'Pay with cash when your service is complete.',
-            disabled: widget.isAmc,
-            disabledReason: widget.isAmc ? 'Not available for AMC bookings.' : null,
-            onTap: widget.isAmc ? null : () => setState(() => _selected = 'cash'),
-          ),
-          const SizedBox(height: 12),
+          if (_codAllowed) ...[
+            _PaymentOption(
+              selected: _selected == 'cash',
+              icon: Icons.payments_outlined,
+              title: 'Cash After Service',
+              subtitle: 'Pay with cash when your service is complete.',
+              disabled: widget.isAmc,
+              disabledReason: widget.isAmc ? 'Not available for AMC bookings.' : null,
+              onTap: widget.isAmc ? null : () => setState(() => _selected = 'cash'),
+            ),
+            const SizedBox(height: 12),
+          ],
           _PaymentOption(
             selected: _selected == 'online',
             icon: Icons.credit_card_outlined,

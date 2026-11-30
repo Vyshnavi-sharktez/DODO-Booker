@@ -11,6 +11,8 @@ class CustomerProfileRepository {
     id,
     booking_number,
     vendor_id,
+    deleted_vendor_id,
+    vendor_name,
     dodo_team_id,
     assignment_type,
     service_date,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/rbac/permission_guard.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../application/providers/settings_providers.dart';
 import '../../data/settings_repository.dart';
@@ -316,59 +317,79 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
           ),
 
           // ── Actions ─────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.section.id == 'notification') ...[
-                  _PurgeButton(repo: ref.read(settingsRepositoryProvider)),
-                  const SizedBox(height: 12),
-                ],
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _saving ? null : _resetToDefaults,
-                      icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                      label: const Text('Reset to Default'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.textSecondary,
-                        side: const BorderSide(color: AppColors.border),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                      ),
+          if (ref.watch(hasPermissionProvider('settings.update')))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.section.id == 'notification') ...[
+                    _PurgeButton(
+                      onPurge: () => ref
+                          .read(settingsRepositoryProvider)
+                          .triggerNotificationPurge(),
+                      buttonLabel: 'Clean Up Expired Notifications Now',
+                      itemNoun: 'notification',
                     ),
-                    const SizedBox(width: 12),
-                    FilledButton.icon(
-                      onPressed: (_dirty && !_saving) ? _save : null,
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.save_rounded, size: 16),
-                      label: const Text('Save Changes'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        disabledBackgroundColor: AppColors.border,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 10,
-                        ),
-                      ),
-                    ),
+                    const SizedBox(height: 12),
                   ],
-                ),
-              ],
-            ),
-          ),
+                  if (widget.section.id == 'service_requests') ...[
+                    _PurgeButton(
+                      onPurge: () => ref
+                          .read(settingsRepositoryProvider)
+                          .triggerServiceRequestPurge(),
+                      buttonLabel: 'Clean Up Expired Service Requests Now',
+                      itemNoun: 'service request',
+                      color: const Color(0xFF2D6A4F),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _saving ? null : _resetToDefaults,
+                        icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                        label: const Text('Reset to Default'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.textSecondary,
+                          side: const BorderSide(color: AppColors.border),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.icon(
+                        onPressed: (_dirty && !_saving) ? _save : null,
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.save_rounded, size: 16),
+                        label: const Text('Save Changes'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          disabledBackgroundColor: AppColors.border,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          else
+            const SizedBox(height: 12),
         ],
       ),
     );
@@ -533,8 +554,16 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
 enum _PurgeState { idle, loading, success, error }
 
 class _PurgeButton extends StatefulWidget {
-  const _PurgeButton({required this.repo});
-  final SettingsRepository repo;
+  const _PurgeButton({
+    required this.onPurge,
+    required this.buttonLabel,
+    required this.itemNoun,
+    this.color = const Color(0xFF805AD5),
+  });
+  final Future<int> Function() onPurge;
+  final String buttonLabel;
+  final String itemNoun;
+  final Color color;
 
   @override
   State<_PurgeButton> createState() => _PurgeButtonState();
@@ -548,7 +577,7 @@ class _PurgeButtonState extends State<_PurgeButton> {
   Future<void> _run() async {
     setState(() => _state = _PurgeState.loading);
     try {
-      final count = await widget.repo.triggerNotificationPurge();
+      final count = await widget.onPurge();
       if (!mounted) return;
       setState(() {
         _deletedCount = count;
@@ -582,8 +611,8 @@ class _PurgeButtonState extends State<_PurgeButton> {
           icon: const Icon(Icons.check_circle_outline_rounded,
               size: 16, color: AppColors.success),
           label: _deletedCount == 0
-              ? 'No expired notifications found'
-              : 'Deleted $_deletedCount notification${_deletedCount == 1 ? '' : 's'}',
+              ? 'No expired ${widget.itemNoun}s found'
+              : 'Deleted $_deletedCount ${widget.itemNoun}${_deletedCount == 1 ? '' : 's'}',
           color: AppColors.success,
         ),
       _PurgeState.error => _buildStatus(
@@ -604,10 +633,10 @@ class _PurgeButtonState extends State<_PurgeButton> {
       _PurgeState.idle => OutlinedButton.icon(
           onPressed: _run,
           icon: const Icon(Icons.auto_delete_rounded, size: 16),
-          label: const Text('Clean Up Expired Notifications Now'),
+          label: Text(widget.buttonLabel),
           style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFF805AD5),
-            side: const BorderSide(color: Color(0xFF805AD5)),
+            foregroundColor: widget.color,
+            side: BorderSide(color: widget.color),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           ),
         ),

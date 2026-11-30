@@ -83,23 +83,52 @@ class RazorpayService {
   final _client = Supabase.instance.client;
 
   /// Calls the `verify-razorpay-payment` Edge Function to confirm the HMAC
-  /// signature server-side. Throws [FunctionException] if the function returns
-  /// a non-2xx status (invalid signature, record not found, etc.).
+  /// signature server-side. Retries once on transient errors and checks
+  /// `bookings.payment_status` in case `razorpay-webhook` already verified it.
   Future<void> verifyPayment({
     required String bookingId,
     required String paymentId,
     required String orderId,
     required String signature,
   }) async {
-    await _client.functions.invoke(
-      'verify-razorpay-payment',
-      body: {
-        'booking_id': bookingId,
-        'razorpay_payment_id': paymentId,
-        'razorpay_order_id': orderId,
-        'razorpay_signature': signature,
-      },
-    );
+    final payload = {
+      'booking_id': bookingId,
+      'razorpay_payment_id': paymentId,
+      'razorpay_order_id': orderId,
+      'razorpay_signature': signature,
+    };
+
+    try {
+      await _client.functions.invoke(
+        'verify-razorpay-payment',
+        body: payload,
+      );
+      return;
+    } catch (firstErr) {
+      debugPrint('[DODO][Razorpay] verifyPayment attempt 1 failed: $firstErr — retrying');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      try {
+        await _client.functions.invoke(
+          'verify-razorpay-payment',
+          body: payload,
+        );
+        return;
+      } catch (secondErr) {
+        // Fallback: check if razorpay-webhook already captured and verified the payment.
+        try {
+          final row = await _client
+              .from('bookings')
+              .select('payment_status')
+              .eq('id', bookingId)
+              .maybeSingle();
+          if (row != null && row['payment_status'] == 'success') {
+            debugPrint('[DODO][Razorpay] verifyPayment confirmed via webhook fallback');
+            return;
+          }
+        } catch (_) {}
+        rethrow;
+      }
+    }
   }
 
   /// Calls the `create-razorpay-order` Edge Function, then opens the Razorpay

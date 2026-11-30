@@ -129,6 +129,7 @@ class Booking {
       address: map['address'] as String?,
       notes: map['notes'] as String?,
       customerName: customerRow?['full_name'] as String?,
+      customerPhone: customerRow?['phone'] as String?,
       createdAt: map['created_at'] != null
           ? DateTime.tryParse(map['created_at'] as String)
           : null,

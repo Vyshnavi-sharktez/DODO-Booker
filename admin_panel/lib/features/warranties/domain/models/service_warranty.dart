@@ -168,14 +168,16 @@ class ServiceWarranty {
     DateTime? rCompletedAt;
     DateTime? rCreatedAt;
     String? rawIssueDesc;
-    String? vId = map['vendor_id'] as String?;
+    String? vId = (map['vendor_id'] as String?) ??
+        (map['deleted_vendor_id'] as String?);
 
     if (map['rework_booking'] != null && map['rework_booking'] is Map<String, dynamic>) {
       final rb = map['rework_booking'] as Map<String, dynamic>;
       rNum = rb['booking_number'] as String?;
       rStatus = rb['status'] as String?;
       rawIssueDesc = rb['notes'] as String?;
-      vId ??= rb['vendor_id'] as String?;
+      vId ??= (rb['vendor_id'] as String?) ??
+          (rb['deleted_vendor_id'] as String?);
       if (rb['completed_at'] != null) {
         rCompletedAt = DateTime.tryParse(rb['completed_at'] as String);
       }
@@ -185,6 +187,7 @@ class ServiceWarranty {
       if (rb['vendors'] != null && rb['vendors'] is Map<String, dynamic>) {
         rVendorName = rb['vendors']['business_name'] as String?;
       }
+      rVendorName ??= rb['vendor_name'] as String?;
     }
 
     rawIssueDesc ??= map['notes'] as String?;
@@ -194,6 +197,7 @@ class ServiceWarranty {
     if (map['vendors'] != null && map['vendors'] is Map<String, dynamic>) {
       vName = map['vendors']['business_name'] as String?;
     }
+    vName ??= map['vendor_name'] as String?;
     vName ??= rVendorName;
     rVendorName ??= vName;
 
