@@ -305,7 +305,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
       );
       final catsRaw = await _client
           .from('vendor_categories')
-          .select('id, name, is_placeholder')
+          .select('id, name, icon_url, is_placeholder')
           .eq('vendor_id', widget.vendorId);
 
       final rawNodes = List<Map<String, dynamic>>.from(treeRaw as List);
@@ -334,14 +334,26 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     }
   }
 
-  Future<String?> _findOrCreateVendorCategory(String name) async {
+  Future<String?> _findOrCreateVendorCategory(
+    String name, {
+    String? iconUrl,
+  }) async {
+    final normalizedIcon =
+        (iconUrl != null && iconUrl.trim().isNotEmpty) ? iconUrl.trim() : null;
     final existing = _vendorCatMap[name.toLowerCase()];
-    if (existing != null) return existing['id'] as String?;
+    final existingIcon = (existing?['icon_url'] as String?)?.trim();
+    final needsIconBackfill = existing != null &&
+        (existingIcon == null || existingIcon.isEmpty) &&
+        normalizedIcon != null;
+    if (existing != null && !needsIconBackfill) {
+      return existing['id'] as String?;
+    }
     final data = await _client.rpc(
       'find_or_create_vendor_category',
       params: {
         'p_vendor_id': widget.vendorId,
         'p_name': name,
+        if (normalizedIcon != null) 'p_icon_url': normalizedIcon,
       },
     );
     final rows = data as List;
@@ -381,6 +393,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
 
   Future<void> _cloneNodes({
     required String vendorCatName,
+    String? rootImageUrl,
     required List<AdminCatalogNode> nodes,
     required Set<String> clonedIds,
     bool isBulk = false,
@@ -432,7 +445,10 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     });
 
     try {
-      final categoryId = await _findOrCreateVendorCategory(vendorCatName);
+      final categoryId = await _findOrCreateVendorCategory(
+        vendorCatName,
+        iconUrl: rootImageUrl,
+      );
 
       for (final n in toAdd) {
         await _client.rpc(
@@ -695,13 +711,17 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     );
   }
 
-  static String _rootNameOf(
+  static AdminCatalogNode? _rootNodeOf(
       String nodeId, Map<String, AdminCatalogNode> nodeMap) {
     var current = nodeMap[nodeId];
-    while (current?.parentId != null) {
-      current = nodeMap[current!.parentId!];
+    var steps = 0;
+    while (current?.parentId != null && steps < 20) {
+      final parent = nodeMap[current!.parentId!];
+      if (parent == null) break;
+      current = parent;
+      steps++;
     }
-    return current?.name ?? '';
+    return current;
   }
 
   Widget _buildBody(
@@ -709,6 +729,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     Set<String> clonedIds,
     ScrollController scrollCtrl,
   ) {
+    final nodeMap = {for (final n in allNodes) n.id: n};
     final childrenMap = <String?, List<AdminCatalogNode>>{};
     for (final n in allNodes) {
       childrenMap.putIfAbsent(n.parentId, () => []).add(n);
@@ -717,7 +738,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     if (_query.trim().isNotEmpty) {
       return _buildSearchBody(allNodes, clonedIds, scrollCtrl);
     }
-    return _buildTreeBody(childrenMap, clonedIds, scrollCtrl);
+    return _buildTreeBody(nodeMap, childrenMap, clonedIds, scrollCtrl);
   }
 
   Widget _buildSearchBody(
@@ -752,7 +773,8 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
         final node = results[i];
         final isCloned = clonedIds.contains(node.id);
         final isCloning = _cloningIds.contains(node.id);
-        final rootName = _rootNameOf(node.id, nodeMap);
+        final rootNode = _rootNodeOf(node.id, nodeMap);
+        final rootName = rootNode?.name ?? '';
         return _ServiceNodeTile(
           node: node,
           isCloned: isCloned,
@@ -761,6 +783,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
               ? null
               : () => _cloneNodes(
                     vendorCatName: rootName.isNotEmpty ? rootName : node.name,
+                    rootImageUrl: rootNode?.imageUrl,
                     nodes: [node],
                     clonedIds: clonedIds,
                   ),
@@ -770,6 +793,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
   }
 
   Widget _buildTreeBody(
+    Map<String, AdminCatalogNode> nodeMap,
     Map<String?, List<AdminCatalogNode>> childrenMap,
     Set<String> clonedIds,
     ScrollController scrollCtrl,
@@ -794,6 +818,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
       }
     }
 
+    final rootNode = _navStack.isNotEmpty ? nodeMap[_navStack.first.id] : null;
     final rootCatName = _navStack.isNotEmpty ? _navStack.first.name : null;
     final isAtRoot = _navStack.isEmpty;
     final showServicesHeader = leafServices.isNotEmpty;
@@ -840,6 +865,8 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
                         ? null
                         : () => _cloneNodes(
                               vendorCatName: rootCatName ?? cat.name,
+                              rootImageUrl:
+                                  isAtRoot ? cat.imageUrl : rootNode?.imageUrl,
                               nodes: desc,
                               clonedIds: clonedIds,
                               isBulk: true,
@@ -882,6 +909,8 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
                     ? null
                     : () => _cloneNodes(
                           vendorCatName: rootCatName ?? svc.name,
+                          rootImageUrl:
+                              isAtRoot ? svc.imageUrl : rootNode?.imageUrl,
                           nodes: [svc],
                           clonedIds: clonedIds,
                         ),

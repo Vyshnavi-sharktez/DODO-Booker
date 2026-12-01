@@ -94,7 +94,7 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
       String label = 'My Location';
       try {
         final addr = await NominatimService().reverseGeocode(pos.latitude, pos.longitude);
-        label = addr.line1 ?? addr.city ?? addr.state ?? 'My Location';
+        label = addr.formattedLabel ?? 'My Location';
       } catch (_) {}
 
       if (mounted) {

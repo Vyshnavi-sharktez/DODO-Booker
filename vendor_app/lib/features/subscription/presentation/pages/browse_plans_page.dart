@@ -309,9 +309,15 @@ class _PlanCardState extends ConsumerState<_PlanCard> {
                           const Icon(Icons.folder_outlined,
                               size: 11, color: AppColors.textHint),
                           const SizedBox(width: 3),
-                          Text(plan.catalogNodeName!,
+                          Expanded(
+                            child: Text(
+                              plan.catalogNodeName!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 11, color: AppColors.textHint)),
+                                  fontSize: 11, color: AppColors.textHint),
+                            ),
+                          ),
                         ],
                       ),
                     ],

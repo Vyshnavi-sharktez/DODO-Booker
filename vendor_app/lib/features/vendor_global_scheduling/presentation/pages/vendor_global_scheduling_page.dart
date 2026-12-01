@@ -275,10 +275,12 @@ class _VendorGlobalSchedulingPageState
       return const Center(child: CircularProgressIndicator());
     }
 
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(isCompact ? 14 : 24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: Column(
@@ -298,7 +300,7 @@ class _VendorGlobalSchedulingPageState
                 'Changes require admin approval before taking effect.',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: isCompact ? 14 : 20),
 
               // ── Approval status banner ───────────────────────────────────
               if (_current != null) _buildStatusBanner(_current!.status, _current!.rejectionReason),
@@ -368,13 +370,18 @@ class _VendorGlobalSchedulingPageState
               _Card(
                 title: 'Working Days',
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: List.generate(
                     7,
-                    (i) => _DayChip(
-                      label: _dayLabels[i],
-                      selected: _days[i],
-                      onTap: () => setState(() => _days[i] = !_days[i]),
+                    (i) => Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                            right: i < 6 ? (isCompact ? 4 : 8) : 0),
+                        child: _DayChip(
+                          label: _dayLabels[i],
+                          selected: _days[i],
+                          onTap: () => setState(() => _days[i] = !_days[i]),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -418,68 +425,81 @@ class _VendorGlobalSchedulingPageState
                       onTap: () => _pickTime(isStart: false),
                     ),
                     const Divider(height: 20, color: AppColors.border),
-                    Row(
-                      children: [
-                        const Text('Interval',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.textSecondary,
-                                fontWeight: FontWeight.w500)),
-                        const Spacer(),
-                        SizedBox(
-                          width: 64,
-                          child: TextField(
-                            controller: _intervalHours,
-                            textAlign: TextAlign.center,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 10,
+                        children: [
+                          const Text('Interval',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w500)),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: isCompact ? 54 : 64,
+                                child: TextField(
+                                  controller: _intervalHours,
+                                  textAlign: TextAlign.center,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly
+                                  ],
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 10),
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                    hintText: '0',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Text('hr',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary)),
+                              const SizedBox(width: 10),
+                              SizedBox(
+                                width: isCompact ? 54 : 64,
+                                child: TextField(
+                                  controller: _intervalMinutes,
+                                  textAlign: TextAlign.center,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly
+                                  ],
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 10),
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                    hintText: '30',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Text('min',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary)),
                             ],
-                            style: const TextStyle(
-                                fontSize: 14, fontWeight: FontWeight.w600),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 10),
-                              border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                              hintText: '0',
-                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Text('hr',
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textSecondary)),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          width: 64,
-                          child: TextField(
-                            controller: _intervalMinutes,
-                            textAlign: TextAlign.center,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly
-                            ],
-                            style: const TextStyle(
-                                fontSize: 14, fontWeight: FontWeight.w600),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 10),
-                              border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                              hintText: '30',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Text('min',
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textSecondary)),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -649,9 +669,10 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isCompact ? 14 : 20),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
@@ -698,12 +719,14 @@ class _InfoBanner extends StatelessWidget {
               Icon(Icons.info_outline_rounded,
                   color: AppColors.primary, size: 16),
               const SizedBox(width: 8),
-              const Text(
-                'How vendor global scheduling works',
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary),
+              const Expanded(
+                child: Text(
+                  'How vendor global scheduling works',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary),
+                ),
               ),
             ],
           ),
@@ -754,8 +777,8 @@ class _DayChip extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        width: 42,
-        height: 42,
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
         decoration: BoxDecoration(
           color: selected ? AppColors.primary : AppColors.background,
           borderRadius: BorderRadius.circular(8),
@@ -763,12 +786,15 @@ class _DayChip extends StatelessWidget {
               color: selected ? AppColors.primary : AppColors.border),
         ),
         alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : AppColors.textSecondary,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: selected ? Colors.white : AppColors.textSecondary,
+            ),
           ),
         ),
       ),
@@ -792,12 +818,14 @@ class _TimeRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(
           children: [
-            Text(label,
-                style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500)),
-            const Spacer(),
+            Expanded(
+              child: Text(label,
+                  style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500)),
+            ),
+            const SizedBox(width: 8),
             Text(
               value ?? 'Tap to set',
               style: TextStyle(

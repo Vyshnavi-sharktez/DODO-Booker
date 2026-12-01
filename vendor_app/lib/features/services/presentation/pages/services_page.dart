@@ -3027,7 +3027,7 @@ class _MainTabBar extends StatelessWidget {
         onTap: onTap,
         child: Container(
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
           decoration: BoxDecoration(
             color: Colors.white,
             border: Border(
@@ -3039,6 +3039,9 @@ class _MainTabBar extends StatelessWidget {
           ),
           child: Text(
             count > 0 ? '$label ($count)' : label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -4240,160 +4243,175 @@ class _CustomServiceNarrowCardState
     final sub = ref.watch(mySubscriptionProvider).valueOrNull;
     final canCustomPrice = sub != null && sub.isActive && (sub.plan?.allowCustomPrice ?? false);
 
+    final isVeryNarrow = MediaQuery.sizeOf(context).width < 460;
+    final actionsWidget = _busy
+        ? const SizedBox(
+            width: 20, height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Wrap(
+            spacing: 5,
+            runSpacing: 5,
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _SvcActionBtn(
+                icon: s.isActive
+                    ? Icons.toggle_on_rounded
+                    : Icons.toggle_off_rounded,
+                tooltip: pending
+                    ? 'Unavailable while deletion is pending'
+                    : s.isActive ? 'Deactivate' : 'Activate',
+                onTap: pending ? null : _toggleActive,
+                iconColor: s.isActive
+                    ? AppColors.success
+                    : AppColors.textHint,
+                bgColor: s.isActive
+                    ? const Color(0xFFE8F5E9)
+                    : const Color(0xFFF0F0F0),
+                containerWidth: 34,
+                containerHeight: 28,
+                iconSize: 20,
+              ),
+              _SvcActionBtn(
+                icon: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                    ? Icons.location_on_rounded
+                    : s.availabilityStatus == 'active'
+                        ? Icons.check_circle_outline_rounded
+                        : s.availabilityStatus == 'hidden'
+                            ? Icons.visibility_off_outlined
+                            : Icons.pause_circle_outline_rounded,
+                tooltip: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                    ? 'Location-wise Availability — click to change'
+                    : 'Availability',
+                onTap: pending ? null : _showAvailabilityMenu,
+                iconColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                    ? const Color(0xFF6366F1)
+                    : s.availabilityStatus == 'active'
+                        ? AppColors.success
+                        : s.availabilityStatus == 'hidden'
+                            ? AppColors.textSecondary
+                            : const Color(0xFFF59E0B),
+                bgColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
+                    ? const Color(0xFFEEF2FF)
+                    : s.availabilityStatus == 'active'
+                        ? const Color(0xFFE8F5E9)
+                        : s.availabilityStatus == 'hidden'
+                            ? const Color(0xFFF0F0F0)
+                            : const Color(0xFFFFFBEB),
+                containerWidth: 28,
+                containerHeight: 28,
+                iconSize: 14,
+              ),
+              _SvcActionBtn(
+                icon: Icons.schedule_rounded,
+                tooltip: pending ? 'Request pending' : 'Scheduling',
+                onTap: pending ? null : () => showDialog(
+                  context: context,
+                  builder: (_) => VendorServiceConfigDialog(
+                    serviceId: s.id,
+                    serviceName: s.serviceName,
+                    initialTab: 5,
+                  ),
+                ),
+                iconColor: const Color(0xFF0369A1),
+                bgColor: const Color(0xFFE0F2FE),
+                containerWidth: 28,
+                containerHeight: 28,
+                iconSize: 14,
+              ),
+              _SvcActionBtn(
+                icon: Icons.tune_rounded,
+                tooltip: pending ? 'Request pending' : 'Configure service',
+                onTap: pending ? null : () => showDialog(
+                  context: context,
+                  builder: (_) => VendorServiceConfigDialog(
+                    serviceId: s.id,
+                    serviceName: s.serviceName,
+                  ),
+                ),
+                iconColor: const Color(0xFF4F46E5),
+                bgColor: const Color(0xFFEEF0FD),
+                containerWidth: 28,
+                containerHeight: 28,
+                iconSize: 14,
+              ),
+              _SvcActionBtn(
+                icon: Icons.edit_outlined,
+                tooltip: pending ? 'Request pending' : 'Edit service',
+                onTap: (pending || !canCustomPrice) ? null : _requestPriceChange,
+                iconColor: AppColors.textSecondary,
+                bgColor: const Color(0xFFF0F0F0),
+                containerWidth: 28,
+                containerHeight: 28,
+                iconSize: 14,
+              ),
+              _SvcActionBtn(
+                icon: Icons.delete_outline_rounded,
+                tooltip: pending ? 'Request pending' : 'Request deletion',
+                onTap: pending ? null : _requestDeletion,
+                iconColor: AppColors.error,
+                bgColor: const Color(0xFFFEF2F2),
+                containerWidth: 28,
+                containerHeight: 28,
+                iconSize: 14,
+              ),
+            ],
+          );
+
+    final infoColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.serviceName,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 2),
+        Text(
+          s.formattedActivePrice,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        if (pending) ...[
+          const SizedBox(height: 2),
+          const Text(
+            'Pending admin review',
+            style: TextStyle(fontSize: 11.5, color: AppColors.textHint),
+          ),
+        ],
+      ],
+    );
+
+    if (isVeryNarrow) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            infoColumn,
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerRight, child: actionsWidget),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.serviceName,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  s.formattedActivePrice,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                if (pending) ...[
-                  const SizedBox(height: 2),
-                  const Text(
-                    'Pending admin review',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.textHint),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (_busy)
-            const SizedBox(
-              width: 20, height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _SvcActionBtn(
-                  icon: s.isActive
-                      ? Icons.toggle_on_rounded
-                      : Icons.toggle_off_rounded,
-                  tooltip: pending
-                      ? 'Unavailable while deletion is pending'
-                      : s.isActive ? 'Deactivate' : 'Activate',
-                  onTap: pending ? null : _toggleActive,
-                  iconColor: s.isActive
-                      ? AppColors.success
-                      : AppColors.textHint,
-                  bgColor: s.isActive
-                      ? const Color(0xFFE8F5E9)
-                      : const Color(0xFFF0F0F0),
-                  containerWidth: 34,
-                  containerHeight: 28,
-                  iconSize: 20,
-                ),
-                const SizedBox(width: 5),
-                _SvcActionBtn(
-                  icon: s.hasLocationRestriction && s.availabilityStatus == 'active'
-                      ? Icons.location_on_rounded
-                      : s.availabilityStatus == 'active'
-                          ? Icons.check_circle_outline_rounded
-                          : s.availabilityStatus == 'hidden'
-                              ? Icons.visibility_off_outlined
-                              : Icons.pause_circle_outline_rounded,
-                  tooltip: s.hasLocationRestriction && s.availabilityStatus == 'active'
-                      ? 'Location-wise Availability — click to change'
-                      : 'Availability',
-                  onTap: pending ? null : _showAvailabilityMenu,
-                  iconColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
-                      ? const Color(0xFF6366F1)
-                      : s.availabilityStatus == 'active'
-                          ? AppColors.success
-                          : s.availabilityStatus == 'hidden'
-                              ? AppColors.textSecondary
-                              : const Color(0xFFF59E0B),
-                  bgColor: s.hasLocationRestriction && s.availabilityStatus == 'active'
-                      ? const Color(0xFFEEF2FF)
-                      : s.availabilityStatus == 'active'
-                          ? const Color(0xFFE8F5E9)
-                          : s.availabilityStatus == 'hidden'
-                              ? const Color(0xFFF0F0F0)
-                              : const Color(0xFFFFFBEB),
-                  containerWidth: 28,
-                  containerHeight: 28,
-                  iconSize: 14,
-                ),
-                const SizedBox(width: 5),
-                _SvcActionBtn(
-                  icon: Icons.schedule_rounded,
-                  tooltip: pending ? 'Request pending' : 'Scheduling',
-                  onTap: pending ? null : () => showDialog(
-                    context: context,
-                    builder: (_) => VendorServiceConfigDialog(
-                      serviceId: s.id,
-                      serviceName: s.serviceName,
-                      initialTab: 5,
-                    ),
-                  ),
-                  iconColor: const Color(0xFF0369A1),
-                  bgColor: const Color(0xFFE0F2FE),
-                  containerWidth: 28,
-                  containerHeight: 28,
-                  iconSize: 14,
-                ),
-                const SizedBox(width: 5),
-                _SvcActionBtn(
-                  icon: Icons.tune_rounded,
-                  tooltip: pending ? 'Request pending' : 'Configure service',
-                  onTap: pending ? null : () => showDialog(
-                    context: context,
-                    builder: (_) => VendorServiceConfigDialog(
-                      serviceId: s.id,
-                      serviceName: s.serviceName,
-                    ),
-                  ),
-                  iconColor: const Color(0xFF4F46E5),
-                  bgColor: const Color(0xFFEEF0FD),
-                  containerWidth: 28,
-                  containerHeight: 28,
-                  iconSize: 14,
-                ),
-                const SizedBox(width: 5),
-                _SvcActionBtn(
-                  icon: Icons.edit_outlined,
-                  tooltip: pending ? 'Request pending' : 'Edit service',
-                  onTap: (pending || !canCustomPrice) ? null : _requestPriceChange,
-                  iconColor: AppColors.textSecondary,
-                  bgColor: const Color(0xFFF0F0F0),
-                  containerWidth: 28,
-                  containerHeight: 28,
-                  iconSize: 14,
-                ),
-                const SizedBox(width: 5),
-                _SvcActionBtn(
-                  icon: Icons.delete_outline_rounded,
-                  tooltip: pending ? 'Request pending' : 'Request deletion',
-                  onTap: pending ? null : _requestDeletion,
-                  iconColor: AppColors.error,
-                  bgColor: const Color(0xFFFEF2F2),
-                  containerWidth: 28,
-                  containerHeight: 28,
-                  iconSize: 14,
-                ),
-              ],
-            ),
+          Expanded(child: infoColumn),
+          const SizedBox(width: 8),
+          actionsWidget,
         ],
       ),
     );
@@ -6194,93 +6212,97 @@ class _NarrowRequestGroupTile extends StatelessWidget {
     return InkWell(
       onTap: onView,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: g.isDeletionType
-                    ? AppColors.error.withAlpha(18)
-                    : AppColors.primary.withAlpha(18),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(
-                Icons.folder_rounded,
-                size: 18,
-                color:
-                    g.isDeletionType ? AppColors.error : AppColors.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          g.rootName,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _RequestTypeBadge(
-                        label: g.requestActionLabel,
-                        isDestructive: g.isDeletionType,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Text(
-                        '${g.serviceCount} service${g.serviceCount == 1 ? '' : 's'}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const _NarrowDot(),
-                      Text(
-                        g.formattedDate,
-                        style: const TextStyle(
-                            fontSize: 12.5, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            Row(
               children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: g.isDeletionType
+                        ? AppColors.error.withAlpha(18)
+                        : AppColors.primary.withAlpha(18),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    Icons.folder_rounded,
+                    size: 18,
+                    color:
+                        g.isDeletionType ? AppColors.error : AppColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    g.rootName,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 _RequestStatusBadge(
                   status: g.status,
                   customLabel: g.statusLabel,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'View',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: g.isPending
-                        ? AppColors.primary
-                        : AppColors.textSecondary,
-                  ),
-                ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 46),
+              child: SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _RequestTypeBadge(
+                          label: g.requestActionLabel,
+                          isDestructive: g.isDeletionType,
+                        ),
+                        Text(
+                          '${g.serviceCount} service${g.serviceCount == 1 ? '' : 's'}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const _NarrowDot(),
+                        Text(
+                          g.formattedDate,
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'View',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: g.isPending
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -8819,16 +8841,18 @@ class _PendingAttrDialogState extends State<_PendingAttrDialog> {
                     size: 20,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    widget.isDuration
-                        ? (isEdit ? 'Edit Duration Option' : 'Add Duration Option')
-                        : (isEdit ? 'Edit Entry' : 'Add Entry'),
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700),
+                  Expanded(
+                    child: Text(
+                      widget.isDuration
+                          ? (isEdit ? 'Edit Duration Option' : 'Add Duration Option')
+                          : (isEdit ? 'Edit Entry' : 'Add Entry'),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  const Spacer(),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded, color: Colors.white70),
@@ -8837,9 +8861,11 @@ class _PendingAttrDialogState extends State<_PendingAttrDialog> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Form(
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(
+                    MediaQuery.sizeOf(context).width < 460 ? 16 : 24),
+                child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -9010,25 +9036,31 @@ class _PendingAttrDialogState extends State<_PendingAttrDialog> {
                 ),
               ),
             ),
+            ),
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+              padding: EdgeInsets.fromLTRB(
+                  MediaQuery.sizeOf(context).width < 460 ? 16 : 24,
+                  12,
+                  MediaQuery.sizeOf(context).width < 460 ? 16 : 24,
+                  16),
               decoration: const BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.border)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 10),
+                          horizontal: 18, vertical: 10),
                       minimumSize: const Size(0, 44),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
                   FilledButton(
                     onPressed: () {
                       if (!_formKey.currentState!.validate()) return;
@@ -9049,7 +9081,7 @@ class _PendingAttrDialogState extends State<_PendingAttrDialog> {
                       backgroundColor: AppColors.primary,
                       minimumSize: const Size(0, 44),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 10),
+                          horizontal: 18, vertical: 10),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: Text(isEdit ? 'Save Changes' : 'Add Entry'),

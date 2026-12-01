@@ -74,10 +74,11 @@ class _RejectDialogState extends ConsumerState<RejectDialog> {
     final hasPenalty = _penaltyEnabled && _penaltyAmount > 0;
 
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       title: Row(
         children: [
           Icon(
@@ -86,7 +87,10 @@ class _RejectDialogState extends ConsumerState<RejectDialog> {
             size: 22,
           ),
           const SizedBox(width: 8),
-          Text(hasPenalty ? 'Reject Service (Penalty Warning)' : 'Reject Service'),
+          Expanded(
+            child: Text(
+                hasPenalty ? 'Reject Service (Penalty Warning)' : 'Reject Service'),
+          ),
         ],
       ),
       content: SingleChildScrollView(

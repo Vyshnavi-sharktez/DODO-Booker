@@ -500,7 +500,6 @@ class _ItemList extends StatelessWidget {
           final item = items[i];
           final name = item['name'] as String? ?? '';
           final imgUrl = (item['image_url'] as String?)?.trim();
-          final hasImage = imgUrl != null && imgUrl.isNotEmpty;
           return Column(
             children: [
               Padding(
@@ -516,16 +515,16 @@ class _ItemList extends StatelessWidget {
                       color: isIncluded ? AppColors.success : AppColors.error,
                     ),
                     const SizedBox(width: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: hasImage
-                          ? Image.network(imgUrl, width: 100, height: 100,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const _ItemPhotoPh())
-                          : const _ItemPhotoPh(),
-                    ),
-                    const SizedBox(width: 12),
+                    if (imgUrl != null && imgUrl.isNotEmpty) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(imgUrl, width: 100, height: 100,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const _ItemPhotoPh()),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
                     Expanded(
                       child: Text(name,
                           style: const TextStyle(

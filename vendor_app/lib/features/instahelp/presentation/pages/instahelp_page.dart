@@ -64,6 +64,7 @@ class _VendorInstaHelpPageState extends ConsumerState<VendorInstaHelpPage>
     });
 
     final modesAsync = ref.watch(vendorModesProvider(vendor.id));
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
 
     return ColoredBox(
       color: AppColors.background,
@@ -72,7 +73,9 @@ class _VendorInstaHelpPageState extends ConsumerState<VendorInstaHelpPage>
         children: [
           Container(
             color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
+            padding: isCompact
+                ? const EdgeInsets.fromLTRB(16, 16, 16, 12)
+                : const EdgeInsets.fromLTRB(28, 24, 28, 16),
             child: Row(children: [
               Container(
                 padding: const EdgeInsets.all(8),
@@ -83,14 +86,16 @@ class _VendorInstaHelpPageState extends ConsumerState<VendorInstaHelpPage>
                 child: const Icon(Icons.flash_on_rounded, color: AppColors.primary, size: 22),
               ),
               const SizedBox(width: 12),
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('InstaHelp',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-                  Text('On-demand & scheduled services',
-                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-                ],
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('InstaHelp',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                    Text('On-demand & scheduled services',
+                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  ],
+                ),
               ),
             ]),
           ),
@@ -313,8 +318,11 @@ class _ModeTabContent extends ConsumerWidget {
         .map((r) => r['rejection_reason'] as String?)
         .firstOrNull;
 
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final sectionGap = isCompact ? 14.0 : 20.0;
+
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isCompact ? 14 : 24),
       children: [
         Container(
           decoration: BoxDecoration(
@@ -323,7 +331,7 @@ class _ModeTabContent extends ConsumerWidget {
             border: Border.all(color: AppColors.border),
           ),
           child: SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            contentPadding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 20, vertical: 4),
             title: Text('${mode.displayName} Mode Active',
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
             subtitle: Text(
@@ -337,7 +345,7 @@ class _ModeTabContent extends ConsumerWidget {
             activeThumbColor: AppColors.success,
           ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: sectionGap),
         if (hasFinancialPending)
           _PendingConfigBanner(label: 'Financial configuration change pending admin approval'),
         if (hasFinancialRejected)
@@ -346,10 +354,10 @@ class _ModeTabContent extends ConsumerWidget {
             reason: financialRejectedReason,
           ),
         VendorFinancialConfigSection(modeId: mode.id, hasPending: hasFinancialPending),
-        const SizedBox(height: 20),
+        SizedBox(height: sectionGap),
         _DurationSection(modeId: mode.id, showSlotSchedule: showSlotConfig, isEligible: isEligible),
         if (showSlotConfig) ...[
-          const SizedBox(height: 20),
+          SizedBox(height: sectionGap),
           if (hasSlotPending)
             _PendingConfigBanner(label: 'Slot configuration change pending admin approval'),
           if (hasSlotRejected)
@@ -359,9 +367,9 @@ class _ModeTabContent extends ConsumerWidget {
             ),
           VendorSlotConfigSection(modeId: mode.id, hasPending: hasSlotPending),
         ],
-        const SizedBox(height: 20),
+        SizedBox(height: sectionGap),
         _ActivitiesSection(modeId: mode.id, isEligible: isEligible),
-        const SizedBox(height: 20),
+        SizedBox(height: sectionGap),
         VendorDateOverrideSection(modeId: mode.id),
         const SizedBox(height: 24),
       ],
@@ -737,6 +745,8 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
       }
     }
 
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -748,22 +758,29 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+            padding: isCompact
+                ? const EdgeInsets.fromLTRB(14, 14, 12, 14)
+                : const EdgeInsets.fromLTRB(20, 16, 16, 16),
             child: Row(children: [
               const Icon(Icons.timer_rounded, size: 18, color: AppColors.primary),
               const SizedBox(width: 8),
-              const Text('Duration & Pricing',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-              const Spacer(),
+              const Expanded(
+                child: Text(
+                  'Duration & Pricing',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: widget.isEligible ? _openCreate : null,
                 icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Add Duration'),
+                label: Text(isCompact ? 'Add' : 'Add Duration'),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primary,
-                  minimumSize: const Size(0, 40),
+                  minimumSize: const Size(0, 38),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 16, vertical: 8),
                   textStyle: const TextStyle(fontSize: 13),
                 ),
               ),
@@ -779,7 +796,7 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
             data: (durations) {
               if (durations.isEmpty && pendingNew.isEmpty) {
                 return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
                   child: Center(
                     child: Column(children: [
                       const Icon(Icons.timer_off_rounded, size: 36, color: AppColors.textSecondary),
@@ -787,7 +804,8 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
                       const Text('No duration options yet', style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
                       const SizedBox(height: 4),
                       const Text('Add your first duration option above',
-                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          textAlign: TextAlign.center),
                     ]),
                   ),
                 );
@@ -795,150 +813,268 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (durations.isNotEmpty) ...[
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                    // Header row
-                    Container(
-                      color: AppColors.background,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: const Row(children: [
-                        SizedBox(width: 110, child: Text('POSITION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary), textAlign: TextAlign.center)),
-                        SizedBox(width: 160, child: Text('DURATION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
-                        SizedBox(width: 80, child: Text('PRICE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
-                        SizedBox(width: 80, child: Text('DISCOUNT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
-                        SizedBox(width: 80, child: Text('FINAL', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
-                        SizedBox(width: 110, child: Text('STATUS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
-                        Text('ACTIONS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-                      ]),
-                    ),
-                    const Divider(height: 1),
-                    Column(
-                      children: durations.asMap().entries.map((entry) {
-                        final idx = entry.key;
-                        final d = entry.value;
-                        final pendingType = pendingByResourceId[d.id];
-                        final hasPending = pendingType != null;
-                        final isDeletePending = pendingType == 'instahelp_delete_duration';
-                        final rejectedReq = rejectedByResourceId[d.id];
-                        final hasRejected = rejectedReq != null && !hasPending;
-                        return Container(
-                          decoration: const BoxDecoration(
-                            border: Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          child: Row(children: [
-                            SizedBox(
-                              width: 110,
-                              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                                _ArrowBtn(
-                                  icon: Icons.keyboard_arrow_up_rounded,
-                                  tooltip: 'Move up',
-                                  enabled: idx > 0,
-                                  onTap: () => _onMove(durations, idx, idx - 1),
-                                ),
-                                const SizedBox(width: 4),
-                                Tooltip(
-                                  message: 'Jump to position',
-                                  child: PopupMenuButton<int>(
-                                    tooltip: '',
-                                    offset: const Offset(0, 28),
-                                    onSelected: (target) => _onMove(durations, idx, target),
-                                    itemBuilder: (_) => [
-                                      for (int p = 0; p < durations.length; p++)
-                                        if (p != idx)
-                                          PopupMenuItem<int>(
-                                            value: p,
-                                            height: 36,
-                                            child: Text('Position ${p + 1}',
-                                                style: const TextStyle(fontSize: 13)),
+                  if (durations.isNotEmpty)
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        if (constraints.maxWidth < 680) {
+                          return ListView.separated(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: durations.length,
+                            separatorBuilder: (_, _) =>
+                                const Divider(height: 1, color: AppColors.border),
+                            itemBuilder: (_, idx) {
+                              final d = durations[idx];
+                              final pendingType = pendingByResourceId[d.id];
+                              final hasPending = pendingType != null;
+                              final isDeletePending =
+                                  pendingType == 'instahelp_delete_duration';
+                              final rejectedReq = rejectedByResourceId[d.id];
+                              final hasRejected =
+                                  rejectedReq != null && !hasPending;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        _PositionControl(
+                                          idx: idx,
+                                          total: durations.length,
+                                          onMove: (target) =>
+                                              _onMove(durations, idx, target),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                d.label,
+                                                style: const TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: AppColors.textPrimary),
+                                              ),
+                                              Text(
+                                                '${d.durationMinutes} min',
+                                                style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: AppColors.textSecondary),
+                                              ),
+                                            ],
                                           ),
-                                    ],
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primary.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
-                                      ),
-                                      child: Text(
-                                        '${idx + 1}',
-                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primary),
-                                      ),
+                                        ),
+                                        if (hasPending)
+                                          _PendingApprovalBadge(
+                                              label: isDeletePending
+                                                  ? 'Delete Pending'
+                                                  : 'Edit Pending')
+                                        else if (hasRejected)
+                                          _RejectedBadge(
+                                              label: rejectedReq['request_type'] ==
+                                                      'instahelp_delete_duration'
+                                                  ? 'Delete Rejected'
+                                                  : 'Edit Rejected')
+                                        else
+                                          Switch(
+                                            value: d.isActive,
+                                            onChanged: (v) async {
+                                              try {
+                                                await ref
+                                                    .read(vendorDurationsProvider(
+                                                            widget.modeId)
+                                                        .notifier)
+                                                    .toggleActive(d.id,
+                                                        isActive: v);
+                                              } catch (e) {
+                                                if (context.mounted) {
+                                                  _showErrorDialog(context, '$e');
+                                                }
+                                              }
+                                            },
+                                            activeTrackColor: AppColors.success,
+                                            materialTapTargetSize:
+                                                MaterialTapTargetSize.shrinkWrap,
+                                          ),
+                                      ],
                                     ),
-                                  ),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Wrap(
+                                            spacing: 8,
+                                            runSpacing: 6,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              if (d.hasDiscount)
+                                                Text(
+                                                  _currency.format(d.price),
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: AppColors.textSecondary,
+                                                    decoration:
+                                                        TextDecoration.lineThrough,
+                                                  ),
+                                                ),
+                                              Text(
+                                                _currency.format(d.finalPrice),
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.success,
+                                                ),
+                                              ),
+                                              if (d.hasDiscount)
+                                                _DiscountBadge(d: d),
+                                            ],
+                                          ),
+                                        ),
+                                        if (!hasPending && !hasRejected)
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              IconButton(
+                                                icon: const Icon(
+                                                    Icons.edit_rounded,
+                                                    size: 18,
+                                                    color: AppColors.primary),
+                                                tooltip: 'Edit',
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                onPressed: () => _openEdit(d),
+                                              ),
+                                              IconButton(
+                                                icon: const Icon(
+                                                    Icons.delete_outline_rounded,
+                                                    size: 18,
+                                                    color: AppColors.error),
+                                                tooltip: 'Delete',
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                onPressed: () =>
+                                                    _confirmDelete(d),
+                                              ),
+                                            ],
+                                          ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 4),
-                                _ArrowBtn(
-                                  icon: Icons.keyboard_arrow_down_rounded,
-                                  tooltip: 'Move down',
-                                  enabled: idx < durations.length - 1,
-                                  onTap: () => _onMove(durations, idx, idx + 1),
-                                ),
-                              ]),
-                            ),
-                            SizedBox(width: 160, child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(d.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                                Text('${d.durationMinutes} min', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                              ],
-                            )),
-                            SizedBox(width: 80, child: Text(_currency.format(d.price), style: const TextStyle(fontSize: 13))),
-                            SizedBox(width: 80, child: _DiscountBadge(d: d)),
-                            SizedBox(width: 80, child: Text(_currency.format(d.finalPrice),
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.success))),
-                            SizedBox(width: 110, child: hasPending
-                                ? _PendingApprovalBadge(label: isDeletePending ? 'Delete Pending' : 'Edit Pending')
-                                : hasRejected
-                                    ? _RejectedBadge(label: rejectedReq['request_type'] == 'instahelp_delete_duration' ? 'Delete Rejected' : 'Edit Rejected')
-                                    : Switch(
-                                        value: d.isActive,
-                                        onChanged: (v) async {
-                                          try {
-                                            await ref.read(vendorDurationsProvider(widget.modeId).notifier).toggleActive(d.id, isActive: v);
-                                          } catch (e) {
-                                            if (context.mounted) _showErrorDialog(context, '$e');
-                                          }
-                                        },
-                                        activeTrackColor: AppColors.success,
-                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              );
+                            },
+                          );
+                        }
+                        return SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Header row
+                              Container(
+                                color: AppColors.background,
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                child: const Row(children: [
+                                  SizedBox(width: 110, child: Text('POSITION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary), textAlign: TextAlign.center)),
+                                  SizedBox(width: 160, child: Text('DURATION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                  SizedBox(width: 80, child: Text('PRICE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                  SizedBox(width: 80, child: Text('DISCOUNT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                  SizedBox(width: 80, child: Text('FINAL', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                  SizedBox(width: 110, child: Text('STATUS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                  Text('ACTIONS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                                ]),
+                              ),
+                              const Divider(height: 1),
+                              Column(
+                                children: durations.asMap().entries.map((entry) {
+                                  final idx = entry.key;
+                                  final d = entry.value;
+                                  final pendingType = pendingByResourceId[d.id];
+                                  final hasPending = pendingType != null;
+                                  final isDeletePending = pendingType == 'instahelp_delete_duration';
+                                  final rejectedReq = rejectedByResourceId[d.id];
+                                  final hasRejected = rejectedReq != null && !hasPending;
+                                  return Container(
+                                    decoration: const BoxDecoration(
+                                      border: Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                    child: Row(children: [
+                                      SizedBox(
+                                        width: 110,
+                                        child: _PositionControl(
+                                          idx: idx,
+                                          total: durations.length,
+                                          onMove: (target) => _onMove(durations, idx, target),
+                                        ),
+                                      ),
+                                      SizedBox(width: 160, child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(d.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                          Text('${d.durationMinutes} min', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                        ],
                                       )),
-                            if (!hasPending && !hasRejected)
-                              Row(mainAxisSize: MainAxisSize.min, children: [
-                                IconButton(
-                                  icon: const Icon(Icons.edit_rounded, size: 17, color: AppColors.primary),
-                                  tooltip: 'Edit',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _openEdit(d),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppColors.error),
-                                  tooltip: 'Delete',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _confirmDelete(d),
-                                ),
-                              ]),
-                          ]),
+                                      SizedBox(width: 80, child: Text(_currency.format(d.price), style: const TextStyle(fontSize: 13))),
+                                      SizedBox(width: 80, child: _DiscountBadge(d: d)),
+                                      SizedBox(width: 80, child: Text(_currency.format(d.finalPrice),
+                                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.success))),
+                                      SizedBox(width: 110, child: hasPending
+                                          ? _PendingApprovalBadge(label: isDeletePending ? 'Delete Pending' : 'Edit Pending')
+                                          : hasRejected
+                                              ? _RejectedBadge(label: rejectedReq['request_type'] == 'instahelp_delete_duration' ? 'Delete Rejected' : 'Edit Rejected')
+                                              : Switch(
+                                                  value: d.isActive,
+                                                  onChanged: (v) async {
+                                                    try {
+                                                      await ref.read(vendorDurationsProvider(widget.modeId).notifier).toggleActive(d.id, isActive: v);
+                                                    } catch (e) {
+                                                      if (context.mounted) _showErrorDialog(context, '$e');
+                                                    }
+                                                  },
+                                                  activeTrackColor: AppColors.success,
+                                                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                )),
+                                      if (!hasPending && !hasRejected)
+                                        Row(mainAxisSize: MainAxisSize.min, children: [
+                                          IconButton(
+                                            icon: const Icon(Icons.edit_rounded, size: 17, color: AppColors.primary),
+                                            tooltip: 'Edit',
+                                            visualDensity: VisualDensity.compact,
+                                            onPressed: () => _openEdit(d),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppColors.error),
+                                            tooltip: 'Delete',
+                                            visualDensity: VisualDensity.compact,
+                                            onPressed: () => _confirmDelete(d),
+                                          ),
+                                        ]),
+                                    ]),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
                         );
-                      }).toList(),
+                      },
                     ),
-                        ],
-                      ),
-                    ),
-                  ],
                   if (pendingNew.isNotEmpty) ...[
                     const Divider(height: 1),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      padding: EdgeInsets.fromLTRB(isCompact ? 14 : 20, 12, isCompact ? 14 : 20, 4),
                       child: Row(children: [
                         const Icon(Icons.pending_outlined, size: 14, color: Color(0xFFF57F17)),
                         const SizedBox(width: 6),
-                        Text('${pendingNew.length} new duration${pendingNew.length > 1 ? 's' : ''} pending admin approval',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF5D4037), fontWeight: FontWeight.w500)),
+                        Expanded(
+                          child: Text('${pendingNew.length} new duration${pendingNew.length > 1 ? 's' : ''} pending admin approval',
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF5D4037), fontWeight: FontWeight.w500)),
+                        ),
                       ]),
                     ),
                     for (final req in pendingNew)
@@ -948,12 +1084,14 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
                   if (rejectedNew.isNotEmpty) ...[
                     const Divider(height: 1),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      padding: EdgeInsets.fromLTRB(isCompact ? 14 : 20, 12, isCompact ? 14 : 20, 4),
                       child: Row(children: [
                         const Icon(Icons.cancel_outlined, size: 14, color: AppColors.error),
                         const SizedBox(width: 6),
-                        Text('${rejectedNew.length} new duration${rejectedNew.length > 1 ? 's' : ''} rejected',
-                            style: const TextStyle(fontSize: 12, color: AppColors.error, fontWeight: FontWeight.w500)),
+                        Expanded(
+                          child: Text('${rejectedNew.length} new duration${rejectedNew.length > 1 ? 's' : ''} rejected',
+                              style: const TextStyle(fontSize: 12, color: AppColors.error, fontWeight: FontWeight.w500)),
+                        ),
                       ]),
                     ),
                     for (final req in rejectedNew)
@@ -1122,6 +1260,8 @@ class _ActivitiesSection extends ConsumerWidget {
       }
     }
 
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1133,22 +1273,29 @@ class _ActivitiesSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+            padding: isCompact
+                ? const EdgeInsets.fromLTRB(14, 14, 12, 14)
+                : const EdgeInsets.fromLTRB(20, 16, 16, 16),
             child: Row(children: [
               const Icon(Icons.layers_rounded, size: 18, color: AppColors.primary),
               const SizedBox(width: 8),
-              const Text('Activity Groups',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-              const Spacer(),
+              const Expanded(
+                child: Text(
+                  'Activity Groups',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: isEligible ? () => _openCreate(context, ref) : null,
                 icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Add Group'),
+                label: Text(isCompact ? 'Add' : 'Add Group'),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primary,
-                  minimumSize: const Size(0, 40),
+                  minimumSize: const Size(0, 38),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 16, vertical: 8),
                   textStyle: const TextStyle(fontSize: 13),
                 ),
               ),
@@ -1164,7 +1311,7 @@ class _ActivitiesSection extends ConsumerWidget {
             data: (activities) {
               if (activities.isEmpty && pendingNew.isEmpty) {
                 return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 36),
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 36),
                   child: Center(child: Text('No activity groups yet',
                       style: TextStyle(color: AppColors.textSecondary, fontSize: 14))),
                 );
@@ -1185,6 +1332,98 @@ class _ActivitiesSection extends ConsumerWidget {
                         final isDeletePending = pendingType == 'instahelp_delete_activity';
                         final rejectedReq = rejectedByResourceId[a.id];
                         final hasRejected = rejectedReq != null && !hasPending;
+
+                        final detailsColumn = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!isCompact)
+                              Text(a.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                            if (hasPending) ...[
+                              const SizedBox(height: 4),
+                              _PendingApprovalBadge(label: isDeletePending ? 'Delete Pending' : 'Edit Pending'),
+                            ] else if (hasRejected) ...[
+                              const SizedBox(height: 4),
+                              _RejectedBadge(label: rejectedReq['request_type'] == 'instahelp_delete_activity' ? 'Delete Rejected' : 'Edit Rejected'),
+                              if ((rejectedReq['rejection_reason'] as String?)?.isNotEmpty == true) ...[
+                                const SizedBox(height: 2),
+                                Text(rejectedReq['rejection_reason'] as String,
+                                    style: const TextStyle(fontSize: 11, color: AppColors.error)),
+                              ],
+                            ] else ...[
+                              if (a.includedItems.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text('Included: ${a.includedItems.join(', ')}',
+                                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                              ],
+                              if (a.excludedItems.isNotEmpty)
+                                Text('Excluded: ${a.excludedItems.join(', ')}',
+                                    style: const TextStyle(fontSize: 12, color: AppColors.error)),
+                            ],
+                          ],
+                        );
+
+                        if (isCompact) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 8, height: 8,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: a.isActive ? AppColors.primary : AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(a.title,
+                                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                                    ),
+                                    if (!hasPending && !hasRejected)
+                                      Switch(
+                                        value: a.isActive,
+                                        onChanged: (v) async {
+                                          try {
+                                            await ref.read(vendorActivitiesProvider(modeId).notifier).toggleActive(a.id, isActive: v);
+                                          } catch (e) {
+                                            if (context.mounted) _showErrorDialog(context, '$e');
+                                          }
+                                        },
+                                        activeTrackColor: AppColors.success,
+                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                  ],
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 18),
+                                  child: detailsColumn,
+                                ),
+                                if (!hasPending && !hasRejected)
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(Icons.edit_rounded, size: 18, color: AppColors.primary),
+                                        tooltip: 'Edit',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _openEdit(context, ref, a),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.error),
+                                        tooltip: 'Delete',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _confirmDelete(context, ref, a),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          );
+                        }
+
                         return Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                           child: Row(
@@ -1201,35 +1440,7 @@ class _ActivitiesSection extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(a.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
-                                    if (hasPending) ...[
-                                      const SizedBox(height: 4),
-                                      _PendingApprovalBadge(label: isDeletePending ? 'Delete Pending' : 'Edit Pending'),
-                                    ] else if (hasRejected) ...[
-                                      const SizedBox(height: 4),
-                                      _RejectedBadge(label: rejectedReq['request_type'] == 'instahelp_delete_activity' ? 'Delete Rejected' : 'Edit Rejected'),
-                                      if ((rejectedReq['rejection_reason'] as String?)?.isNotEmpty == true) ...[
-                                        const SizedBox(height: 2),
-                                        Text(rejectedReq['rejection_reason'] as String,
-                                            style: const TextStyle(fontSize: 11, color: AppColors.error)),
-                                      ],
-                                    ] else ...[
-                                      if (a.includedItems.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text('Included: ${a.includedItems.join(', ')}',
-                                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                                      ],
-                                      if (a.excludedItems.isNotEmpty)
-                                        Text('Excluded: ${a.excludedItems.join(', ')}',
-                                            style: const TextStyle(fontSize: 12, color: AppColors.error)),
-                                    ],
-                                  ],
-                                ),
-                              ),
+                              Expanded(child: detailsColumn),
                               if (!hasPending && !hasRejected) ...[
                                 Switch(
                                   value: a.isActive,
@@ -1264,12 +1475,14 @@ class _ActivitiesSection extends ConsumerWidget {
                   if (pendingNew.isNotEmpty) ...[
                     const Divider(height: 1),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      padding: EdgeInsets.fromLTRB(isCompact ? 14 : 20, 12, isCompact ? 14 : 20, 4),
                       child: Row(children: [
                         const Icon(Icons.pending_outlined, size: 14, color: Color(0xFFF57F17)),
                         const SizedBox(width: 6),
-                        Text('${pendingNew.length} new activity group${pendingNew.length > 1 ? 's' : ''} pending admin approval',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF5D4037), fontWeight: FontWeight.w500)),
+                        Expanded(
+                          child: Text('${pendingNew.length} new activity group${pendingNew.length > 1 ? 's' : ''} pending admin approval',
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF5D4037), fontWeight: FontWeight.w500)),
+                        ),
                       ]),
                     ),
                     for (final req in pendingNew)
@@ -1279,12 +1492,14 @@ class _ActivitiesSection extends ConsumerWidget {
                   if (rejectedNew.isNotEmpty) ...[
                     const Divider(height: 1),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      padding: EdgeInsets.fromLTRB(isCompact ? 14 : 20, 12, isCompact ? 14 : 20, 4),
                       child: Row(children: [
                         const Icon(Icons.cancel_outlined, size: 14, color: AppColors.error),
                         const SizedBox(width: 6),
-                        Text('${rejectedNew.length} new activity group${rejectedNew.length > 1 ? 's' : ''} rejected',
-                            style: const TextStyle(fontSize: 12, color: AppColors.error, fontWeight: FontWeight.w500)),
+                        Expanded(
+                          child: Text('${rejectedNew.length} new activity group${rejectedNew.length > 1 ? 's' : ''} rejected',
+                              style: const TextStyle(fontSize: 12, color: AppColors.error, fontWeight: FontWeight.w500)),
+                        ),
                       ]),
                     ),
                     for (final req in rejectedNew)
@@ -1363,6 +1578,78 @@ void _showErrorDialog(BuildContext context, String message) {
       ],
     ),
   );
+}
+
+// ── Position controls ────────────────────────────────────────────────────────
+
+class _PositionControl extends StatelessWidget {
+  const _PositionControl({
+    required this.idx,
+    required this.total,
+    required this.onMove,
+  });
+
+  final int idx;
+  final int total;
+  final ValueChanged<int> onMove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        _ArrowBtn(
+          icon: Icons.keyboard_arrow_up_rounded,
+          tooltip: 'Move up',
+          enabled: idx > 0,
+          onTap: () => onMove(idx - 1),
+        ),
+        const SizedBox(width: 4),
+        Tooltip(
+          message: 'Jump to position',
+          child: PopupMenuButton<int>(
+            tooltip: '',
+            offset: const Offset(0, 28),
+            onSelected: onMove,
+            itemBuilder: (_) => [
+              for (int p = 0; p < total; p++)
+                if (p != idx)
+                  PopupMenuItem<int>(
+                    value: p,
+                    height: 36,
+                    child: Text('Position ${p + 1}',
+                        style: const TextStyle(fontSize: 13)),
+                  ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(6),
+                border:
+                    Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+              ),
+              child: Text(
+                '${idx + 1}',
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        _ArrowBtn(
+          icon: Icons.keyboard_arrow_down_rounded,
+          tooltip: 'Move down',
+          enabled: idx < total - 1,
+          onTap: () => onMove(idx + 1),
+        ),
+      ],
+    );
+  }
 }
 
 // ── Arrow button for position controls ───────────────────────────────────────

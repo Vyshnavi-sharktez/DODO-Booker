@@ -189,6 +189,7 @@ class _VendorDurationFormDialogState extends State<VendorDurationFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
+    final isCompact = MediaQuery.sizeOf(context).width < 460;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -199,7 +200,7 @@ class _VendorDurationFormDialogState extends State<VendorDurationFormDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
+              padding: EdgeInsets.fromLTRB(isCompact ? 16 : 24, 16, 12, 16),
               decoration: BoxDecoration(
                 color: AppColors.primary,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -209,9 +210,11 @@ class _VendorDurationFormDialogState extends State<VendorDurationFormDialog> {
                   Icon(isEdit ? Icons.edit_rounded : Icons.add_circle_outline_rounded,
                       color: Colors.white, size: 20),
                   const SizedBox(width: 10),
-                  Text(isEdit ? 'Edit Duration' : 'Add Duration',
-                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
-                  const Spacer(),
+                  Expanded(
+                    child: Text(isEdit ? 'Edit Duration' : 'Add Duration',
+                        style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                        overflow: TextOverflow.ellipsis),
+                  ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded, color: Colors.white70),
@@ -222,7 +225,7 @@ class _VendorDurationFormDialogState extends State<VendorDurationFormDialog> {
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(isCompact ? 16 : 24),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -246,9 +249,9 @@ class _VendorDurationFormDialogState extends State<VendorDurationFormDialog> {
                               },
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           SizedBox(
-                            width: 140,
+                            width: isCompact ? 116 : 140,
                             child: DropdownButtonFormField<String>(
                               // ignore: deprecated_member_use
                               value: _durationUnit,
@@ -301,46 +304,81 @@ class _VendorDurationFormDialogState extends State<VendorDurationFormDialog> {
                         Text('(optional)', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                       ]),
                       const SizedBox(height: 10),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          ToggleButtons(
-                            isSelected: [_discountType == 'none', _discountType == 'percentage', _discountType == 'fixed'],
-                            onPressed: (i) {
-                              setState(() {
-                                _discountType = ['none', 'percentage', 'fixed'][i];
-                                if (_discountType == 'none') _discountValue.clear();
-                              });
-                            },
-                            borderRadius: BorderRadius.circular(6),
-                            selectedColor: Colors.white,
-                            fillColor: AppColors.primary,
-                            textStyle: const TextStyle(fontSize: 12),
-                            constraints: const BoxConstraints(minWidth: 44, minHeight: 40),
-                            children: const [
-                              Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('None')),
-                              Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('%')),
-                              Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('₹')),
-                            ],
-                          ),
-                          if (_discountType != 'none') ...[
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _discountValue,
-                                decoration: InputDecoration(
-                                  labelText: _discountType == 'percentage' ? 'Discount %' : 'Discount ₹',
-                                  prefixText: _discountType == 'fixed' ? '₹ ' : null,
-                                  suffixText: _discountType == 'percentage' ? '%' : null,
-                                ),
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
-                                onChanged: (_) => setState(() {}),
-                              ),
-                            ),
+                      if (isCompact) ...[
+                        ToggleButtons(
+                          isSelected: [_discountType == 'none', _discountType == 'percentage', _discountType == 'fixed'],
+                          onPressed: (i) {
+                            setState(() {
+                              _discountType = ['none', 'percentage', 'fixed'][i];
+                              if (_discountType == 'none') _discountValue.clear();
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(6),
+                          selectedColor: Colors.white,
+                          fillColor: AppColors.primary,
+                          textStyle: const TextStyle(fontSize: 12),
+                          constraints: const BoxConstraints(minWidth: 44, minHeight: 38),
+                          children: const [
+                            Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('None')),
+                            Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('%')),
+                            Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('₹')),
                           ],
+                        ),
+                        if (_discountType != 'none') ...[
+                          const SizedBox(height: 10),
+                          TextFormField(
+                            controller: _discountValue,
+                            decoration: InputDecoration(
+                              labelText: _discountType == 'percentage' ? 'Discount %' : 'Discount ₹',
+                              prefixText: _discountType == 'fixed' ? '₹ ' : null,
+                              suffixText: _discountType == 'percentage' ? '%' : null,
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                            onChanged: (_) => setState(() {}),
+                          ),
                         ],
-                      ),
+                      ] else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ToggleButtons(
+                              isSelected: [_discountType == 'none', _discountType == 'percentage', _discountType == 'fixed'],
+                              onPressed: (i) {
+                                setState(() {
+                                  _discountType = ['none', 'percentage', 'fixed'][i];
+                                  if (_discountType == 'none') _discountValue.clear();
+                                });
+                              },
+                              borderRadius: BorderRadius.circular(6),
+                              selectedColor: Colors.white,
+                              fillColor: AppColors.primary,
+                              textStyle: const TextStyle(fontSize: 12),
+                              constraints: const BoxConstraints(minWidth: 44, minHeight: 40),
+                              children: const [
+                                Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('None')),
+                                Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('%')),
+                                Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('₹')),
+                              ],
+                            ),
+                            if (_discountType != 'none') ...[
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _discountValue,
+                                  decoration: InputDecoration(
+                                    labelText: _discountType == 'percentage' ? 'Discount %' : 'Discount ₹',
+                                    prefixText: _discountType == 'fixed' ? '₹ ' : null,
+                                    suffixText: _discountType == 'percentage' ? '%' : null,
+                                  ),
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       if (_discountType != 'none') ...[
                         const SizedBox(height: 12),
                         Container(
@@ -411,24 +449,27 @@ class _VendorDurationFormDialogState extends State<VendorDurationFormDialog> {
               ),
             ),
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+              padding: EdgeInsets.fromLTRB(isCompact ? 16 : 24, 12, isCompact ? 16 : 24, 16),
               decoration: BoxDecoration(border: Border(top: BorderSide(color: AppColors.border))),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
                   OutlinedButton(
                     onPressed: _saving ? null : () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.symmetric(horizontal: isCompact ? 16 : 24, vertical: 12),
+                    ),
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
                   FilledButton(
                     onPressed: (_saving || !_hasChanges) ? null : _submit,
                     style: FilledButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         minimumSize: const Size(0, 44),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12)),
+                        padding: EdgeInsets.symmetric(horizontal: isCompact ? 18 : 28, vertical: 12)),
                     child: _saving
                         ? const SizedBox(width: 18, height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))

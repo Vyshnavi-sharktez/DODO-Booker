@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/widgets/page_sheet.dart';
 import '../../../routes/app_router.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -10,15 +11,16 @@ import '../../auth/utils/auth_modal_gate.dart';
 import 'about_screen.dart';
 import 'privacy_policy_screen.dart';
 
+final appPackageInfoProvider = FutureProvider<PackageInfo>(
+  (ref) => PackageInfo.fromPlatform(),
+);
+
 class SettingsScreen extends ConsumerWidget {
   final bool inModal;
   const SettingsScreen({super.key, this.inModal = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-
     final body = Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -88,13 +90,8 @@ class SettingsScreen extends ConsumerWidget {
               _LogoutCard(),
               const SizedBox(height: 24),
 
-              Center(
-                child: Text(
-                  'DODO Booker v1.0.0',
-                  style: tt.labelSmall?.copyWith(
-                    color: cs.onSurface.withAlpha(80),
-                  ),
-                ),
+              const Center(
+                child: _AppVersionFooter(),
               ),
             ],
           ),
@@ -356,6 +353,7 @@ class _LogoutCardState extends ConsumerState<_LogoutCard> {
               ref.read(authNotifierProvider.notifier).setAuthenticated(false);
               ref.invalidate(profileProvider);
               ref.read(mobileServicesUnlockedProvider.notifier).state = false;
+              await ref.read(selectedLocationProvider.notifier).clear();
               if (!mounted) return;
               setState(() => _loading = false);
               router.go(AppRoutes.home);
@@ -368,5 +366,32 @@ class _LogoutCardState extends ConsumerState<_LogoutCard> {
         ],
       ),
     );
+  }
+}
+
+// ── App version footer ─────────────────────────────────────────────────────────
+
+class _AppVersionFooter extends ConsumerWidget {
+  const _AppVersionFooter();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final style = tt.labelSmall?.copyWith(
+      color: cs.onSurface.withAlpha(80),
+    );
+    final packageInfoAsync = ref.watch(appPackageInfoProvider);
+
+    final label = packageInfoAsync.when(
+      data: (info) {
+        final version = info.version.trim();
+        return version.isEmpty ? 'DODO Booker' : 'DODO Booker v$version';
+      },
+      loading: () => 'DODO Booker',
+      error: (_, _) => 'DODO Booker',
+    );
+
+    return Text(label, style: style);
   }
 }

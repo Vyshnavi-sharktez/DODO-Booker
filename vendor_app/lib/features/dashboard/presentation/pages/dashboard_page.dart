@@ -55,9 +55,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             children: [
               Icon(Icons.person_outline_rounded, size: 22, color: AppColors.primary),
               SizedBox(width: 10),
-              Text(
-                'Complete Your Profile',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              Expanded(
+                child: Text(
+                  'Complete Your Profile',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
               ),
             ],
           ),
@@ -234,7 +236,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         crossAxisCount: 3,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
-                        childAspectRatio: constraints.maxWidth < 370 ? 0.82 : 0.95,
+                        childAspectRatio: constraints.maxWidth < 370 ? 0.74 : 0.95,
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         children: [
@@ -526,7 +528,7 @@ class _EarningsCell extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(14),
           child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppColors.border),
@@ -546,18 +548,25 @@ class _EarningsCell extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Text(
-              FormatUtils.compact(amount),
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-                height: 1.0,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                FormatUtils.compact(amount),
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                  height: 1.0,
+                ),
               ),
             ),
             const SizedBox(height: 3),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 11,
                 color: AppColors.textSecondary,
@@ -1258,7 +1267,7 @@ class _OnlineStatusToggleState extends ConsumerState<_OnlineStatusToggle> {
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
           _saving
               ? const SizedBox(
                   width: 52,
@@ -1272,7 +1281,7 @@ class _OnlineStatusToggleState extends ConsumerState<_OnlineStatusToggle> {
                   ),
                 )
               : Transform.scale(
-                  scale: 1.4,
+                  scale: MediaQuery.sizeOf(context).width < 420 ? 1.1 : 1.3,
                   alignment: Alignment.centerRight,
                   child: Switch(
                     value: isOnline,

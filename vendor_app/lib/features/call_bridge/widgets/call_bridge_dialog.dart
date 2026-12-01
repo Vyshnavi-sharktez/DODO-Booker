@@ -228,12 +228,15 @@ class _CallBridgeDialogState extends ConsumerState<CallBridgeDialog> {
                         const Icon(Icons.phonelink_ring_rounded,
                             size: 14, color: AppColors.primary),
                         const SizedBox(width: 6),
-                        Text(
-                          'Virtual Number: ${session.virtualNumber}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
+                        Flexible(
+                          child: Text(
+                            'Virtual Number: ${session.virtualNumber}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],

@@ -223,9 +223,15 @@ class _PlanSummary extends StatelessWidget {
                       const Icon(Icons.folder_outlined,
                           size: 12, color: Colors.white60),
                       const SizedBox(width: 4),
-                      Text(plan.catalogNodeName!,
+                      Expanded(
+                        child: Text(
+                          plan.catalogNodeName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: Colors.white60, fontSize: 11)),
+                              color: Colors.white60, fontSize: 11),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 2),

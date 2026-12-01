@@ -24,22 +24,33 @@ import '../widgets/hierarchical_filter_panel.dart';
 // ── Vendor-detail hierarchy helpers ──────────────────────────────────────────
 
 class _VendorSvcNode {
-  _VendorSvcNode(this.name, {this.sortOrder = 0});
+  _VendorSvcNode(this.name, {this.sortOrder = 0, this.imageUrl});
   final String name;
   int sortOrder;
+  String? imageUrl;
   final Map<String, _VendorSvcNode> children = {};
   final List<VendorCustomServiceModel> leafServices = [];
   int get totalCount =>
       leafServices.length +
       children.values.fold(0, (s, n) => s + n.totalCount);
   String? get representativeImageUrl {
-    if (leafServices.isNotEmpty) return leafServices.first.imageUrl;
+    if (imageUrl != null && imageUrl!.trim().isNotEmpty) return imageUrl;
+    for (final s in leafServices) {
+      if (s.imageUrl != null && s.imageUrl!.trim().isNotEmpty) {
+        return s.imageUrl;
+      }
+    }
     for (final child in children.values) {
       final img = child.representativeImageUrl;
-      if (img != null) return img;
+      if (img != null && img.trim().isNotEmpty) return img;
     }
     return null;
   }
+}
+
+String? _nonEmptyUrl(String? url) {
+  final trimmed = url?.trim();
+  return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
 }
 
 _VendorSvcNode _buildVendorSvcTree(
@@ -53,53 +64,90 @@ _VendorSvcNode _buildVendorSvcTree(
     persistedNodeOrders.addAll(svc.nodeSortOrders);
   }
   for (final svc in services) {
-    List<({String name, int sortOrder})> path;
+    final rootIconUrl = _nonEmptyUrl(svc.categoryIconKey);
+    List<({String name, int sortOrder, String? imageUrl})> path;
 
     if (svc.vendorNodeId != null && vendorNodes.containsKey(svc.vendorNodeId)) {
       // Walk vendor_catalog_nodes via parent_id exclusively — independent of DODO hierarchy.
-      final ancestors = <({String name, int sortOrder})>[];
+      final ancestors = <({String name, int sortOrder, String? imageUrl})>[];
       String? curId = svc.vendorNodeId;
       for (int i = 0; i < 20 && curId != null; i++) {
         final node = vendorNodes[curId];
         if (node == null) break;
-        ancestors.insert(0, (name: node.name, sortOrder: node.sortOrder));
+        ancestors.insert(
+            0, (name: node.name, sortOrder: node.sortOrder, imageUrl: null));
         curId = node.parentId;
       }
+      if (ancestors.isNotEmpty && rootIconUrl != null) {
+        final first = ancestors.first;
+        ancestors[0] = (
+          name: first.name,
+          sortOrder: first.sortOrder,
+          imageUrl: rootIconUrl,
+        );
+      }
       path = ancestors.isEmpty
-          ? [(name: 'Uncategorized', sortOrder: 0)]
+          ? [(name: 'Uncategorized', sortOrder: 0, imageUrl: rootIconUrl)]
           : ancestors;
     } else if (svc.sourceCatalogNodeId != null &&
         dodoCatalogNodes.containsKey(svc.sourceCatalogNodeId)) {
       // Build path from DODO catalog tree
       final sourceNode = dodoCatalogNodes[svc.sourceCatalogNodeId]!;
-      final ancestors = <({String name, int sortOrder})>[];
+      final ancestors = <({String name, int sortOrder, String? imageUrl})>[];
       String? parentId = sourceNode.parentId;
       for (int i = 0; i < 20 && parentId != null; i++) {
         final parent = dodoCatalogNodes[parentId];
         if (parent == null) break;
         final so = persistedNodeOrders[parent.id] ?? parent.sortOrder;
-        ancestors.insert(0, (name: parent.name, sortOrder: so));
+        ancestors.insert(0, (
+          name: parent.name,
+          sortOrder: so,
+          imageUrl: _nonEmptyUrl(parent.imageUrl),
+        ));
         parentId = parent.parentId;
+      }
+      if (ancestors.isNotEmpty) {
+        final first = ancestors.first;
+        ancestors[0] = (
+          name: first.name,
+          sortOrder: first.sortOrder,
+          imageUrl: rootIconUrl ?? first.imageUrl,
+        );
       }
       path = ancestors.isEmpty
           ? [
               (
                 name: sourceNode.name,
                 sortOrder:
-                    persistedNodeOrders[sourceNode.id] ?? sourceNode.sortOrder
+                    persistedNodeOrders[sourceNode.id] ?? sourceNode.sortOrder,
+                imageUrl: rootIconUrl ?? _nonEmptyUrl(sourceNode.imageUrl),
               )
             ]
           : ancestors;
     } else {
-      path = [(name: svc.categoryName ?? 'Uncategorized', sortOrder: 0)];
+      path = [
+        (
+          name: svc.categoryName ?? 'Uncategorized',
+          sortOrder: 0,
+          imageUrl: rootIconUrl,
+        )
+      ];
     }
 
     var node = root;
     for (final segment in path) {
       node = node.children.putIfAbsent(
         segment.name,
-        () => _VendorSvcNode(segment.name, sortOrder: segment.sortOrder),
+        () => _VendorSvcNode(
+          segment.name,
+          sortOrder: segment.sortOrder,
+          imageUrl: segment.imageUrl,
+        ),
       );
+      if ((node.imageUrl == null || node.imageUrl!.trim().isEmpty) &&
+          segment.imageUrl != null) {
+        node.imageUrl = segment.imageUrl;
+      }
     }
     node.leafServices.add(svc);
   }

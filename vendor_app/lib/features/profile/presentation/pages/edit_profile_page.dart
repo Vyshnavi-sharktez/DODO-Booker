@@ -306,47 +306,56 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                   const SizedBox(height: 16),
 
                   // Location buttons row
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: (_isLocating || isSaving)
-                              ? null
-                              : _useCurrentLocation,
-                          icon: _isLocating
-                              ? const SizedBox.square(
-                                  dimension: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation(
-                                        AppColors.primary),
-                                  ),
-                                )
-                              : const Icon(Icons.my_location_rounded, size: 16),
-                          label: Text(
-                            _isLocating ? 'Locating…' : 'Use My Location',
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: isSaving ? null : _openMapPicker,
-                          icon: const Icon(Icons.map_outlined, size: 16),
-                          label: const Text(
-                            'Pick on Map',
-                            style: TextStyle(fontSize: 13),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: (_isLocating || isSaving)
+                                ? null
+                                : _useCurrentLocation,
+                            icon: _isLocating
+                                ? const SizedBox.square(
+                                    dimension: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      valueColor: AlwaysStoppedAnimation(
+                                          AppColors.primary),
+                                    ),
+                                  )
+                                : const Icon(Icons.my_location_rounded, size: 16),
+                            label: Text(
+                              _isLocating ? 'Locating…' : 'Use My Location',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 14),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: isSaving ? null : _openMapPicker,
+                            icon: const Icon(Icons.map_outlined, size: 16),
+                            label: const Text(
+                              'Pick on Map',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 14),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   if (_locationError != null) ...[
                     const SizedBox(height: 6),
@@ -497,7 +506,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
 
         // Map
         SizedBox(
-          height: 320,
+          height: (MediaQuery.sizeOf(context).height * 0.42).clamp(200.0, 320.0),
           child: Stack(
             children: [
               FlutterMap(

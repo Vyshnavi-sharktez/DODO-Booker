@@ -636,10 +636,15 @@ class _BookingCardState extends ConsumerState<BookingCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Flexible(
-                  child: Text(
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(
                     '#${_booking.bookingNumber}',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
@@ -647,56 +652,58 @@ class _BookingCardState extends ConsumerState<BookingCard> {
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                const SizedBox(width: 8),
-                if (_booking.isWarrantyRework) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFC53030).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: const Color(0xFFFEB2B2)),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.shield_rounded, size: 12, color: Color(0xFF9B2C2C)),
-                        SizedBox(width: 4),
-                        Text(
-                          'WARRANTY REWORK',
-                          style: TextStyle(
-                            color: Color(0xFF9B2C2C),
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (_booking.isWarrantyRework)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFC53030).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: const Color(0xFFFEB2B2)),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.shield_rounded, size: 12, color: Color(0xFF9B2C2C)),
+                              SizedBox(width: 4),
+                              Text(
+                                'WARRANTY REWORK',
+                                style: TextStyle(
+                                  color: Color(0xFF9B2C2C),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      if (isIncomingAutoDispatchOffer)
+                        DispatchCountdownTimer(
+                          startTime: _booking.lastDispatchAttemptAt,
+                          timeoutSeconds: _booking.tierTimeoutSeconds,
+                          onExpired: () async {
+                            if (mounted) setState(() {});
+                            try {
+                              await ref
+                                  .read(bookingsRepositoryProvider)
+                                  .dispatchBookingNextTier(_booking.id);
+                            } catch (_) {}
+                            ref.invalidate(vendorBookingsProvider);
+                          },
+                        ),
+                      BookingStatusBadge(
+                        status: isOfferExpired
+                            ? 'offer_expired'
+                            : (isIncomingAutoDispatchOffer ? 'incoming' : _booking.status),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
                 ],
-                if (isIncomingAutoDispatchOffer) ...[
-                  DispatchCountdownTimer(
-                    startTime: _booking.lastDispatchAttemptAt,
-                    timeoutSeconds: _booking.tierTimeoutSeconds,
-                    onExpired: () async {
-                      if (mounted) setState(() {});
-                      try {
-                        await ref
-                            .read(bookingsRepositoryProvider)
-                            .dispatchBookingNextTier(_booking.id);
-                      } catch (_) {}
-                      ref.invalidate(vendorBookingsProvider);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                BookingStatusBadge(
-                  status: isOfferExpired
-                      ? 'offer_expired'
-                      : (isIncomingAutoDispatchOffer ? 'incoming' : _booking.status),
-                ),
-              ],
+              ),
             ),
             if (_booking.isWarrantyRework)
               _WarrantyReworkCard(booking: _booking),
@@ -2152,57 +2159,61 @@ class _ConfirmDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
+    final dialogW = (MediaQuery.sizeOf(context).width - 32).clamp(260.0, 360.0);
     // Use Center+Material+SizedBox instead of Dialog so the column receives a
     // TIGHT width constraint — Expanded then divides it equally between buttons.
     return Center(
-      child: Material(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: 360,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: tt.headlineSmall),
-                const SizedBox(height: 14),
-                Text(message, style: tt.bodyMedium),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(false),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(double.infinity, 48),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        child: Material(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: dialogW,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: tt.headlineSmall),
+                  const SizedBox(height: 14),
+                  Text(message, style: tt.bodyMedium),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(context).pop(false),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(double.infinity, 48),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                          ),
+                          child: const Text('Cancel'),
                         ),
-                        child: const Text('Cancel'),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () => Navigator.of(context).pop(true),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: confirmColor,
-                          minimumSize: const Size(double.infinity, 48),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(context).pop(true),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: confirmColor,
+                            minimumSize: const Size(double.infinity, 48),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                          ),
+                          child: Text(confirmLabel),
                         ),
-                        child: Text(confirmLabel),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2268,27 +2279,33 @@ class _OtpVerifyDialogState extends State<_OtpVerifyDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final dialogW = (MediaQuery.sizeOf(context).width - 32).clamp(260.0, 360.0);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return Center(
-      child: Material(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: 360,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.lock_clock_rounded,
-                        color: AppColors.warning, size: 20),
-                    const SizedBox(width: 8),
-                    Text('Enter Customer OTP',
-                        style: theme.textTheme.headlineSmall),
-                  ],
-                ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 24, 16, 24 + bottomInset),
+        child: Material(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: dialogW,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.lock_clock_rounded,
+                          color: AppColors.warning, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('Enter Customer OTP',
+                            style: theme.textTheme.headlineSmall),
+                      ),
+                    ],
+                  ),
                 const SizedBox(height: 16),
                 Text(
                   'Ask the customer for their 6-digit OTP to confirm service completion.',
@@ -2359,7 +2376,8 @@ class _OtpVerifyDialogState extends State<_OtpVerifyDialog> {
                     ),
                   ],
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

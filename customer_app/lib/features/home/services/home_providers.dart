@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'home_service.dart';
 import '../../../core/widgets/location_picker_sheet.dart';
@@ -66,9 +67,47 @@ final homeReviewsProvider = FutureProvider<List<PublicReview>>((ref) {
 /// "Continue to Home". Gates whether the service content is visible.
 final mobileServicesUnlockedProvider = StateProvider<bool>((ref) => false);
 
-/// The location the user has explicitly selected (from hero flow or nav chip).
+const _kSelectedLocLatKey = 'dodo_selected_loc_lat';
+const _kSelectedLocLngKey = 'dodo_selected_loc_lng';
+const _kSelectedLocLabelKey = 'dodo_selected_loc_label';
+
+/// Holds and persists the user's selected/detected location across restarts.
+class SelectedLocationNotifier extends StateNotifier<PickedLocation?> {
+  SelectedLocationNotifier(super.initial);
+
+  static PickedLocation? loadFromPrefs(SharedPreferences prefs) {
+    final lat = prefs.getDouble(_kSelectedLocLatKey);
+    final lng = prefs.getDouble(_kSelectedLocLngKey);
+    final label = prefs.getString(_kSelectedLocLabelKey);
+    if (lat != null && lng != null && label != null && label.isNotEmpty) {
+      return PickedLocation(lat: lat, lng: lng, label: label);
+    }
+    return null;
+  }
+
+  Future<void> setLocation(PickedLocation loc) async {
+    state = loc;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kSelectedLocLatKey, loc.lat);
+    await prefs.setDouble(_kSelectedLocLngKey, loc.lng);
+    await prefs.setString(_kSelectedLocLabelKey, loc.label);
+  }
+
+  Future<void> clear() async {
+    state = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kSelectedLocLatKey);
+    await prefs.remove(_kSelectedLocLngKey);
+    await prefs.remove(_kSelectedLocLabelKey);
+  }
+}
+
+/// The location detected during onboarding/login or selected from the header.
 /// Null means no location chosen yet.
-final selectedLocationProvider = StateProvider<PickedLocation?>((ref) => null);
+final selectedLocationProvider =
+    StateNotifierProvider<SelectedLocationNotifier, PickedLocation?>(
+  (ref) => SelectedLocationNotifier(null),
+);
 
 /// Top searched terms from search_analytics, used in the search bar idle state.
 /// Returns empty list when catalog is inactive or on any error.

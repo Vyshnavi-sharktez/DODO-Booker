@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -134,7 +134,7 @@ class _HeroSectionState extends ConsumerState<HeroSection>
     if (_checkState.isLoading) return;
     final result = await LocationPickerSheet.show(context);
     if (result != null && mounted) {
-      ref.read(selectedLocationProvider.notifier).state = result;
+      ref.read(selectedLocationProvider.notifier).setLocation(result);
       setState(() {
         _pickedLat = result.lat;
         _pickedLng = result.lng;
@@ -175,12 +175,14 @@ class _HeroSectionState extends ConsumerState<HeroSection>
       try {
         final addr = await NominatimService()
             .reverseGeocode(pos.latitude, pos.longitude);
-        label = addr.line1 ?? addr.city ?? addr.state ?? 'My Location';
+        label = addr.formattedLabel ?? 'My Location';
       } catch (_) {}
 
       if (mounted) {
-        ref.read(selectedLocationProvider.notifier).state =
-            PickedLocation(lat: pos.latitude, lng: pos.longitude, label: label);
+        ref.read(selectedLocationProvider.notifier).setLocation(
+              PickedLocation(
+                  lat: pos.latitude, lng: pos.longitude, label: label),
+            );
         setState(() {
           _pickedLat = pos.latitude;
           _pickedLng = pos.longitude;
@@ -253,13 +255,18 @@ class _HeroSectionState extends ConsumerState<HeroSection>
     }
 
     if (!mounted) return;
+    String label = 'My Location';
     try {
       final addr = await NominatimService().reverseGeocode(lat, lng);
-      final label = addr.line1 ?? addr.city ?? addr.state;
-      if (label != null && mounted) setState(() => _pickedLabel = label);
+      label = addr.formattedLabel ?? 'My Location';
     } catch (_) {}
     if (!mounted) return;
-    setState(() => _checkState = _CheckState.checkingAvailability);
+    setState(() {
+      _pickedLat = lat;
+      _pickedLng = lng;
+      _pickedLabel = label;
+      _checkState = _CheckState.checkingAvailability;
+    });
     await _runServiceabilityCheck(lat, lng);
   }
 
@@ -268,6 +275,13 @@ class _HeroSectionState extends ConsumerState<HeroSection>
     if (!mounted) return;
 
     if (result == ServiceabilityResult.serviceable) {
+      ref.read(selectedLocationProvider.notifier).setLocation(
+            PickedLocation(
+              lat: lat,
+              lng: lng,
+              label: _pickedLabel ?? 'My Location',
+            ),
+          );
       setState(() => _checkState = _CheckState.serviceable);
     } else if (result == ServiceabilityResult.notServiceable) {
       setState(() => _checkState = _CheckState.notServiceable);
@@ -276,7 +290,12 @@ class _HeroSectionState extends ConsumerState<HeroSection>
     }
   }
 
-  void _resetCheck() => setState(() => _checkState = _CheckState.idle);
+  void _resetCheck() => setState(() {
+        _pickedLat = null;
+        _pickedLng = null;
+        _pickedLabel = null;
+        _checkState = _CheckState.idle;
+      });
 
   void _onMobileContinue() =>
       ref.read(mobileServicesUnlockedProvider.notifier).state = true;

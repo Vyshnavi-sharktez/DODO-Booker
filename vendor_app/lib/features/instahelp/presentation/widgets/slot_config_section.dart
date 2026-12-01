@@ -88,6 +88,7 @@ class VendorSlotConfigSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final configAsync = ref.watch(vendorSlotConfigProvider(modeId));
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -99,48 +100,63 @@ class VendorSlotConfigSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
-            child: Row(children: [
-              const Icon(Icons.schedule_rounded, size: 18, color: AppColors.primary),
-              const SizedBox(width: 8),
-              const Text('Slot Configuration',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-              const Spacer(),
-              configAsync.when(
-                loading: () => const SizedBox.shrink(),
-                error: (_, _) => const SizedBox.shrink(),
-                data: (config) => Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (config != null) ...[
-                    OutlinedButton.icon(
-                      onPressed: hasPending ? null : () => _confirmDelete(context, ref),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 15),
-                      label: const Text('Delete'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                        side: BorderSide(color: hasPending ? AppColors.border : AppColors.error),
-                        minimumSize: const Size(0, 40),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        textStyle: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  FilledButton.icon(
-                    onPressed: hasPending ? null : () => _openEdit(context, ref, config),
-                    icon: const Icon(Icons.edit_rounded, size: 16),
-                    label: Text(config == null ? 'Configure' : 'Edit'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      minimumSize: const Size(0, 40),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      textStyle: const TextStyle(fontSize: 13),
-                    ),
+            padding: isCompact
+                ? const EdgeInsets.fromLTRB(14, 14, 12, 14)
+                : const EdgeInsets.fromLTRB(20, 16, 16, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.schedule_rounded, size: 18, color: AppColors.primary),
+                      SizedBox(width: 8),
+                      Text('Slot Configuration',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                    ],
                   ),
-                ]),
+                  configAsync.when(
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, _) => const SizedBox.shrink(),
+                    data: (config) => Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (config != null) ...[
+                        OutlinedButton.icon(
+                          onPressed: hasPending ? null : () => _confirmDelete(context, ref),
+                          icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                          label: const Text('Delete'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.error,
+                            side: BorderSide(color: hasPending ? AppColors.border : AppColors.error),
+                            minimumSize: const Size(0, 38),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: EdgeInsets.symmetric(horizontal: isCompact ? 10 : 14, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      FilledButton.icon(
+                        onPressed: hasPending ? null : () => _openEdit(context, ref, config),
+                        icon: const Icon(Icons.edit_rounded, size: 16),
+                        label: Text(config == null ? 'Configure' : 'Edit'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          minimumSize: const Size(0, 38),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 16, vertical: 8),
+                          textStyle: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ],
               ),
-            ]),
+            ),
           ),
           const Divider(height: 1),
           configAsync.when(
@@ -152,14 +168,19 @@ class VendorSlotConfigSection extends ConsumerWidget {
             data: (config) {
               if (config == null) {
                 return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 36),
-                  child: Center(child: Text('No slot configuration. Click Configure.',
-                      style: TextStyle(color: AppColors.textSecondary, fontSize: 14))),
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 36),
+                  child: Center(
+                    child: Text(
+                      'No slot configuration. Click Configure.',
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                 );
               }
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                child: Wrap(spacing: 16, runSpacing: 10, children: [
+                padding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 20, vertical: 16),
+                child: Wrap(spacing: 12, runSpacing: 10, children: [
                   _Chip(icon: Icons.access_time_rounded, label: 'Hours', value: '${config.startTime} – ${config.endTime}'),
                   _Chip(icon: Icons.timer_outlined, label: 'Interval', value: '${config.slotIntervalMinutes} min'),
                   _Chip(icon: Icons.group_rounded, label: 'Max/slot', value: '${config.maxBookingsPerSlot}'),
@@ -358,11 +379,14 @@ class _SlotConfigDialogState extends State<_SlotConfigDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final screenW = MediaQuery.sizeOf(context).width;
+    final dialogW = (screenW - 64).clamp(260.0, 400.0);
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: const Text('Slot Configuration', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
       content: SizedBox(
-        width: 400,
+        width: dialogW,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,6 +396,7 @@ class _SlotConfigDialogState extends State<_SlotConfigDialog> {
               const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
+                runSpacing: 6,
                 children: List.generate(7, (i) {
                   final selected = _workingDays.contains(i);
                   return FilterChip(

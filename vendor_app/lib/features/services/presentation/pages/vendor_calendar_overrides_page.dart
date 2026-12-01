@@ -29,85 +29,144 @@ class VendorCalendarOverridesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final overridesAsync = ref.watch(_calendarOverridesProvider);
+    final isCompact = MediaQuery.sizeOf(context).width < 560;
 
     return Scaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Column(
+            padding: isCompact
+                ? const EdgeInsets.fromLTRB(16, 14, 16, 10)
+                : const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            child: isCompact
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Calendar Overrides',
-                        style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Calendar Overrides',
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: () => _showRequestForm(context, ref),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('New Override'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              minimumSize: const Size(0, 38),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              textStyle: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ],
                       ),
-                      SizedBox(height: 2),
-                      Text(
+                      const SizedBox(height: 4),
+                      const Text(
                         'Request temporary availability blocks. Each change requires admin approval.',
                         style: TextStyle(
                             fontSize: 12, color: AppColors.textSecondary),
                       ),
                     ],
+                  )
+                : Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Calendar Overrides',
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Request temporary availability blocks. Each change requires admin approval.',
+                              style: TextStyle(
+                                  fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.icon(
+                        onPressed: () => _showRequestForm(context, ref),
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('New Override'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                FilledButton.icon(
-                  onPressed: () => _showRequestForm(context, ref),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('New Override'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    minimumSize: const Size(0, 40),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  ),
-                ),
-              ],
-            ),
           ),
           const Divider(color: AppColors.border),
           Expanded(
             child: overridesAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(
-                child: Text('Error: $e',
-                    style: const TextStyle(color: AppColors.error)),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('Error: $e',
+                      style: const TextStyle(color: AppColors.error),
+                      textAlign: TextAlign.center),
+                ),
               ),
               data: (overrides) => overrides.isEmpty
                   ? const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.calendar_month_outlined,
-                              size: 48, color: AppColors.textSecondary),
-                          SizedBox(height: 12),
-                          Text(
-                            'No calendar overrides yet.',
-                            style:
-                                TextStyle(color: AppColors.textSecondary),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Submit a request to block or open dates.',
-                            style: TextStyle(
-                                fontSize: 12, color: AppColors.textHint),
-                          ),
-                        ],
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.calendar_month_outlined,
+                                size: 48, color: AppColors.textSecondary),
+                            SizedBox(height: 12),
+                            Text(
+                              'No calendar overrides yet.',
+                              style:
+                                  TextStyle(color: AppColors.textSecondary),
+                              textAlign: TextAlign.center,
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Submit a request to block or open dates.',
+                              style: TextStyle(
+                                  fontSize: 12, color: AppColors.textHint),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                      itemCount: overrides.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) =>
-                          _OverrideCard(overrideData: overrides[i]),
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 900),
+                        child: ListView.separated(
+                          padding: EdgeInsets.fromLTRB(
+                              isCompact ? 14 : 16, 12, isCompact ? 14 : 16, 24),
+                          itemCount: overrides.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, i) =>
+                              _OverrideCard(overrideData: overrides[i]),
+                        ),
+                      ),
                     ),
             ),
           ),
@@ -175,6 +234,7 @@ class _OverrideCard extends StatelessWidget {
                       color: AppColors.textPrimary),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 decoration: BoxDecoration(
@@ -193,10 +253,11 @@ class _OverrideCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
               _Chip(isFullDay ? 'Full Day' : 'Time Range'),
-              const SizedBox(width: 6),
               _Chip(isAvailable ? 'Mark Available' : 'Mark Unavailable',
                   color: isAvailable ? AppColors.success : AppColors.error),
             ],
@@ -372,9 +433,11 @@ class _CalendarOverrideFormDialogState
 
   @override
   Widget build(BuildContext context) {
+    final isCompact = MediaQuery.sizeOf(context).width < 460;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
         child: Column(
@@ -383,7 +446,7 @@ class _CalendarOverrideFormDialogState
           children: [
             // Header
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
+              padding: EdgeInsets.fromLTRB(isCompact ? 16 : 24, 16, 12, 16),
               decoration: const BoxDecoration(
                 color: AppColors.primary,
                 borderRadius:
@@ -401,6 +464,7 @@ class _CalendarOverrideFormDialogState
                           color: Colors.white,
                           fontSize: 16,
                           fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   IconButton(
@@ -414,11 +478,12 @@ class _CalendarOverrideFormDialogState
             ),
 
             // Form
-            SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(isCompact ? 16 : 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   const Text(
                     'DATE RANGE',
                     style: TextStyle(
@@ -435,7 +500,7 @@ class _CalendarOverrideFormDialogState
                           onTap: () => _pickDate(isStart: true),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
+                                horizontal: 10, vertical: 10),
                             decoration: BoxDecoration(
                               border: Border.all(
                                 color: _startDate != null
@@ -455,6 +520,8 @@ class _CalendarOverrideFormDialogState
                                 const SizedBox(height: 2),
                                 Text(
                                   _formatDate(_startDate),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: _startDate != null
@@ -471,7 +538,7 @@ class _CalendarOverrideFormDialogState
                         ),
                       ),
                       const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        padding: EdgeInsets.symmetric(horizontal: 6),
                         child: Icon(Icons.arrow_forward_rounded,
                             size: 16, color: AppColors.textSecondary),
                       ),
@@ -480,7 +547,7 @@ class _CalendarOverrideFormDialogState
                           onTap: () => _pickDate(isStart: false),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
+                                horizontal: 10, vertical: 10),
                             decoration: BoxDecoration(
                               border: Border.all(
                                 color: _endDate != null
@@ -500,6 +567,8 @@ class _CalendarOverrideFormDialogState
                                 const SizedBox(height: 2),
                                 Text(
                                   _formatDate(_endDate),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: _endDate != null
@@ -557,26 +626,29 @@ class _CalendarOverrideFormDialogState
                         style: const TextStyle(
                             color: AppColors.error, fontSize: 12)),
                   ],
-                ],
+                  ],
+                ),
               ),
             ),
 
             // Footer
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+              padding: EdgeInsets.fromLTRB(
+                  isCompact ? 16 : 24, 12, isCompact ? 16 : 24, 16),
               decoration: const BoxDecoration(
                 border:
                     Border(top: BorderSide(color: AppColors.border)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
                   OutlinedButton(
                     onPressed:
                         _saving ? null : () => Navigator.of(context).pop(),
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
                   FilledButton(
                     onPressed: _saving ? null : _submit,
                     style: FilledButton.styleFrom(

@@ -1798,7 +1798,6 @@ class _IncludedSection extends StatelessWidget {
             final item = items[i];
             final name = item['name'] as String? ?? '';
             final imgUrl = (item['image_url'] as String?)?.trim();
-            final hasImage = imgUrl != null && imgUrl.isNotEmpty;
             return Column(
               children: [
                 Padding(
@@ -1809,16 +1808,16 @@ class _IncludedSection extends StatelessWidget {
                       const Icon(Icons.check_circle_rounded,
                           size: 16, color: Color(0xFF22C55E)),
                       const SizedBox(width: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: hasImage
-                            ? Image.network(imgUrl, width: 110, height: 110,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const _ItemPhotoPh())
-                            : const _ItemPhotoPh(),
-                      ),
-                      const SizedBox(width: 14),
+                      if (imgUrl != null && imgUrl.isNotEmpty) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(imgUrl, width: 110, height: 110,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const _ItemPhotoPh()),
+                        ),
+                        const SizedBox(width: 14),
+                      ],
                       Expanded(
                         child: Text(name,
                             style: const TextStyle(
@@ -1858,7 +1857,6 @@ class _ExcludedSection extends StatelessWidget {
             final item = items[i];
             final name = item['name'] as String? ?? '';
             final imgUrl = (item['image_url'] as String?)?.trim();
-            final hasImage = imgUrl != null && imgUrl.isNotEmpty;
             return Column(
               children: [
                 Padding(
@@ -1869,16 +1867,16 @@ class _ExcludedSection extends StatelessWidget {
                       const Icon(Icons.cancel_rounded,
                           size: 16, color: Color(0xFFEF4444)),
                       const SizedBox(width: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: hasImage
-                            ? Image.network(imgUrl, width: 110, height: 110,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const _ItemPhotoPh())
-                            : const _ItemPhotoPh(),
-                      ),
-                      const SizedBox(width: 14),
+                      if (imgUrl != null && imgUrl.isNotEmpty) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(imgUrl, width: 110, height: 110,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  const _ItemPhotoPh()),
+                        ),
+                        const SizedBox(width: 14),
+                      ],
                       Expanded(
                         child: Text(name,
                             style: const TextStyle(

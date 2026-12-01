@@ -9,6 +9,21 @@ class NominatimAddress {
   final String? pincode;
 
   const NominatimAddress({this.line1, this.city, this.state, this.pincode});
+
+  String? get formattedLabel {
+    final parts = <String>[
+      if (line1 != null && line1!.trim().isNotEmpty) line1!.trim(),
+      if (city != null &&
+          city!.trim().isNotEmpty &&
+          city!.trim() != line1?.trim())
+        city!.trim(),
+      if (state != null &&
+          state!.trim().isNotEmpty &&
+          state!.trim() != city?.trim())
+        state!.trim(),
+    ];
+    return parts.isEmpty ? null : parts.join(', ');
+  }
 }
 
 class NominatimSearchResult {
