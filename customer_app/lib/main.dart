@@ -34,12 +34,16 @@ void main() async {
   // Check Supabase session first (restored by initialize), then SharedPreferences fallback
   final isLoggedIn = Supabase.instance.client.auth.currentSession != null ||
       prefs.getString('dodo_auth_phone') != null;
+  final initialLocation = SelectedLocationNotifier.loadFromPrefs(prefs);
 
   runApp(
     ProviderScope(
       overrides: [
         themeProvider.overrideWith((ref) => ThemeNotifier(initialTheme)),
         mobileServicesUnlockedProvider.overrideWith((ref) => isLoggedIn),
+        selectedLocationProvider.overrideWith(
+          (ref) => SelectedLocationNotifier(initialLocation),
+        ),
       ],
       child: const App(),
     ),

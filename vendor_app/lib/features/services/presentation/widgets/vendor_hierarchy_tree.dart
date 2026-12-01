@@ -1534,11 +1534,15 @@ class _VendorNodeTileState extends State<_VendorNodeTile> {
     final childNodes = widget.byParent[node.id] ?? [];
     final services = widget.byNode[node.id] ?? [];
     final hasContent = childNodes.isNotEmpty || services.isNotEmpty;
-    final indentPx = widget.depth * 20.0;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final indentPx = isCompact
+        ? (widget.depth * 10.0).clamp(0.0, 30.0)
+        : widget.depth * 20.0;
     final isNonRoot = widget.depth > 0;
     final subtreeServices = isNonRoot ? _collectSubtreeServices(node.id) : const <VendorServiceRequestModel>[];
     final firstSvc = subtreeServices.firstOrNull;
     final parentSiblings = widget.byParent[node.parentId] ?? const <_VcnNode>[];
+    final stackControls = isCompact && isNonRoot && widget.siblingCount > 1;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1565,88 +1569,123 @@ class _VendorNodeTileState extends State<_VendorNodeTile> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
+                padding: EdgeInsets.symmetric(
+                    horizontal: isCompact ? 10 : 12, vertical: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Chevron / spacer
-                    if (hasContent)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: AnimatedRotation(
-                          turns: _isExpanded ? 0.25 : 0,
-                          duration: const Duration(milliseconds: 180),
+                    Row(
+                      children: [
+                        // Chevron / spacer
+                        if (hasContent)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: AnimatedRotation(
+                              turns: _isExpanded ? 0.25 : 0,
+                              duration: const Duration(milliseconds: 180),
+                              child: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 24),
+
+                        // Folder icon
+                        Container(
+                          width: 28,
+                          height: 28,
+                          margin: const EdgeInsets.only(right: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
                           child: const Icon(
-                            Icons.chevron_right_rounded,
-                            size: 16,
+                            Icons.folder_rounded,
+                            size: 15,
                             color: AppColors.textSecondary,
                           ),
                         ),
-                      )
-                    else
-                      const SizedBox(width: 24),
 
-                    // Folder icon
-                    Container(
-                      width: 28,
-                      height: 28,
-                      margin: const EdgeInsets.only(right: 10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF3F4F6),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Icon(
-                        Icons.folder_rounded,
-                        size: 15,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-
-                    // Name
-                    Expanded(
-                      child: Text(
-                        node.name,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
+                        // Name
+                        Expanded(
+                          child: Text(
+                            node.name,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
 
-                    if (node.isShared)
-                      _HierarchyBadge('Shared', AppColors.textSecondary),
+                        if (node.isShared)
+                          _HierarchyBadge('Shared', AppColors.textSecondary),
 
-                    if (isNonRoot) ...[
-                      _VendorAvailabilityActionBtn(
-                        availabilityStatus: firstSvc?.availabilityStatus ?? 'active',
-                        hasLocationRestriction: firstSvc?.hasLocationRestriction ?? false,
-                        onTap: () => widget.onSetNodeAvailability(node),
-                      ),
-                      const SizedBox(width: 4),
-                      if (widget.siblingCount > 1) ...[
-                        _VendorSortOrderControls(
-                          position: widget.position,
-                          siblingCount: widget.siblingCount,
-                          onMoveUp: () =>
-                              widget.onMoveNode(node, parentSiblings, 'up'),
-                          onMoveDown: () =>
-                              widget.onMoveNode(node, parentSiblings, 'down'),
-                          onReposition: (target) => widget.onRepositionNode(
-                              node, parentSiblings, target),
+                        if (isNonRoot && !stackControls) ...[
+                          _VendorAvailabilityActionBtn(
+                            availabilityStatus: firstSvc?.availabilityStatus ?? 'active',
+                            hasLocationRestriction: firstSvc?.hasLocationRestriction ?? false,
+                            onTap: () => widget.onSetNodeAvailability(node),
+                          ),
+                          const SizedBox(width: 4),
+                          if (widget.siblingCount > 1) ...[
+                            _VendorSortOrderControls(
+                              position: widget.position,
+                              siblingCount: widget.siblingCount,
+                              onMoveUp: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'up'),
+                              onMoveDown: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'down'),
+                              onReposition: (target) => widget.onRepositionNode(
+                                  node, parentSiblings, target),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                        ],
+
+                        // Action menu
+                        _CategoryActionMenu(
+                          onAddSubCategory: () => widget.onAddChild(node.id),
+                          onAddService: () => widget.onAddService(node.id),
+                          onRename: node.isShared ? null : () => widget.onRename(node),
+                          onDelete: node.isShared ? null : () => widget.onDelete(node),
                         ),
-                        const SizedBox(width: 4),
                       ],
-                    ],
-
-                    // Action menu
-                    _CategoryActionMenu(
-                      onAddSubCategory: () => widget.onAddChild(node.id),
-                      onAddService: () => widget.onAddService(node.id),
-                      onRename: node.isShared ? null : () => widget.onRename(node),
-                      onDelete: node.isShared ? null : () => widget.onDelete(node),
                     ),
+                    if (stackControls) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _VendorAvailabilityActionBtn(
+                              availabilityStatus: firstSvc?.availabilityStatus ?? 'active',
+                              hasLocationRestriction: firstSvc?.hasLocationRestriction ?? false,
+                              onTap: () => widget.onSetNodeAvailability(node),
+                            ),
+                            _VendorSortOrderControls(
+                              position: widget.position,
+                              siblingCount: widget.siblingCount,
+                              onMoveUp: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'up'),
+                              onMoveDown: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'down'),
+                              onReposition: (target) => widget.onRepositionNode(
+                                  node, parentSiblings, target),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1742,7 +1781,10 @@ class _VendorServiceTileState extends ConsumerState<_VendorServiceTile> {
   @override
   Widget build(BuildContext context) {
     final svc = widget.service;
-    final indentPx = widget.depth * 20.0;
+    final isCompact = MediaQuery.sizeOf(context).width < 640;
+    final indentPx = isCompact
+        ? (widget.depth * 10.0).clamp(0.0, 30.0)
+        : widget.depth * 20.0;
     final isPending = svc.isPending;
 
     // Lookup any pending price-change or delete-service request for this service.
@@ -1768,6 +1810,75 @@ class _VendorServiceTileState extends ConsumerState<_VendorServiceTile> {
             : pendingPriceChange != null
                 ? AppColors.primary
                 : AppColors.accent;
+
+    final actionsWrap = Wrap(
+      spacing: 5,
+      runSpacing: 5,
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _VendorAvailabilityActionBtn(
+          availabilityStatus: svc.availabilityStatus,
+          hasLocationRestriction: svc.hasLocationRestriction,
+          onTap: isPending ? null : widget.onSetAvailability,
+        ),
+        _TreeActionBtn(
+          icon: Icons.schedule_rounded,
+          tooltip: isPending ? 'Request pending' : 'Scheduling',
+          onTap: isPending
+              ? null
+              : () => showDialog(
+                    context: context,
+                    builder: (_) => VendorServiceConfigDialog(
+                      serviceId: svc.id,
+                      serviceName: svc.serviceName,
+                      initialTab: 5,
+                    ),
+                  ),
+          iconColor: const Color(0xFF0369A1),
+          bgColor: const Color(0xFFE0F2FE),
+        ),
+        _TreeActionBtn(
+          icon: Icons.tune_rounded,
+          tooltip: isPending ? 'Request pending' : 'Configure',
+          onTap: isPending
+              ? null
+              : () => showDialog(
+                    context: context,
+                    builder: (_) => VendorServiceConfigDialog(
+                      serviceId: svc.id,
+                      serviceName: svc.serviceName,
+                    ),
+                  ),
+          iconColor: const Color(0xFF4F46E5),
+          bgColor: const Color(0xFFEEF0FD),
+        ),
+        _TreeActionBtn(
+          icon: Icons.edit_outlined,
+          tooltip: 'Edit',
+          onTap: widget.onEdit,
+          iconColor: AppColors.textSecondary,
+          bgColor: const Color(0xFFF0F0F0),
+        ),
+        if (widget.siblingCount > 1 &&
+            widget.onMove != null &&
+            widget.onReposition != null)
+          _VendorSortOrderControls(
+            position: widget.position,
+            siblingCount: widget.siblingCount,
+            onMoveUp: () => widget.onMove!('up'),
+            onMoveDown: () => widget.onMove!('down'),
+            onReposition: (target) => widget.onReposition!(target),
+          ),
+        _TreeActionBtn(
+          icon: Icons.delete_outline_rounded,
+          tooltip: 'Delete',
+          onTap: widget.onDelete,
+          iconColor: AppColors.error,
+          bgColor: const Color(0xFFFEF2F2),
+        ),
+      ],
+    );
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -1799,154 +1910,97 @@ class _VendorServiceTileState extends ConsumerState<_VendorServiceTile> {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
+          padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 10 : 12, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Dot indicator
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Container(
-                  width: 6,
-                  height: 6,
-                  margin: const EdgeInsets.symmetric(horizontal: 5),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: dotColor,
+              Row(
+                children: [
+                  // Dot indicator
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      margin: const EdgeInsets.symmetric(horizontal: 5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: dotColor,
+                      ),
+                    ),
                   ),
-                ),
-              ),
 
-              // Service icon box
-              Container(
-                width: 28,
-                height: 28,
-                margin: const EdgeInsets.only(right: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3F4F6),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Icon(
-                  Icons.shopping_bag_outlined,
-                  size: 15,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-
-              // Name + price
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      svc.serviceName,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  // Service icon box
+                  Container(
+                    width: 28,
+                    height: 28,
+                    margin: const EdgeInsets.only(right: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                    if (svc.currentPrice != null)
-                      Text(
-                        pendingPriceChange?.newPrice != null
-                            ? '₹${svc.currentPrice!.toStringAsFixed(0)} → ₹${pendingPriceChange!.newPrice!.toStringAsFixed(0)}'
-                            : '₹${svc.currentPrice!.toStringAsFixed(0)}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: pendingPriceChange != null
-                              ? AppColors.primary
-                              : AppColors.textSecondary,
+                    child: const Icon(
+                      Icons.shopping_bag_outlined,
+                      size: 15,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+
+                  // Name + price
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          svc.serviceName,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: isCompact ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
+                        if (svc.currentPrice != null)
+                          Text(
+                            pendingPriceChange?.newPrice != null
+                                ? '₹${svc.currentPrice!.toStringAsFixed(0)} → ₹${pendingPriceChange!.newPrice!.toStringAsFixed(0)}'
+                                : '₹${svc.currentPrice!.toStringAsFixed(0)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: pendingPriceChange != null
+                                  ? AppColors.primary
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  // Status badges
+                  if (isDeletionPending)
+                    _HierarchyBadge('Deleting', AppColors.error),
+                  if (isPending)
+                    _HierarchyBadge('Pending', const Color(0xFFF59E0B)),
+                  if (!isDeletionPending && !isPending && pendingPriceChange != null)
+                    _HierarchyBadge('Price Requested', AppColors.primary),
+
+                  // Inline action buttons on wide screens
+                  if (!isCompact) ...[
+                    if (!isDeletionPending) ...[
+                      const SizedBox(width: 6),
+                      actionsWrap,
+                    ] else
+                      const SizedBox(width: 32),
                   ],
-                ),
+                ],
               ),
-
-              // Status badges
-              if (isDeletionPending)
-                _HierarchyBadge('Deleting', AppColors.error),
-              if (isPending)
-                _HierarchyBadge('Pending', const Color(0xFFF59E0B)),
-              if (!isDeletionPending && !isPending && pendingPriceChange != null)
-                _HierarchyBadge('Price Requested', AppColors.primary),
-
-              // Inline action buttons
-              if (!isDeletionPending)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(width: 6),
-                    _VendorAvailabilityActionBtn(
-                      availabilityStatus: svc.availabilityStatus,
-                      hasLocationRestriction: svc.hasLocationRestriction,
-                      onTap: isPending ? null : widget.onSetAvailability,
-                    ),
-                    const SizedBox(width: 5),
-                    _TreeActionBtn(
-                      icon: Icons.schedule_rounded,
-                      tooltip: isPending ? 'Request pending' : 'Scheduling',
-                      onTap: isPending
-                          ? null
-                          : () => showDialog(
-                                context: context,
-                                builder: (_) => VendorServiceConfigDialog(
-                                  serviceId: svc.id,
-                                  serviceName: svc.serviceName,
-                                  initialTab: 5,
-                                ),
-                              ),
-                      iconColor: const Color(0xFF0369A1),
-                      bgColor: const Color(0xFFE0F2FE),
-                    ),
-                    const SizedBox(width: 5),
-                    _TreeActionBtn(
-                      icon: Icons.tune_rounded,
-                      tooltip: isPending ? 'Request pending' : 'Configure',
-                      onTap: isPending
-                          ? null
-                          : () => showDialog(
-                                context: context,
-                                builder: (_) => VendorServiceConfigDialog(
-                                  serviceId: svc.id,
-                                  serviceName: svc.serviceName,
-                                ),
-                              ),
-                      iconColor: const Color(0xFF4F46E5),
-                      bgColor: const Color(0xFFEEF0FD),
-                    ),
-                    const SizedBox(width: 5),
-                    _TreeActionBtn(
-                      icon: Icons.edit_outlined,
-                      tooltip: 'Edit',
-                      onTap: widget.onEdit,
-                      iconColor: AppColors.textSecondary,
-                      bgColor: const Color(0xFFF0F0F0),
-                    ),
-                    if (widget.siblingCount > 1 &&
-                        widget.onMove != null &&
-                        widget.onReposition != null) ...[
-                      const SizedBox(width: 4),
-                      _VendorSortOrderControls(
-                        position: widget.position,
-                        siblingCount: widget.siblingCount,
-                        onMoveUp: () => widget.onMove!('up'),
-                        onMoveDown: () => widget.onMove!('down'),
-                        onReposition: (target) => widget.onReposition!(target),
-                      ),
-                    ],
-                    const SizedBox(width: 5),
-                    _TreeActionBtn(
-                      icon: Icons.delete_outline_rounded,
-                      tooltip: 'Delete',
-                      onTap: widget.onDelete,
-                      iconColor: AppColors.error,
-                      bgColor: const Color(0xFFFEF2F2),
-                    ),
-                  ],
-                )
-              else
-                const SizedBox(width: 32),
+              if (isCompact && !isDeletionPending) ...[
+                const SizedBox(height: 8),
+                Align(alignment: Alignment.centerRight, child: actionsWrap),
+              ],
             ],
           ),
         ),
@@ -2040,7 +2094,10 @@ class _CatNodeTileState extends State<_CatNodeTile> {
       });
     final services = widget.node.services;
     final hasContent = childNodes.isNotEmpty || services.isNotEmpty;
-    final indentPx = widget.depth * 20.0;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final indentPx = isCompact
+        ? (widget.depth * 10.0).clamp(0.0, 30.0)
+        : widget.depth * 20.0;
     final node = widget.node;
     final isNonRoot = !widget.isRoot;
     final subtreeServices = isNonRoot
@@ -2048,6 +2105,10 @@ class _CatNodeTileState extends State<_CatNodeTile> {
         : const <VendorServiceRequestModel>[];
     final firstSvc = subtreeServices.firstOrNull;
     final parentSiblings = widget.parentSiblings ?? const <_CatNode>[];
+    final stackControls = isCompact &&
+        isNonRoot &&
+        widget.siblingCount > 1 &&
+        parentSiblings.isNotEmpty;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2071,86 +2132,123 @@ class _CatNodeTileState extends State<_CatNodeTile> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
+                padding: EdgeInsets.symmetric(
+                    horizontal: isCompact ? 10 : 12, vertical: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (hasContent)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: AnimatedRotation(
-                          turns: _isExpanded ? 0.25 : 0,
-                          duration: const Duration(milliseconds: 180),
+                    Row(
+                      children: [
+                        if (hasContent)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: AnimatedRotation(
+                              turns: _isExpanded ? 0.25 : 0,
+                              duration: const Duration(milliseconds: 180),
+                              child: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 24),
+                        Container(
+                          width: 28,
+                          height: 28,
+                          margin: const EdgeInsets.only(right: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
                           child: const Icon(
-                            Icons.chevron_right_rounded,
-                            size: 16,
+                            Icons.folder_rounded,
+                            size: 15,
                             color: AppColors.textSecondary,
                           ),
                         ),
-                      )
-                    else
-                      const SizedBox(width: 24),
-                    Container(
-                      width: 28,
-                      height: 28,
-                      margin: const EdgeInsets.only(right: 10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF3F4F6),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Icon(
-                        Icons.folder_rounded,
-                        size: 15,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        node.name,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
+                        Expanded(
+                          child: Text(
+                            node.name,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (isNonRoot) ...[
-                      _VendorAvailabilityActionBtn(
-                        availabilityStatus:
-                            firstSvc?.availabilityStatus ?? 'active',
-                        hasLocationRestriction:
-                            firstSvc?.hasLocationRestriction ?? false,
-                        onTap: () => widget.onSetNodeAvailability(node),
-                      ),
-                      const SizedBox(width: 4),
-                      if (widget.siblingCount > 1 &&
-                          parentSiblings.isNotEmpty) ...[
-                        _VendorSortOrderControls(
-                          position: widget.position,
-                          siblingCount: widget.siblingCount,
-                          onMoveUp: () =>
-                              widget.onMoveNode(node, parentSiblings, 'up'),
-                          onMoveDown: () =>
-                              widget.onMoveNode(node, parentSiblings, 'down'),
-                          onReposition: (target) => widget.onRepositionNode(
-                              node, parentSiblings, target),
+                        if (isNonRoot && !stackControls) ...[
+                          _VendorAvailabilityActionBtn(
+                            availabilityStatus:
+                                firstSvc?.availabilityStatus ?? 'active',
+                            hasLocationRestriction:
+                                firstSvc?.hasLocationRestriction ?? false,
+                            onTap: () => widget.onSetNodeAvailability(node),
+                          ),
+                          const SizedBox(width: 4),
+                          if (widget.siblingCount > 1 &&
+                              parentSiblings.isNotEmpty) ...[
+                            _VendorSortOrderControls(
+                              position: widget.position,
+                              siblingCount: widget.siblingCount,
+                              onMoveUp: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'up'),
+                              onMoveDown: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'down'),
+                              onReposition: (target) => widget.onRepositionNode(
+                                  node, parentSiblings, target),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                        ],
+                        _CatNodeActionMenu(
+                          isRoot: widget.isRoot,
+                          canRename: node.isVendorNode,
+                          onAddSubCategory: () => widget.onAddSubcat(node),
+                          onAddService: () =>
+                              widget.onAddService(node, widget.pathNames),
+                          onRename:
+                              node.isVendorNode ? () => widget.onRename(node) : null,
+                          onDelete: widget.isRoot
+                              ? null
+                              : () => widget.onDeleteNode(node),
                         ),
-                        const SizedBox(width: 4),
                       ],
-                    ],
-                    _CatNodeActionMenu(
-                      isRoot: widget.isRoot,
-                      canRename: node.isVendorNode,
-                      onAddSubCategory: () => widget.onAddSubcat(node),
-                      onAddService: () =>
-                          widget.onAddService(node, widget.pathNames),
-                      onRename:
-                          node.isVendorNode ? () => widget.onRename(node) : null,
-                      onDelete: widget.isRoot
-                          ? null
-                          : () => widget.onDeleteNode(node),
                     ),
+                    if (stackControls) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _VendorAvailabilityActionBtn(
+                              availabilityStatus:
+                                  firstSvc?.availabilityStatus ?? 'active',
+                              hasLocationRestriction:
+                                  firstSvc?.hasLocationRestriction ?? false,
+                              onTap: () => widget.onSetNodeAvailability(node),
+                            ),
+                            _VendorSortOrderControls(
+                              position: widget.position,
+                              siblingCount: widget.siblingCount,
+                              onMoveUp: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'up'),
+                              onMoveDown: () =>
+                                  widget.onMoveNode(node, parentSiblings, 'down'),
+                              onReposition: (target) => widget.onRepositionNode(
+                                  node, parentSiblings, target),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

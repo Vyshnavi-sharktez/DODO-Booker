@@ -24,15 +24,18 @@ class _CodCashConfirmationDialogState extends State<CodCashConfirmationDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final dialogW = (MediaQuery.sizeOf(context).width - 32).clamp(260.0, 360.0);
     return Center(
-      child: Material(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: 360,
-          child: Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Column(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        child: Material(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: dialogW,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20.0),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -82,9 +85,12 @@ class _CodCashConfirmationDialogState extends State<CodCashConfirmationDialog> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Amount Collected:',
-                          style: TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w500)),
+                      const Expanded(
+                        child: Text('Amount Collected:',
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w500)),
+                      ),
+                      const SizedBox(width: 8),
                       Text(
                         '₹${widget.totalAmount.toStringAsFixed(2)}',
                         style: const TextStyle(
@@ -164,7 +170,8 @@ class _CodCashConfirmationDialogState extends State<CodCashConfirmationDialog> {
                     ),
                   ],
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

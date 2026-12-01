@@ -16,12 +16,14 @@ class VcsTreeNode {
     required this.name,
     this.parentId,
     this.catalogParentId,
+    this.imageUrl,
     this.sortOrder = 0,
   });
   final String id;
   final String name;
   final String? parentId;
   final String? catalogParentId;
+  final String? imageUrl;
   final int sortOrder;
 }
 
@@ -54,6 +56,8 @@ final vcsCatalogTreeProvider = FutureProvider<Map<String, VcsTreeNode>>(
           id: row['id'] as String,
           name: row['name'] as String,
           parentId: row['parent_id'] as String?,
+          imageUrl: row['image_url'] as String?,
+          sortOrder: (row['sort_order'] as num?)?.toInt() ?? 0,
         ),
     };
   },

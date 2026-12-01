@@ -316,11 +316,13 @@ class _LocationChipState extends ConsumerState<_LocationChip> {
       child: const AddressModal(),
     );
     if (addr != null && mounted) {
-      ref.read(selectedLocationProvider.notifier).state = PickedLocation(
-        lat: addr.latitude ?? 0,
-        lng: addr.longitude ?? 0,
-        label: addr.fullAddress,
-      );
+      ref.read(selectedLocationProvider.notifier).setLocation(
+            PickedLocation(
+              lat: addr.latitude ?? 0,
+              lng: addr.longitude ?? 0,
+              label: addr.fullAddress,
+            ),
+          );
     }
   }
 

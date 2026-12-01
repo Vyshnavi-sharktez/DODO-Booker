@@ -41,6 +41,7 @@ class VendorFinancialConfigSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final configAsync = ref.watch(vendorFinancialConfigProvider(modeId));
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -52,13 +53,20 @@ class VendorFinancialConfigSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+            padding: isCompact
+                ? const EdgeInsets.fromLTRB(14, 14, 12, 14)
+                : const EdgeInsets.fromLTRB(20, 16, 16, 16),
             child: Row(children: [
               const Icon(Icons.account_balance_wallet_rounded, size: 18, color: AppColors.primary),
               const SizedBox(width: 8),
-              const Text('Financial Config',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-              const Spacer(),
+              const Expanded(
+                child: Text(
+                  'Financial Config',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
               configAsync.when(
                 loading: () => const SizedBox.shrink(),
                 error: (_, _) => const SizedBox.shrink(),
@@ -68,9 +76,9 @@ class VendorFinancialConfigSection extends ConsumerWidget {
                   label: Text(config == null ? 'Configure' : 'Edit'),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primary,
-                    minimumSize: const Size(0, 40),
+                    minimumSize: const Size(0, 38),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 16, vertical: 8),
                     textStyle: const TextStyle(fontSize: 13),
                   ),
                 ),
@@ -89,16 +97,19 @@ class VendorFinancialConfigSection extends ConsumerWidget {
             data: (config) {
               if (config == null) {
                 return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 28),
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 28),
                   child: Center(
-                    child: Text('No financial config. Click Configure.',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
+                    child: Text(
+                      'No financial config. Click Configure.',
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 );
               }
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                child: Wrap(spacing: 16, runSpacing: 10, children: [
+                padding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 20, vertical: 16),
+                child: Wrap(spacing: 12, runSpacing: 10, children: [
                   _Chip(
                     icon: Icons.trending_up_rounded,
                     label: 'Surge Fee',
@@ -268,12 +279,15 @@ class _FinancialConfigDialogState extends State<_FinancialConfigDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final screenW = MediaQuery.sizeOf(context).width;
+    final dialogW = (screenW - 64).clamp(260.0, 400.0);
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: const Text('Financial Config',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
       content: SizedBox(
-        width: 400,
+        width: dialogW,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

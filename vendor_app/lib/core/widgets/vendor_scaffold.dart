@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -161,10 +162,13 @@ class VendorScaffold extends ConsumerWidget {
               shape: const RoundedRectangleBorder(
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
               ),
-              builder: (ctx) => SizedBox(
-                height: MediaQuery.of(context).size.height * 0.85,
-                child: _VendorProfilePanel(
-                  onClose: () => Navigator.of(ctx).pop(),
+              builder: (ctx) => SafeArea(
+                top: false,
+                child: SizedBox(
+                  height: MediaQuery.sizeOf(context).height * 0.85,
+                  child: _VendorProfilePanel(
+                    onClose: () => Navigator.of(ctx).pop(),
+                  ),
                 ),
               ),
             );
@@ -277,12 +281,16 @@ class VendorScaffold extends ConsumerWidget {
     bool isTabPage,
   ) {
     final canGoBack = !isTabPage;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final drawerWidth = (screenWidth * 0.72).clamp(220.0, 272.0);
     return Scaffold(
       backgroundColor: AppColors.background,
       drawer: Builder(
         builder: (ctx) => Drawer(
-          width: 220,
+          width: drawerWidth,
+          backgroundColor: _sbBg,
           child: _VendorSidebarNav(
+            width: drawerWidth,
             tabs: _tabs,
             location: location,
             isProfilePanelOpen: false,
@@ -316,7 +324,16 @@ class VendorScaffold extends ConsumerWidget {
               builder: (_) => const VendorNotificationsPanelDialog(),
             ),
           ),
-          Expanded(child: child),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: SafeArea(
+                top: false,
+                child: child,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -334,6 +351,7 @@ const _sbAccent   = Color(0xFFFFFFFF); // active item accent (white)
 
 class _VendorSidebarNav extends StatelessWidget {
   const _VendorSidebarNav({
+    this.width = 220,
     required this.tabs,
     required this.location,
     required this.isProfilePanelOpen,
@@ -341,6 +359,7 @@ class _VendorSidebarNav extends StatelessWidget {
     required this.onNavigate,
   });
 
+  final double width;
   final List<_NavTab> tabs;
   final String location;
   final bool isProfilePanelOpen;
@@ -351,34 +370,36 @@ class _VendorSidebarNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 220,
+      width: width,
       color: _sbBg,
-      child: Column(
-        children: [
-          const _SidebarBrand(),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              children: [
-                for (final tab in tabs)
-                  _SidebarTile(
-                    tab: tab,
-                    isActive: tab.path == RoutePaths.profile
-                        ? isProfilePanelOpen
-                        : tab.path == RoutePaths.dashboard
-                            ? location == RoutePaths.dashboard
-                            : location.startsWith(tab.path),
-                    onTap: tab.path == RoutePaths.profile
-                        ? onProfileTap
-                        : () {
-                            onNavigate();
-                            context.go(tab.path);
-                          },
-                  ),
-              ],
+      child: SafeArea(
+        child: Column(
+          children: [
+            const _SidebarBrand(),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  for (final tab in tabs)
+                    _SidebarTile(
+                      tab: tab,
+                      isActive: tab.path == RoutePaths.profile
+                          ? isProfilePanelOpen
+                          : tab.path == RoutePaths.dashboard
+                              ? location == RoutePaths.dashboard
+                              : location.startsWith(tab.path),
+                      onTap: tab.path == RoutePaths.profile
+                          ? onProfileTap
+                          : () {
+                              onNavigate();
+                              context.go(tab.path);
+                            },
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -516,7 +537,7 @@ class _SidebarTileState extends State<_SidebarTile> {
   }
 }
 
-// ── Top header strip (desktop) ────────────────────────────────────────────────
+// ── Top header strip (responsive desktop & mobile) ────────────────────────────
 
 class _VendorTopHeader extends StatelessWidget {
   const _VendorTopHeader({
@@ -537,49 +558,77 @@ class _VendorTopHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 64,
-      padding: EdgeInsets.symmetric(
-        horizontal: (showHamburger || onBack != null) ? 8 : 24,
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final barHeight = isCompact ? kToolbarHeight : 64.0;
+    final hasLeading = onBack != null || showHamburger;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
       ),
-      decoration: const BoxDecoration(
+      child: Material(
         color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
-      ),
-      child: Row(
-        children: [
-          if (onBack != null) ...[
-            IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
-              onPressed: onBack,
-              color: AppColors.textPrimary,
-              tooltip: 'Back',
-            ),
-          ] else if (showHamburger)
-            Builder(
-              builder: (ctx) => IconButton(
-                icon: const Icon(Icons.menu_rounded),
-                color: AppColors.textPrimary,
-                tooltip: 'Open menu',
-                onPressed: () => Scaffold.of(ctx).openDrawer(),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(bottom: BorderSide(color: AppColors.border)),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: SizedBox(
+              height: barHeight,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: hasLeading ? (isCompact ? 4 : 8) : 24,
+                ),
+                child: Row(
+                  children: [
+                    if (onBack != null) ...[
+                      IconButton(
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          size: 18,
+                        ),
+                        onPressed: onBack,
+                        color: AppColors.textPrimary,
+                        tooltip: 'Back',
+                      ),
+                    ] else if (showHamburger)
+                      Builder(
+                        builder: (ctx) => IconButton(
+                          icon: const Icon(Icons.menu_rounded),
+                          color: AppColors.textPrimary,
+                          tooltip: 'Open menu',
+                          onPressed: () => Scaffold.of(ctx).openDrawer(),
+                        ),
+                      ),
+                    if (hasLeading) const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: isCompact ? 17 : 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ...?actions,
+                    SizedBox(width: isCompact ? 2 : 4),
+                    _NotificationBell(
+                      unreadCount: unreadCount,
+                      onTap: onNotifTap,
+                    ),
+                    SizedBox(width: isCompact ? 2 : 4),
+                  ],
+                ),
               ),
-            ),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-          ...?actions,
-          const SizedBox(width: 4),
-          _NotificationBell(unreadCount: unreadCount, onTap: onNotifTap),
-          const SizedBox(width: 4),
-        ],
+        ),
       ),
     );
   }

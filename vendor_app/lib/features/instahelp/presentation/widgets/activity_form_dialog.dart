@@ -176,6 +176,7 @@ class _VendorActivityFormDialogState extends State<VendorActivityFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
+    final isCompact = MediaQuery.sizeOf(context).width < 460;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -186,7 +187,7 @@ class _VendorActivityFormDialogState extends State<VendorActivityFormDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
+              padding: EdgeInsets.fromLTRB(isCompact ? 16 : 24, 16, 12, 16),
               decoration: BoxDecoration(
                 color: AppColors.primary,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -194,9 +195,11 @@ class _VendorActivityFormDialogState extends State<VendorActivityFormDialog> {
               child: Row(children: [
                 const Icon(Icons.layers_rounded, color: Colors.white, size: 20),
                 const SizedBox(width: 10),
-                Text(isEdit ? 'Edit Activity Group' : 'Add Activity Group',
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
-                const Spacer(),
+                Expanded(
+                  child: Text(isEdit ? 'Edit Activity Group' : 'Add Activity Group',
+                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis),
+                ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded, color: Colors.white70),
@@ -206,7 +209,7 @@ class _VendorActivityFormDialogState extends State<VendorActivityFormDialog> {
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(isCompact ? 16 : 24),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -304,24 +307,27 @@ class _VendorActivityFormDialogState extends State<VendorActivityFormDialog> {
               ),
             ),
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+              padding: EdgeInsets.fromLTRB(isCompact ? 16 : 24, 12, isCompact ? 16 : 24, 16),
               decoration: BoxDecoration(border: Border(top: BorderSide(color: AppColors.border))),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
                   OutlinedButton(
                     onPressed: _saving ? null : () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.symmetric(horizontal: isCompact ? 16 : 24, vertical: 12),
+                    ),
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
                   FilledButton(
                     onPressed: (_saving || !_hasChanges) ? null : _submit,
                     style: FilledButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         minimumSize: const Size(0, 44),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12)),
+                        padding: EdgeInsets.symmetric(horizontal: isCompact ? 18 : 28, vertical: 12)),
                     child: _saving
                         ? const SizedBox(width: 18, height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))

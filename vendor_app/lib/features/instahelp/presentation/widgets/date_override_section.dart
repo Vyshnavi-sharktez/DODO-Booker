@@ -97,6 +97,7 @@ class VendorDateOverrideSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final overridesAsync = ref.watch(vendorDateOverridesProvider(modeId));
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
 
     return Container(
       width: double.infinity,
@@ -109,31 +110,36 @@ class VendorDateOverrideSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+            padding: isCompact
+                ? const EdgeInsets.fromLTRB(14, 14, 12, 14)
+                : const EdgeInsets.fromLTRB(20, 16, 16, 16),
             child: Row(
               children: [
                 const Icon(Icons.event_busy_rounded,
                     size: 18, color: AppColors.primary),
                 const SizedBox(width: 8),
-                const Text(
-                  'Calendar Overrides',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                const Expanded(
+                  child: Text(
+                    'Calendar Overrides',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 FilledButton.icon(
                   onPressed: () => _openAdd(context, ref),
                   icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Add Override'),
+                  label: Text(isCompact ? 'Add' : 'Add Override'),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primary,
-                    minimumSize: const Size(0, 40),
+                    minimumSize: const Size(0, 38),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 10),
+                    padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 12 : 16, vertical: 8),
                     textStyle: const TextStyle(fontSize: 13),
                   ),
                 ),
@@ -154,7 +160,7 @@ class VendorDateOverrideSection extends ConsumerWidget {
             data: (overrides) {
               if (overrides.isEmpty) {
                 return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 36),
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 36),
                   child: Center(
                     child: Text(
                       'No overrides yet. Add one to block a date or change its hours.',
@@ -174,8 +180,8 @@ class VendorDateOverrideSection extends ConsumerWidget {
                 itemBuilder: (_, i) {
                   final o = overrides[i];
                   return Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 12),
+                    padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 14 : 20, vertical: 12),
                     child: Row(
                       children: [
                         Container(
@@ -372,12 +378,15 @@ class _DateOverrideDialogState extends State<_DateOverrideDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final dialogW = (screenW - 64).clamp(260.0, 400.0);
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(isEdit ? 'Edit Date Override' : 'Add Date Override',
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
       content: SizedBox(
-        width: 400,
+        width: dialogW,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -1,8 +1,10 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/nominatim_service.dart';
 import '../../../core/widgets/app_modal_dialog.dart';
 import '../../../core/widgets/location_picker_sheet.dart' show PickedLocation;
 import '../../../models/address_model.dart';
@@ -204,17 +206,66 @@ String _areaLabel(String label) {
   return first;
 }
 
-class _MobileHomeGreeting extends ConsumerWidget {
+class _MobileHomeGreeting extends ConsumerStatefulWidget {
   const _MobileHomeGreeting();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MobileHomeGreeting> createState() =>
+      _MobileHomeGreetingState();
+}
+
+class _MobileHomeGreetingState extends ConsumerState<_MobileHomeGreeting> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(selectedLocationProvider) == null) {
+        _hydrateLocationSilently();
+      }
+    });
+  }
+
+  /// For already-logged-in sessions that skipped onboarding before location
+  /// persistence existed, silently populate the header if GPS permission is
+  /// already granted.
+  Future<void> _hydrateLocationSilently() async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) return;
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.medium),
+      ).timeout(const Duration(seconds: 8));
+      String label = 'My Location';
+      try {
+        final addr = await NominatimService()
+            .reverseGeocode(pos.latitude, pos.longitude);
+        label = addr.formattedLabel ?? 'My Location';
+      } catch (_) {}
+      if (!mounted) return;
+      if (ref.read(selectedLocationProvider) == null) {
+        await ref.read(selectedLocationProvider.notifier).setLocation(
+              PickedLocation(
+                  lat: pos.latitude, lng: pos.longitude, label: label),
+            );
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isAuth = ref.watch(isAuthenticatedProvider);
     final points = ref.watch(customerLoyaltyProvider).whenOrNull(
           data: (l) => l.availablePoints,
         );
     final unread = ref.watch(unreadCountProvider);
     final loc = ref.watch(selectedLocationProvider);
+    final area = loc != null ? _areaLabel(loc.label) : 'Set location';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
@@ -228,12 +279,14 @@ class _MobileHomeGreeting extends ConsumerWidget {
                   context: context,
                   child: const AddressModal(),
                 );
-                if (addr != null) {
-                  ref.read(selectedLocationProvider.notifier).state = PickedLocation(
-                    lat: addr.latitude ?? 0,
-                    lng: addr.longitude ?? 0,
-                    label: addr.fullAddress,
-                  );
+                if (addr != null && mounted) {
+                  ref.read(selectedLocationProvider.notifier).setLocation(
+                        PickedLocation(
+                          lat: addr.latitude ?? 0,
+                          lng: addr.longitude ?? 0,
+                          label: addr.fullAddress,
+                        ),
+                      );
                 }
               },
               behavior: HitTestBehavior.opaque,
@@ -258,9 +311,7 @@ class _MobileHomeGreeting extends ConsumerWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                loc != null
-                                    ? _areaLabel(loc.label)
-                                    : 'Set location',
+                                area,
                                 style: GoogleFonts.inter(
                                   fontSize: 17,
                                   fontWeight: FontWeight.w700,
@@ -278,7 +329,7 @@ class _MobileHomeGreeting extends ConsumerWidget {
                             ),
                           ],
                         ),
-                        if (loc != null)
+                        if (loc != null && loc.label != area)
                           Text(
                             loc.label,
                             style: GoogleFonts.inter(

@@ -88,7 +88,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final vcsItemForCod = items
         .cast<CartItem?>()
         .firstWhere((i) => i!.isCustomService, orElse: () => null);
-    final vendorId = vcsItemForCod?.vendorId;
+    final vendorId = vcsItemForCod?.vendorId ?? _selectedPreferredVendorId;
     if (vendorId == null) {
       if (_liveVcsCodAllowed != true) {
         setState(() => _liveVcsCodAllowed = true);
@@ -449,26 +449,30 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
 
     // ── Payment method selection ─────────────────────────────────────────────
-    // For VCS carts, check vendor wallet before showing Cash option.
+    // For VCS or preferred-vendor carts, check vendor wallet before showing Cash option.
     final vcsItemForCod = items.cast<CartItem?>()
         .firstWhere((i) => i!.isCustomService, orElse: () => null);
+    final effectiveVendorIdForCod =
+        vcsItemForCod?.vendorId ?? _selectedPreferredVendorId;
     bool codAllowed = _liveVcsCodAllowed ?? true;
-    if (vcsItemForCod?.vendorId != null) {
+    if (effectiveVendorIdForCod != null) {
       try {
         final result = await Supabase.instance.client.rpc(
           'get_vendor_wallet_cod_allowed',
-          params: {'p_vendor_id': vcsItemForCod!.vendorId!},
+          params: {'p_vendor_id': effectiveVendorIdForCod},
         );
         if (!mounted) return;
         codAllowed = result as bool? ?? true;
         _liveVcsCodAllowed = codAllowed;
       } catch (_) {}
+    } else {
+      codAllowed = true;
     }
 
     final paymentMethod = await _selectPaymentMethod(
       isAmc: items.any((i) => i.isAmc),
       codAllowed: codAllowed,
-      vendorId: vcsItemForCod?.vendorId,
+      vendorId: effectiveVendorIdForCod,
     );
     debugPrint('[DODO][Razorpay][TRACE] payment selected: paymentMethod=$paymentMethod');
     if (!mounted || paymentMethod == null) {
@@ -1308,6 +1312,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               _selectedPreferredVendorId = vendorId;
               _preferredVendorFeeAmount = fee;
             });
+            _refreshVcsCodAllowed();
           },
         ),
         const SizedBox(height: 16),

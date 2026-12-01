@@ -77,17 +77,29 @@ class _VendorNotificationsPanelDialogState
   @override
   Widget build(BuildContext context) {
     final notificationsAsync = ref.watch(vendorNotificationsProvider);
+    final mq = MediaQuery.of(context);
+    final screenWidth = mq.size.width;
+    final screenHeight = mq.size.height;
+    final isCompact = screenWidth < 600;
+    final topOffset = mq.padding.top + (isCompact ? kToolbarHeight + 8 : 68.0);
+    final panelWidth = isCompact
+        ? (screenWidth - 24).clamp(260.0, 390.0)
+        : 390.0;
     final panelHeight =
-        (MediaQuery.sizeOf(context).height - 68 - 24).clamp(300.0, 520.0);
+        (screenHeight - topOffset - mq.padding.bottom - 16).clamp(260.0, 520.0);
 
     return Align(
       alignment: Alignment.topRight,
       child: Padding(
-        padding: const EdgeInsets.only(top: 68, right: 12),
+        padding: EdgeInsets.only(
+          top: topOffset,
+          left: isCompact ? 12 : 0,
+          right: 12,
+        ),
         child: Material(
           color: Colors.transparent,
           child: Container(
-            width: 390,
+            width: panelWidth,
             height: panelHeight,
             decoration: BoxDecoration(
               color: AppColors.surface,

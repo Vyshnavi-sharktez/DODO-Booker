@@ -376,16 +376,22 @@ class _DateItem extends StatelessWidget {
     return Expanded(
       child: Column(
         children: [
-          Text(
-            value,
-            style: TextStyle(
-              color: highlight ? const Color(0xFFFC8181) : Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TextStyle(
+                color: highlight ? const Color(0xFFFC8181) : Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(height: 3),
           Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                   color: Colors.white60, fontSize: 10)),
         ],
@@ -571,9 +577,15 @@ class _CatalogSubCard extends StatelessWidget {
                           const Icon(Icons.folder_outlined,
                               size: 11, color: AppColors.textHint),
                           const SizedBox(width: 3),
-                          Text(sub.catalogNodeName!,
+                          Expanded(
+                            child: Text(
+                              sub.catalogNodeName!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 11, color: AppColors.textHint)),
+                                  fontSize: 11, color: AppColors.textHint),
+                            ),
+                          ),
                         ],
                       ),
                     ],

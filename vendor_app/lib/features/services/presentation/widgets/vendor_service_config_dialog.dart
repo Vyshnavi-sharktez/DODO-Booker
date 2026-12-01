@@ -1550,7 +1550,11 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
 
   @override
   Widget build(BuildContext context) {
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
     return Dialog(
+      insetPadding: isCompact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 20)
+          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 600, maxHeight: 680),
@@ -2239,13 +2243,25 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
           const SizedBox(height: 12),
           _cfgLabel('Surge Type'),
           const SizedBox(height: 4),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'percentage', label: Text('Percentage (%)')),
-              ButtonSegment(value: 'fixed', label: Text('Fixed (₹)')),
-            ],
-            selected: {_surgeType},
-            onSelectionChanged: (s) => setState(() => _surgeType = s.first),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: 'percentage',
+                  label: Text('Percent (%)', overflow: TextOverflow.ellipsis),
+                ),
+                ButtonSegment(
+                  value: 'fixed',
+                  label: Text('Fixed (₹)', overflow: TextOverflow.ellipsis),
+                ),
+              ],
+              selected: {_surgeType},
+              onSelectionChanged: (s) => setState(() => _surgeType = s.first),
+            ),
           ),
           const SizedBox(height: 12),
           _cfgLabel(_surgeType == 'percentage' ? 'Surge Rate (%)' : 'Fixed Amount (₹)'),
@@ -3962,14 +3978,16 @@ class _AttrFormDialogState extends State<_AttrFormDialog> {
                     size: 20,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    isEdit ? 'Edit Entry' : 'Add Entry',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700),
+                  Expanded(
+                    child: Text(
+                      isEdit ? 'Edit Entry' : 'Add Entry',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  const Spacer(),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded,
@@ -3981,9 +3999,11 @@ class _AttrFormDialogState extends State<_AttrFormDialog> {
             ),
 
             // Form
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Form(
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(
+                    MediaQuery.sizeOf(context).width < 460 ? 16 : 24),
+                child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -4138,52 +4158,51 @@ class _AttrFormDialogState extends State<_AttrFormDialog> {
                 ),
               ),
             ),
+            ),
 
             // Footer
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+              padding: EdgeInsets.fromLTRB(
+                  MediaQuery.sizeOf(context).width < 460 ? 16 : 24,
+                  12,
+                  MediaQuery.sizeOf(context).width < 460 ? 16 : 24,
+                  16),
               decoration: const BoxDecoration(
                 border: Border(
                     top: BorderSide(color: AppColors.border)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
-                  SizedBox(
-                    width: 125,
-                    height: 44,
-                    child: OutlinedButton(
-                      onPressed:
-                          _saving ? null : () => Navigator.of(context).pop(),
-                      style: OutlinedButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        minimumSize: Size.zero,
-                        fixedSize: const Size(125, 44),
-                      ),
-                      child: const Text('Cancel'),
+                  OutlinedButton(
+                    onPressed:
+                        _saving ? null : () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(0, 44),
                     ),
+                    child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 125,
-                    height: 44,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _submit,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        minimumSize: Size.zero,
-                      ),
-                      child: _saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : Text(isEdit ? 'Save Changes' : 'Add Entry'),
+                  FilledButton(
+                    onPressed: _saving ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(0, 44),
                     ),
+                    child: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white))
+                        : Text(isEdit ? 'Save Changes' : 'Add Entry'),
                   ),
                 ],
               ),
@@ -4408,14 +4427,16 @@ class _AddonFormDialogState extends State<_AddonFormDialog> {
                     size: 20,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    isEdit ? 'Edit Add-on' : 'Add Add-on',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700),
+                  Expanded(
+                    child: Text(
+                      isEdit ? 'Edit Add-on' : 'Add Add-on',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  const Spacer(),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded, color: Colors.white70),
@@ -4424,100 +4445,105 @@ class _AddonFormDialogState extends State<_AddonFormDialog> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFormField(
-                      controller: _name,
-                      decoration:
-                          _inputDeco('e.g. Deep Clean').copyWith(labelText: 'Name *'),
-                      textCapitalization: TextCapitalization.words,
-                      validator: (v) =>
-                          v == null || v.trim().isEmpty ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _description,
-                      maxLines: 2,
-                      decoration: _inputDeco('Optional description').copyWith(
-                        labelText: 'Description',
-                        alignLabelWithHint: true,
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.all(
+                    MediaQuery.sizeOf(context).width < 460 ? 16 : 24),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextFormField(
+                        controller: _name,
+                        decoration:
+                            _inputDeco('e.g. Deep Clean').copyWith(labelText: 'Name *'),
+                        textCapitalization: TextCapitalization.words,
+                        validator: (v) =>
+                            v == null || v.trim().isEmpty ? 'Required' : null,
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _price,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d*\.?\d{0,2}')),
-                      ],
-                      decoration: _inputDeco('e.g. 500').copyWith(
-                        labelText: 'Price (₹) *',
-                        prefixText: '₹ ',
-                      ),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) return 'Required';
-                        if (double.tryParse(v.trim()) == null) {
-                          return 'Enter a valid number';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 20),
-                    const Text(
-                      'DISCOUNT (OPTIONAL)',
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary,
-                          letterSpacing: 0.8),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          height: 44,
-                          child: ToggleButtons(
-                            isSelected: [
-                              _discountType == 'none',
-                              _discountType == 'percentage',
-                              _discountType == 'fixed',
-                            ],
-                            onPressed: (i) => setState(() => _discountType =
-                                i == 0 ? 'none' : i == 1 ? 'percentage' : 'fixed'),
-                            borderRadius: BorderRadius.circular(8),
-                            selectedColor: Colors.white,
-                            fillColor: AppColors.primary,
-                            textStyle: const TextStyle(fontSize: 12),
-                            constraints: const BoxConstraints(
-                                minWidth: 48, minHeight: 44, maxHeight: 44),
-                            children: const [
-                              Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 8),
-                                child: Text('None'),
-                              ),
-                              Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 8),
-                                child: Text('%'),
-                              ),
-                              Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 8),
-                                child: Text('₹'),
-                              ),
-                            ],
-                          ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _description,
+                        maxLines: 2,
+                        decoration: _inputDeco('Optional description').copyWith(
+                          labelText: 'Description',
+                          alignLabelWithHint: true,
                         ),
-                        if (_discountType != 'none') ...[
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: SizedBox(
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _price,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d{0,2}')),
+                        ],
+                        decoration: _inputDeco('e.g. 500').copyWith(
+                          labelText: 'Price (₹) *',
+                          prefixText: '₹ ',
+                        ),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Required';
+                          if (double.tryParse(v.trim()) == null) {
+                            return 'Enter a valid number';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'DISCOUNT (OPTIONAL)',
+                        style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textSecondary,
+                            letterSpacing: 0.8),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SizedBox(
+                            height: 44,
+                            child: ToggleButtons(
+                              isSelected: [
+                                _discountType == 'none',
+                                _discountType == 'percentage',
+                                _discountType == 'fixed',
+                              ],
+                              onPressed: (i) => setState(() => _discountType =
+                                  i == 0 ? 'none' : i == 1 ? 'percentage' : 'fixed'),
+                              borderRadius: BorderRadius.circular(8),
+                              selectedColor: Colors.white,
+                              fillColor: AppColors.primary,
+                              textStyle: const TextStyle(fontSize: 12),
+                              constraints: const BoxConstraints(
+                                  minWidth: 48, minHeight: 44, maxHeight: 44),
+                              children: const [
+                                Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text('None'),
+                                ),
+                                Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text('%'),
+                                ),
+                                Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text('₹'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_discountType != 'none')
+                            SizedBox(
+                              width: MediaQuery.sizeOf(context).width < 460
+                                  ? double.infinity
+                                  : 180,
                               height: 44,
                               child: TextFormField(
                                 controller: _discountValue,
@@ -4540,57 +4566,54 @@ class _AddonFormDialogState extends State<_AddonFormDialog> {
                                 ),
                               ),
                             ),
-                          ),
                         ],
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+              padding: EdgeInsets.fromLTRB(
+                  MediaQuery.sizeOf(context).width < 460 ? 16 : 24,
+                  12,
+                  MediaQuery.sizeOf(context).width < 460 ? 16 : 24,
+                  16),
               decoration: const BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.border)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
-                  SizedBox(
-                    width: 125,
-                    height: 44,
-                    child: OutlinedButton(
-                      onPressed:
-                          _saving ? null : () => Navigator.of(context).pop(),
-                      style: OutlinedButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        minimumSize: Size.zero,
-                        fixedSize: const Size(125, 44),
-                      ),
-                      child: const Text('Cancel'),
+                  OutlinedButton(
+                    onPressed:
+                        _saving ? null : () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(0, 44),
                     ),
+                    child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 125,
-                    height: 44,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _submit,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        minimumSize: Size.zero,
-                      ),
-                      child: _saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : Text(isEdit ? 'Save Changes' : 'Add Add-on'),
+                  FilledButton(
+                    onPressed: _saving ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(0, 44),
                     ),
+                    child: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white))
+                        : Text(isEdit ? 'Save Changes' : 'Add Add-on'),
                   ),
                 ],
               ),

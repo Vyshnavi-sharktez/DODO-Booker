@@ -95,6 +95,7 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
 
   Future<void> _cloneNodes({
     required String vendorCatName,
+    String? rootImageUrl,
     required List<CatalogNode> nodes,
     required Set<String> clonedIds,
     bool isBulk = false,
@@ -196,8 +197,21 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
       final VendorCategoryModel? existingCat = categories
           .where((c) => c.name.toLowerCase() == vendorCatName.toLowerCase())
           .firstOrNull;
-      final categoryId = existingCat?.id ??
-          await ds.findOrCreateVendorCategory(user.id, vendorCatName);
+      final normalizedRootImage =
+          (rootImageUrl != null && rootImageUrl.trim().isNotEmpty)
+              ? rootImageUrl.trim()
+              : null;
+      final needsIconBackfill = existingCat != null &&
+          (existingCat.iconUrl == null ||
+              existingCat.iconUrl!.trim().isEmpty) &&
+          normalizedRootImage != null;
+      final categoryId = (existingCat != null && !needsIconBackfill)
+          ? existingCat.id
+          : await ds.findOrCreateVendorCategory(
+              user.id,
+              vendorCatName,
+              iconUrl: normalizedRootImage,
+            );
 
       await Future.wait(
         toAdd.map((n) =>
@@ -434,51 +448,42 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
             // Header
             Container(
               color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(20, 10, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Available Services',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 240,
-                    height: 36,
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (v) => setState(() => _query = v),
-                      decoration: InputDecoration(
-                        hintText: 'Search services...',
-                        prefixIcon: const Icon(Icons.search_rounded,
-                            size: 17, color: AppColors.textHint),
-                        suffixIcon: _query.isNotEmpty
-                            ? GestureDetector(
-                                onTap: () {
-                                  _searchCtrl.clear();
-                                  setState(() => _query = '');
-                                },
-                                child: const Icon(Icons.close_rounded,
-                                    size: 15, color: AppColors.textHint),
-                              )
-                            : null,
-                        isDense: true,
-                        contentPadding:
-                            const EdgeInsets.symmetric(vertical: 8),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide:
-                              const BorderSide(color: AppColors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide:
-                              const BorderSide(color: AppColors.border),
+                  Expanded(
+                    child: SizedBox(
+                      height: 36,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: 'Search services...',
+                          prefixIcon: const Icon(Icons.search_rounded,
+                              size: 17, color: AppColors.textHint),
+                          suffixIcon: _query.isNotEmpty
+                              ? GestureDetector(
+                                  onTap: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  child: const Icon(Icons.close_rounded,
+                                      size: 15, color: AppColors.textHint),
+                                )
+                              : null,
+                          isDense: true,
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 8),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide:
+                                const BorderSide(color: AppColors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide:
+                                const BorderSide(color: AppColors.border),
+                          ),
                         ),
                       ),
                     ),
@@ -519,13 +524,18 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
     );
   }
 
-  /// Traverses parent chain to find the root node name for [nodeId].
-  static String _rootNameOf(String nodeId, Map<String, CatalogNode> nodeMap) {
+  /// Traverses parent chain to find the root node for [nodeId].
+  static CatalogNode? _rootNodeOf(
+      String nodeId, Map<String, CatalogNode> nodeMap) {
     var current = nodeMap[nodeId];
-    while (current?.parentId != null) {
-      current = nodeMap[current!.parentId!];
+    var steps = 0;
+    while (current?.parentId != null && steps < 20) {
+      final parent = nodeMap[current!.parentId!];
+      if (parent == null) break;
+      current = parent;
+      steps++;
     }
-    return current?.name ?? '';
+    return current;
   }
 
   Widget _buildBody(
@@ -536,6 +546,7 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
     Map<String, VendorCategoryModel> vendorCatMap,
     ScrollController scrollCtrl,
   ) {
+    final nodeMap = {for (final n in allNodes) n.id: n};
     final childrenMap = <String?, List<CatalogNode>>{};
     for (final n in allNodes) {
       childrenMap.putIfAbsent(n.parentId, () => []).add(n);
@@ -552,6 +563,7 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
       );
     }
     return _buildTreeBody(
+      nodeMap,
       childrenMap,
       clonedIds,
       pendingRemovalIds,
@@ -600,9 +612,10 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
         final isPendingRemoval = pendingRemovalIds.contains(node.id);
         final isPendingAddition = pendingAdditionIds.contains(node.id);
         final isCloning = _cloningIds.contains(node.id);
-        // Always use the root category name so cloned services land under their
-        // correct root rather than creating spurious single-service categories.
-        final rootName = _rootNameOf(node.id, nodeMap);
+        // Always use the root category name & image so cloned services land
+        // under their correct root with its DODO catalog image.
+        final rootNode = _rootNodeOf(node.id, nodeMap);
+        final rootName = rootNode?.name ?? '';
         return _ServiceNodeTile(
           node: node,
           isCloned: isCloned,
@@ -613,6 +626,7 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
               ? null
               : () => _cloneNodes(
                     vendorCatName: rootName.isNotEmpty ? rootName : node.name,
+                    rootImageUrl: rootNode?.imageUrl,
                     nodes: [node],
                     clonedIds: clonedIds,
                   ),
@@ -624,6 +638,7 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
   // ── Tree navigation mode ────────────────────────────────────────────────────
 
   Widget _buildTreeBody(
+    Map<String, CatalogNode> nodeMap,
     Map<String?, List<CatalogNode>> childrenMap,
     Set<String> clonedIds,
     Set<String> pendingRemovalIds,
@@ -651,7 +666,9 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
       }
     }
 
-    // Vendor category used for cloning: root category name from breadcrumb.
+    // Vendor category used for cloning: root category node from breadcrumb.
+    final rootNode =
+        _navStack.isNotEmpty ? nodeMap[_navStack.first.id] : null;
     final rootCatName =
         _navStack.isNotEmpty ? _navStack.first.name : null;
     final isAtRoot = _navStack.isEmpty;
@@ -700,6 +717,8 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
                         ? null
                         : () => _cloneNodes(
                               vendorCatName: rootCatName ?? cat.name,
+                              rootImageUrl:
+                                  isAtRoot ? cat.imageUrl : rootNode?.imageUrl,
                               nodes: desc,
                               clonedIds: clonedIds,
                               isBulk: true,
@@ -748,6 +767,8 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
                     ? null
                     : () => _cloneNodes(
                           vendorCatName: rootCatName ?? svc.name,
+                          rootImageUrl:
+                              isAtRoot ? svc.imageUrl : rootNode?.imageUrl,
                           nodes: [svc],
                           clonedIds: clonedIds,
                         ),
