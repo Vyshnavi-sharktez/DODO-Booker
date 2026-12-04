@@ -52,7 +52,6 @@ import '../services/app_branding_provider.dart';
 ///   loyalty_settings / catalog_node_configs  → _invalidateConfig()  [debounced]
 ///   banners                                  → homeBannersProvider
 ///   coupons                                  → activeCouponsProvider
-///   landing_page_sections                    → landingPageSectionsProvider
 ///   notifications (broadcast, user_type=customer) → notificationsProvider
 ///   amc_contracts                            → processedBookingsProvider + amcContractProvider + allAmcContractsProvider
 ///   amc_scheduling_requests                  → pendingAmcRequestProvider + amcContractProvider
@@ -237,13 +236,6 @@ class CustomerRealtimeSync {
           schema: 'public',
           table: 'cancellation_policy_slabs',
           callback: (_) => _debouncedInvalidateConfig(),
-        )
-        // ── Landing page CMS publish events ──────────────────────────────────
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'landing_page_sections',
-          callback: (_) => _ref.invalidate(landingPageSectionsProvider),
         )
         // ── Home banners ─────────────────────────────────────────────────────
         .onPostgresChanges(

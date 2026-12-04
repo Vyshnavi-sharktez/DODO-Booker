@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "793067837126",
-    "project_id": "dodo-booker-10507",
-    "storage_bucket": "dodo-booker-10507.firebasestorage.app"
+    "project_number": "245428028738",
+    "project_id": "dodo-booker-5b1ec",
+    "storage_bucket": "dodo-booker-5b1ec.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:793067837126:android:89f271bdd57889919f29c7",
+        "mobilesdk_app_id": "1:245428028738:android:677d8a8396710d785974db",
         "android_client_info": {
-          "package_name": "com.dodobookerapp.customer"
+          "package_name": "com.dodobooker.customer"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAB9CfDeL5skfhYhI2InWUk3a-rosw7UL8"
+          "current_key": "AIzaSyCYY4YpHLGcFSQp5W2M27H_0LMinEtJBAw"
         }
       ],
       "services": {
@@ -26,7 +26,26 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:793067837126:android:ad338beae9d210ed9f29c7",
+        "mobilesdk_app_id": "1:245428028738:android:627c5046532f32ec5974db",
+        "android_client_info": {
+          "package_name": "com.dodobooker.vendor"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCYY4YpHLGcFSQp5W2M27H_0LMinEtJBAw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:245428028738:android:26081cedfd61a8aa5974db",
         "android_client_info": {
           "package_name": "com.dodobookerapp.vendor"
         }
@@ -34,7 +53,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAB9CfDeL5skfhYhI2InWUk3a-rosw7UL8"
+          "current_key": "AIzaSyCYY4YpHLGcFSQp5W2M27H_0LMinEtJBAw"
         }
       ],
       "services": {

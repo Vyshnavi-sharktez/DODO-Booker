@@ -3,29 +3,26 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/landing_page_section.dart';
 import '../../../core/config/supabase_config.dart';
 
-/// Fetches the published + enabled landing-page sections ordered by display_order.
-/// Falls back to [_kDefaultSections] when Supabase is unavailable or the table
-/// has not been seeded yet, so the home screen always renders correctly.
+/// Streams the published + enabled landing-page sections ordered by display_order.
+/// Updates automatically when the admin publishes changes via the CMS — no manual
+/// refresh needed. Falls back to [_kDefaultSections] when the table is empty.
 final landingPageSectionsProvider =
-    FutureProvider<List<LandingPageSection>>((ref) async {
-  if (SupabaseConfig.supabaseUrl.isEmpty) return _kDefaultSections;
-
-  try {
-    final data = await Supabase.instance.client
-        .from('landing_page_sections')
-        .select()
-        .eq('is_published', true)
-        .eq('is_enabled', true)
-        .order('display_order', ascending: true);
-
-    final sections = (data as List)
-        .map((e) => LandingPageSection.fromMap(e as Map<String, dynamic>))
-        .toList();
-
-    return sections.isEmpty ? _kDefaultSections : sections;
-  } catch (_) {
-    return _kDefaultSections;
+    StreamProvider<List<LandingPageSection>>((ref) {
+  if (SupabaseConfig.supabaseUrl.isEmpty) {
+    return Stream.value(_kDefaultSections);
   }
+
+  return Supabase.instance.client
+      .from('landing_page_sections')
+      .stream(primaryKey: ['id'])
+      .order('display_order', ascending: true)
+      .map((data) {
+        final sections = data
+            .where((e) => e['is_published'] == true && e['is_enabled'] == true)
+            .map((e) => LandingPageSection.fromMap(e as Map<String, dynamic>))
+            .toList();
+        return sections.isEmpty ? _kDefaultSections : sections;
+      });
 });
 
 // Mirrors the migration seed so the home screen works without Supabase.
