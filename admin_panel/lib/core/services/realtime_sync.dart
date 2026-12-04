@@ -20,6 +20,9 @@ import '../../features/vendors/application/providers/vendor_detail_providers.dar
 import '../../features/vendors/application/providers/vendors_providers.dart';
 import '../../features/warranties/application/warranties_providers.dart';
 import '../../features/global_scheduling/application/scheduling_providers.dart';
+import '../../features/instahelp/application/providers/instahelp_providers.dart';
+import '../../features/cancellation_policy/application/providers/cancellation_policy_providers.dart';
+import '../../features/bookings/application/providers/restore_bin_providers.dart';
 
 /// Manages Supabase Realtime subscriptions for the admin panel.
 ///
@@ -54,6 +57,7 @@ import '../../features/global_scheduling/application/scheduling_providers.dart';
 ///                                   + subscriptionDashboardProvider.invalidate()
 ///   wallet_transactions           → vendorWalletInfoProvider(vendorId).invalidate()
 ///                                   + vendorWalletTransactionsProvider(vendorId).invalidate()
+///   deleted_bookings              → deletedBookingsNotifierProvider.refresh()
 class AdminRealtimeSync {
   final Ref _ref;
   final SupabaseClient _client;
@@ -354,6 +358,63 @@ class AdminRealtimeSync {
           table: 'catalog_node_configs',
           callback: (_) => _refreshScheduling(),
         )
+        // ── InstaHelp configuration tables ────────────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_modes',
+          callback: (_) => _refreshInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_durations',
+          callback: (_) => _refreshInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_slot_config',
+          callback: (_) => _refreshInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_date_overrides',
+          callback: (_) => _refreshInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_included_activities',
+          callback: (_) => _refreshInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_excluded_activities',
+          callback: (_) => _refreshInstaHelp(),
+        )
+        // ── Cancellation fee policies ─────────────────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'cancellation_policies',
+          callback: (_) => _refreshCancellationPolicies(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'cancellation_policy_slabs',
+          callback: (_) => _refreshCancellationPolicies(),
+        )
+        // ── Restore Bin (deleted_bookings archive) ────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'deleted_bookings',
+          callback: (_) => _refreshRestoreBin(),
+        )
         // ── Vendor subscriptions (purchase / status change / expiry) ──────────
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -481,6 +542,26 @@ class AdminRealtimeSync {
   void _refreshScheduling() {
     debugPrint('[DODO][AdminSync] scheduling change → bump schedulingRefreshProvider');
     _ref.read(schedulingRefreshProvider.notifier).state++;
+  }
+
+  void _refreshInstaHelp() {
+    debugPrint('[DODO][AdminSync] instahelp table change → invalidating instahelp providers');
+    _ref.invalidate(instaHelpModesProvider);
+    _ref.invalidate(instaHelpDurationsProvider);
+    _ref.invalidate(instaHelpActivitiesProvider);
+    _ref.invalidate(instaHelpSlotConfigProvider);
+    _ref.invalidate(instaHelpDateOverridesProvider);
+    _ref.invalidate(instaHelpFinancialConfigProvider);
+  }
+
+  void _refreshCancellationPolicies() {
+    debugPrint('[DODO][AdminSync] cancellation_policies change → invalidating cancellationPoliciesProvider');
+    _ref.invalidate(cancellationPoliciesProvider);
+  }
+
+  void _refreshRestoreBin() {
+    debugPrint('[DODO][AdminSync] deleted_bookings event → refresh restore bin');
+    _ref.read(deletedBookingsNotifierProvider.notifier).refresh();
   }
 
   void _refreshVendorSubscriptions() {

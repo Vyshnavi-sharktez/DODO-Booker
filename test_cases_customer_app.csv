@@ -1,0 +1,95 @@
+ID,Module,Test Case,Steps,Expected Result,Pass/Fail,Reason (if Fail)
+1,Authentication,Login with valid phone number,"1. Open customer app
+2. Enter valid phone number
+3. Click Get OTP",OTP sent and OTP screen shown,,
+2,Authentication,Enter correct OTP,"1. Enter the received OTP
+2. Click Submit",User logged in and redirected to home,,
+3,Authentication,Enter wrong OTP,"1. Enter incorrect OTP
+2. Click Submit",Error message shown and OTP rejected,,
+4,Authentication,Resend OTP,"1. On OTP screen click Resend OTP",New OTP sent and countdown resets,,
+5,Home,Home screen loads,"1. Login successfully",Home screen with categories and banners visible,,
+6,Home,Categories displayed on home,"1. Open home screen",Service categories listed correctly,,
+7,Home,Banners displayed,"1. Open home screen",Promotional banners shown and tappable,,
+8,Catalog,Browse categories,"1. Tap a category on home screen",Subcategories for that category shown,,
+9,Catalog,Browse subcategories,"1. Tap a subcategory",Services under that subcategory shown,,
+10,Catalog,View service details,"1. Tap a service",Service detail with price description and addons shown,,
+11,Catalog,Search for a service,"1. Tap search icon
+2. Type service name",Matching services shown in results,,
+12,Catalog,Search with no results,"1. Tap search icon
+2. Type a term that does not exist",No results message shown,,
+13,Vendor Discovery,View vendor list for a service,"1. Select a service
+2. View available vendors",Vendors offering that service listed with ratings,,
+14,Vendor Discovery,View vendor detail,"1. Tap on a vendor",Vendor profile with services and pricing shown,,
+15,Vendor Discovery,InstaHelp vendor list,"1. Navigate to InstaHelp section",Available InstaHelp vendors shown,,
+16,Cart,Add service to cart,"1. Open a service detail
+2. Tap Add to Cart",Service added and cart count updates,,
+17,Cart,Remove service from cart,"1. Open cart
+2. Tap remove on an item",Item removed and cart total updates,,
+18,Cart,Apply valid coupon,"1. On cart or checkout enter a valid coupon code",Discount applied and shown in total,,
+19,Cart,Apply invalid coupon,"1. Enter an invalid or expired coupon code",Error message shown and no discount applied,,
+20,Cart,Apply loyalty points,"1. At checkout toggle Apply Loyalty Points",Points applied and total reduced,,
+21,Checkout,Select delivery address,"1. At checkout select an existing address",Address confirmed for booking,,
+22,Checkout,Add new address at checkout,"1. Click Add New Address
+2. Fill details
+3. Click Save",New address saved and selected,,
+23,Checkout,Select date and time slot,"1. Choose an available date
+2. Select an available time slot",Slot selected and shown in summary,,
+24,Checkout,Select unavailable time slot,"1. Try to tap a blocked or unavailable slot",Slot not selectable and grayed out,,
+25,Checkout,Place booking with COD,"1. Select Cash on Delivery
+2. Click Confirm Order",Booking placed and confirmation screen shown,,
+26,Checkout,Place booking with online payment,"1. Select online payment
+2. Complete Razorpay flow",Payment successful and booking confirmed,,
+27,Checkout,Payment failure handling,"1. Start Razorpay payment
+2. Fail or dismiss payment",Orphan booking cancelled and failure message shown,,
+28,Checkout,Minimum order amount validation,"1. Add items below minimum order amount
+2. Try to proceed to checkout",Error shown with minimum order amount message,,
+29,Bookings,View my bookings,"1. Navigate to My Bookings",All bookings listed with status,,
+30,Bookings,View booking details,"1. Tap on a booking",Full booking details shown,,
+31,Bookings,Cancel a booking,"1. Open a booking
+2. Click Cancel
+3. Confirm",Booking cancelled and cancellation fee shown if applicable,,
+32,Bookings,View AMC contract,"1. Open an AMC booking in My Bookings",AMC contract card shown with visits summary,,
+33,Bookings,View AMC contract history,"1. Tap View History on AMC contract card",All visits and sessions listed,,
+34,Address,Add new address,"1. Go to Addresses
+2. Click Add
+3. Fill details
+4. Click Save",Address saved in list,,
+35,Address,Edit address,"1. Tap edit on an address
+2. Update details
+3. Click Save",Changes saved,,
+36,Address,Delete address,"1. Tap delete on address
+2. Confirm",Address removed,,
+37,Address,Pick location on map,"1. Click Pick on Map
+2. Select location on map",Coordinates and address auto-filled,,
+38,Address,PIN code lookup,"1. Enter a valid PIN code in address form",Area and city auto-filled,,
+39,Profile,View profile,"1. Navigate to Profile",User info displayed correctly,,
+40,Profile,Edit profile,"1. Click Edit
+2. Update name or details
+3. Click Save",Profile updated,,
+41,Notifications,View notifications,"1. Navigate to Notifications",All notifications listed,,
+42,Notifications,Mark notification as read,"1. Tap on a notification",Notification marked as read,,
+43,Notifications,Mark notification as unread,"1. Long press or use toggle to mark unread",Notification marked as unread,,
+44,Notifications,Delete notification,"1. Swipe or tap delete on a notification
+2. Confirm",Notification removed,,
+45,Support,Open support chat,"1. Navigate to Support or Help
+2. Open chat",Chat screen opens with message history,,
+46,Support,Send message in support chat,"1. Type a message
+2. Click Send",Message sent and shown in chat,,
+47,Refunds,Submit refund request,"1. Navigate to Refunds
+2. Select a booking
+3. Fill in reason
+4. Click Submit",Refund request submitted successfully,,
+48,Refunds,View refund request status,"1. Navigate to Refund Queries",All refund requests listed with current status,,
+49,Loyalty,View loyalty points,"1. Navigate to Loyalty",Point balance and history shown,,
+50,Warranty,View warranties,"1. Navigate to My Warranties",Active warranties listed,,
+51,Warranty,View warranty details,"1. Tap on a warranty",Warranty details and coverage shown,,
+52,AMC Plans,Browse AMC plans,"1. Navigate to AMC Plans",Available plans listed with pricing and features,,
+53,AMC Plans,Subscribe to AMC plan,"1. Select a plan
+2. Proceed to payment
+3. Complete payment",Subscription activated and confirmed,,
+54,Settings,Change appearance/theme,"1. Navigate to Appearance
+2. Toggle theme",Theme changes applied,,
+55,Settings,View privacy policy,"1. Navigate to Privacy Policy",Policy text shown correctly,,
+56,Settings,View about page,"1. Navigate to About",App version and info shown,,
+57,Logout,Logout from app,"1. Navigate to Profile or Settings
+2. Click Logout",User logged out and redirected to login screen,,

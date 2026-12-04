@@ -1856,11 +1856,13 @@ class _MyServicesWideState extends ConsumerState<_MyServicesWide> {
               // ── 1: Custom Services ────────────────────────────────────────
               vendorId.isEmpty
                   ? const SizedBox.shrink()
-                  : !hasActiveSub
+                  : !hasActiveSub && customServices.isEmpty
                       ? const _VcsSubscriptionGate()
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (!hasActiveSub)
+                              const _VcsAdminManagedBanner(),
                             _VcsUsageBanner(
                               vendorId: vendorId,
                               limit: serviceLimit,
@@ -2892,11 +2894,13 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
               // ── 1: Custom Services ────────────────────────────────────
               vendorId.isEmpty
                   ? const SizedBox.shrink()
-                  : !hasActiveSub
+                  : !hasActiveSub && customServices.isEmpty
                       ? const _VcsSubscriptionGate()
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (!hasActiveSub)
+                              const _VcsAdminManagedBanner(),
                             _VcsUsageBanner(
                               vendorId: vendorId,
                               limit: serviceLimit,
@@ -3822,23 +3826,26 @@ class _CustomServiceRowState extends ConsumerState<_CustomServiceRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  s.serviceName,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textPrimary,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        s.serviceName,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (pending) ...[
+                      const SizedBox(width: 6),
+                      const _PendingBadge(),
+                    ],
+                  ],
                 ),
-                if (pending) ...[
-                  const SizedBox(height: 3),
-                  const Text(
-                    'Pending admin review',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.textHint),
-                  ),
-                ],
               ],
             ),
           ),
@@ -4362,15 +4369,25 @@ class _CustomServiceNarrowCardState
     final infoColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          s.serviceName,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-          ),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                s.serviceName,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (pending) ...[
+              const SizedBox(width: 6),
+              const _PendingBadge(),
+            ],
+          ],
         ),
         const SizedBox(height: 2),
         Text(
@@ -4381,13 +4398,6 @@ class _CustomServiceNarrowCardState
             color: AppColors.textPrimary,
           ),
         ),
-        if (pending) ...[
-          const SizedBox(height: 2),
-          const Text(
-            'Pending admin review',
-            style: TextStyle(fontSize: 11.5, color: AppColors.textHint),
-          ),
-        ],
       ],
     );
 
@@ -9152,6 +9162,32 @@ class _SvcActionBtn extends StatelessWidget {
   }
 }
 
+// ── Pending approval badge ────────────────────────────────────────────────────
+
+class _PendingBadge extends StatelessWidget {
+  const _PendingBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF3CD),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: const Color(0xFFFFC107)),
+      ),
+      child: const Text(
+        'Pending',
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF856404),
+        ),
+      ),
+    );
+  }
+}
+
 // ── Custom Services — usage banner ────────────────────────────────────────────
 
 class _VcsUsageBanner extends ConsumerWidget {
@@ -9223,6 +9259,38 @@ class _VcsUsageBanner extends ConsumerWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Admin-managed services banner (no sub, but admin added services) ──────────
+
+class _VcsAdminManagedBanner extends StatelessWidget {
+  const _VcsAdminManagedBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF3E0),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE65100).withValues(alpha: 0.4)),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.admin_panel_settings_outlined,
+              size: 16, color: Color(0xFFE65100)),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'These services were added by admin. Subscribe to create and manage your own services.',
+              style: TextStyle(fontSize: 12, color: Color(0xFFE65100)),
+            ),
+          ),
         ],
       ),
     );

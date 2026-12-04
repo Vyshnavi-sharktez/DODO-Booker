@@ -19,6 +19,7 @@ import '../../features/tax/providers/tax_provider.dart';
 import '../../features/support/services/support_chat_providers.dart';
 import '../../features/vendor_catalog/providers/vcs_providers.dart';
 import '../../features/warranties/services/warranty_providers.dart';
+import '../../features/instahelp/providers/instahelp_providers.dart';
 import '../services/app_branding_provider.dart';
 
 /// Manages all Supabase Realtime subscriptions for the customer app.
@@ -74,6 +75,7 @@ class CustomerRealtimeSync {
   RealtimeChannel? _notifChannel;
   Timer? _catalogDebounce;
   Timer? _configDebounce;
+  Timer? _instaHelpDebounce;
 
   // Guard: only recreate personal channel when customer ID actually changes.
   String? _activeNotifCustomerId;
@@ -190,6 +192,50 @@ class CustomerRealtimeSync {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'slot_locks',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        // ── InstaHelp configuration tables ───────────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_durations',
+          callback: (_) => _debouncedInvalidateInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_slot_config',
+          callback: (_) => _debouncedInvalidateInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_date_overrides',
+          callback: (_) => _debouncedInvalidateInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_included_activities',
+          callback: (_) => _debouncedInvalidateInstaHelp(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_excluded_activities',
+          callback: (_) => _debouncedInvalidateInstaHelp(),
+        )
+        // ── Cancellation fee config ───────────────────────────────────────────
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'cancellation_policies',
+          callback: (_) => _debouncedInvalidateConfig(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'cancellation_policy_slabs',
           callback: (_) => _debouncedInvalidateConfig(),
         )
         // ── Landing page CMS publish events ──────────────────────────────────
@@ -474,6 +520,19 @@ class CustomerRealtimeSync {
     _configDebounce = Timer(const Duration(milliseconds: 300), _invalidateConfig);
   }
 
+  void _debouncedInvalidateInstaHelp() {
+    _instaHelpDebounce?.cancel();
+    _instaHelpDebounce = Timer(const Duration(milliseconds: 300), _invalidateInstaHelp);
+  }
+
+  void _invalidateInstaHelp() {
+    _ref.invalidate(instaHelpDurationsProvider);
+    _ref.invalidate(instaHelpSlotsProvider);
+    _ref.invalidate(instaHelpDateAvailabilityProvider);
+    _ref.invalidate(instaHelpActivitiesProvider);
+    _ref.invalidate(instaHelpInstantAvailabilityProvider);
+  }
+
   void _invalidateCatalog() {
     _ref.invalidate(rootCatalogNodesProvider);
     _ref.invalidate(catalogNodeChildrenProvider);
@@ -542,6 +601,7 @@ class CustomerRealtimeSync {
   void dispose() {
     _catalogDebounce?.cancel();
     _configDebounce?.cancel();
+    _instaHelpDebounce?.cancel();
     if (_channel != null) _client.removeChannel(_channel!);
     if (_notifChannel != null) _client.removeChannel(_notifChannel!);
   }

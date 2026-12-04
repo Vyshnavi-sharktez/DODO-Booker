@@ -19,11 +19,12 @@ class VendorInstaHelpRequestsNotifier
     extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>> {
   final InstaHelpVendorRepository _repo;
   final SupabaseClient _supabase;
+  final Ref _ref;
   final String _modeId;
   RealtimeChannel? _channel;
   int _gen = 0;
 
-  VendorInstaHelpRequestsNotifier(this._repo, this._supabase, this._modeId)
+  VendorInstaHelpRequestsNotifier(this._repo, this._supabase, this._ref, this._modeId)
       : super(const AsyncValue.loading()) {
     _load();
     _subscribe();
@@ -43,9 +44,20 @@ class VendorInstaHelpRequestsNotifier
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'vendor_service_requests',
-          callback: (_) => _load(),
+          callback: (_) => _loadAndCascade(),
         )
         .subscribe();
+  }
+
+  // When admin approves/rejects, vendor_service_requests changes — cascade-refresh
+  // all dependent notifiers so they reflect the approval without a manual reload.
+  Future<void> _loadAndCascade() async {
+    await _load();
+    if (!mounted) return;
+    _ref.read(vendorDurationsProvider(_modeId).notifier).refresh();
+    _ref.read(vendorActivitiesProvider(_modeId).notifier).refresh();
+    _ref.read(vendorSlotConfigProvider(_modeId).notifier).refresh();
+    _ref.read(vendorFinancialConfigProvider(_modeId).notifier).refresh();
   }
 
   @override
@@ -62,6 +74,7 @@ final vendorInstaHelpRequestsProvider = StateNotifierProvider.autoDispose.family
   (ref, modeId) => VendorInstaHelpRequestsNotifier(
     ref.watch(instaHelpVendorRepoProvider),
     ref.watch(supabaseClientProvider),
+    ref,
     modeId,
   ),
 );
@@ -70,16 +83,40 @@ final vendorInstaHelpRequestsProvider = StateNotifierProvider.autoDispose.family
 
 class VendorModesNotifier extends StateNotifier<AsyncValue<List<InstaHelpMode>>> {
   final InstaHelpVendorRepository _repo;
+  final SupabaseClient _supabase;
   final String _vendorId;
+  RealtimeChannel? _channel;
+  int _gen = 0;
 
-  VendorModesNotifier(this._repo, this._vendorId)
+  VendorModesNotifier(this._repo, this._supabase, this._vendorId)
       : super(const AsyncValue.loading()) {
     _load();
+    _subscribe();
+  }
+
+  void _subscribe() {
+    _channel = _supabase
+        .channel('vendor-ih-modes-$_vendorId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'instahelp_modes',
+          callback: (_) => _load(),
+        )
+        .subscribe();
+  }
+
+  @override
+  void dispose() {
+    if (_channel != null) _supabase.removeChannel(_channel!);
+    super.dispose();
   }
 
   Future<void> _load() async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _repo.fetchVendorModes(_vendorId));
+    final gen = ++_gen;
+    if (!state.hasValue) state = const AsyncValue.loading();
+    final result = await AsyncValue.guard(() => _repo.fetchVendorModes(_vendorId));
+    if (_gen == gen && mounted) state = result;
   }
 
   Future<void> initialize() async {
@@ -124,7 +161,11 @@ class VendorModesNotifier extends StateNotifier<AsyncValue<List<InstaHelpMode>>>
 
 final vendorModesProvider = StateNotifierProvider.family<
     VendorModesNotifier, AsyncValue<List<InstaHelpMode>>, String>(
-  (ref, vendorId) => VendorModesNotifier(ref.watch(instaHelpVendorRepoProvider), vendorId),
+  (ref, vendorId) => VendorModesNotifier(
+    ref.watch(instaHelpVendorRepoProvider),
+    ref.watch(supabaseClientProvider),
+    vendorId,
+  ),
 );
 
 // ── Durations ─────────────────────────────────────────────────────────────────
@@ -179,6 +220,8 @@ class VendorDurationsNotifier
     if (_channel != null) _supabase.removeChannel(_channel!);
     super.dispose();
   }
+
+  Future<void> refresh() => _load();
 
   void _invalidatePending() {
     if (mounted) _ref.invalidate(vendorInstaHelpRequestsProvider(_modeId));
@@ -331,6 +374,8 @@ class VendorActivitiesNotifier
     super.dispose();
   }
 
+  Future<void> refresh() => _load();
+
   void _invalidatePending() {
     if (mounted) _ref.invalidate(vendorInstaHelpRequestsProvider(_modeId));
   }
@@ -446,6 +491,8 @@ class VendorSlotConfigNotifier
     super.dispose();
   }
 
+  Future<void> refresh() => _load();
+
   Future<void> save({
     required List<int> workingDays,
     required String startTime,
@@ -518,6 +565,8 @@ class VendorFinancialConfigNotifier
     if (_channel != null) _supabase.removeChannel(_channel!);
     super.dispose();
   }
+
+  Future<void> refresh() => _load();
 
   Future<void> save({
     required double gstPercent,

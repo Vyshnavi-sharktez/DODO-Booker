@@ -21,7 +21,7 @@ final notificationsRepositoryProvider = Provider<NotificationsRepository>(
 /// Fetches the authenticated vendor's notifications, newest first.
 /// Auto-refreshes when the current vendor changes.
 final vendorNotificationsProvider =
-    FutureProvider.autoDispose<List<VendorNotification>>((ref) {
+    FutureProvider<List<VendorNotification>>((ref) {
   final user = ref.watch(currentVendorUserProvider);
   if (user == null) return Future.value([]);
   return ref

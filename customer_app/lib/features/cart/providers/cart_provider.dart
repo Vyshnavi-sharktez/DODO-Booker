@@ -408,6 +408,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
     VendorCustomServiceModel service, {
     double? unitPrice,
     int quantity = 1,
+    List<SelectedAddon> addons = const [],
   }) {
     bool cartSwitched = false;
 
@@ -453,7 +454,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
       state = [
         for (final item in state)
           if (item.customServiceId == service.id)
-            item.copyWith(unitPrice: price, quantity: quantity)
+            item.copyWith(unitPrice: price, quantity: quantity, addons: addons)
           else
             item,
       ];
@@ -470,9 +471,11 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
       quantity: quantity,
       customServiceId: service.id,
       vendorId: service.vendorId,
+      vendorName: service.vendorName,
       vcsPricingType: service.pricingType,
       vcsPricePerMinute: service.pricePerMinute,
       vcsDurationMinutes: service.durationMinutes,
+      addons: addons,
     );
     state = [...state, newItem];
     _save();

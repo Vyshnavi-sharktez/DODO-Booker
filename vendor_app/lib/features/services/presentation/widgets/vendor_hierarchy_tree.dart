@@ -163,8 +163,12 @@ final vendorRootNodeCountProvider =
   final nodes = ref.watch(vendorOwnNodesProvider(vendorId)).valueOrNull ?? [];
   final cats = ref.watch(myVendorCategoriesProvider).valueOrNull ?? [];
   final services = ref.watch(myServiceRequestsProvider).valueOrNull ?? [];
+  // Exclude admin-created services — they don't consume the vendor's quota.
   final activeCatIds = services
-      .where((r) => r.vendorCategoryId != null && r.isActiveCustomService)
+      .where((r) =>
+          r.vendorCategoryId != null &&
+          r.isActiveCustomService &&
+          !r.isAdminCreated)
       .map((r) => r.vendorCategoryId!)
       .toSet();
   return nodes.where((n) => n.parentId == null && !n.isShared).length +
@@ -267,7 +271,10 @@ class _VendorHierarchyTreeState extends ConsumerState<VendorHierarchyTree> {
           final allServices =
               ref.read(myServiceRequestsProvider).valueOrNull ?? [];
           final activeCatIds = allServices
-              .where((r) => r.vendorCategoryId != null && r.isActiveCustomService)
+              .where((r) =>
+                  r.vendorCategoryId != null &&
+                  r.isActiveCustomService &&
+                  !r.isAdminCreated)
               .map((r) => r.vendorCategoryId!)
               .toSet();
           final rootCount =

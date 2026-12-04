@@ -57,6 +57,7 @@ class CartItem {
   /// vendorId = the owning vendor, used for direct booking assignment at checkout.
   final String? customServiceId;
   final String? vendorId;
+  final String? vendorName;
   final String? vcsPricingType;      // 'fixed' | 'minutes_based'
   final double? vcsPricePerMinute;
   final int? vcsDurationMinutes;
@@ -76,6 +77,7 @@ class CartItem {
     this.rootCategoryId,
     this.customServiceId,
     this.vendorId,
+    this.vendorName,
     this.vcsPricingType,
     this.vcsPricePerMinute,
     this.vcsDurationMinutes,
@@ -109,6 +111,7 @@ class CartItem {
     String? rootCategoryId,
     String? customServiceId,
     String? vendorId,
+    String? vendorName,
     bool? isAmc,
     String? amcPlanName,
     String? amcRecurrenceInterval,
@@ -142,6 +145,7 @@ class CartItem {
         rootCategoryId: rootCategoryId ?? this.rootCategoryId,
         customServiceId: customServiceId ?? this.customServiceId,
         vendorId: vendorId ?? this.vendorId,
+        vendorName: vendorName ?? this.vendorName,
         vcsPricingType: vcsPricingType ?? this.vcsPricingType,
         vcsPricePerMinute: vcsPricePerMinute ?? this.vcsPricePerMinute,
         vcsDurationMinutes: vcsDurationMinutes ?? this.vcsDurationMinutes,
@@ -183,6 +187,7 @@ class CartItem {
         rootCategoryId: rootCategoryId,
         customServiceId: customServiceId,
         vendorId: vendorId,
+        vendorName: vendorName,
         vcsPricingType: vcsPricingType,
         vcsPricePerMinute: vcsPricePerMinute,
         vcsDurationMinutes: vcsDurationMinutes,
@@ -223,6 +228,7 @@ class CartItem {
         if (rootCategoryId != null) 'rootCategoryId': rootCategoryId,
         if (customServiceId != null) 'customServiceId': customServiceId,
         if (vendorId != null) 'vendorId': vendorId,
+        if (vendorName != null) 'vendorName': vendorName,
         if (vcsPricingType != null) 'vcsPricingType': vcsPricingType,
         if (vcsPricePerMinute != null) 'vcsPricePerMinute': vcsPricePerMinute,
         if (vcsDurationMinutes != null) 'vcsDurationMinutes': vcsDurationMinutes,
@@ -264,6 +270,7 @@ class CartItem {
         rootCategoryId: json['rootCategoryId'] as String?,
         customServiceId: json['customServiceId'] as String?,
         vendorId: json['vendorId'] as String?,
+        vendorName: json['vendorName'] as String?,
         vcsPricingType: json['vcsPricingType'] as String?,
         vcsPricePerMinute: (json['vcsPricePerMinute'] as num?)?.toDouble(),
         vcsDurationMinutes: (json['vcsDurationMinutes'] as num?)?.toInt(),

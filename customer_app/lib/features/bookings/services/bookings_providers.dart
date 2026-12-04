@@ -30,6 +30,18 @@ final bookingImagesProvider = FutureProvider.autoDispose
   return List<Map<String, dynamic>>.from(rows as List);
 });
 
+/// Lightweight vendor profile for the booking details vendor card.
+/// Returns null when the vendor row doesn't exist.
+final bookingVendorInfoProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>?, String>((ref, vendorId) async {
+  final row = await Supabase.instance.client
+      .from('vendors')
+      .select('id, business_name, rating, profile_image_url, is_active, is_online, city, total_reviews')
+      .eq('id', vendorId)
+      .maybeSingle();
+  return row == null ? null : Map<String, dynamic>.from(row as Map);
+});
+
 /// Fetches the refund_request status for a single booking.
 /// Returns null when no refund request exists for this booking.
 /// Used by BookingDetailsScreen to show the cancellation refund info / success banners.

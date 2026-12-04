@@ -2035,7 +2035,8 @@ class _BookingRow extends StatelessWidget {
                   tooltip: 'Edit booking',
                   visualDensity: VisualDensity.compact,
                 ),
-                if (_assignableStatuses.contains(booking.status))
+                if (_assignableStatuses.contains(booking.status) &&
+                    booking.bookingSource != 'catalog_vendor')
                   IconButton(
                     onPressed: onAssign,
                     icon: Icon(

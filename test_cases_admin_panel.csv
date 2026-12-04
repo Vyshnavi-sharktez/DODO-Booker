@@ -1,0 +1,172 @@
+ID,Module,Test Case,Steps,Expected Result,Pass/Fail,Reason (if Fail)
+1,Authentication,Login with valid credentials,"1. Open admin panel URL
+2. Enter valid email & password
+3. Click Login",Redirected to dashboard,,
+2,Authentication,Login with invalid email,"1. Enter invalid email format
+2. Click Login",Validation error shown,,
+3,Authentication,Login with wrong password,"1. Enter valid email
+2. Enter wrong password
+3. Click Login",Error message shown,,
+4,Authentication,Login with empty fields,"1. Leave email and password blank
+2. Click Login",Required field errors shown,,
+5,Authentication,Reset password,"1. Click Forgot Password
+2. Enter registered email
+3. Click Submit",Password reset email sent to inbox,,
+6,Dashboard,Dashboard loads after login,1. Login with valid credentials,Dashboard with stats and metrics visible,,
+7,Dashboard,Navigation sidebar works,1. Click each sidebar menu item one by one,Correct page loads for each item,,
+8,Catalog,View catalog list,1. Click Catalog in sidebar,Catalog nodes listed correctly,,
+9,Catalog,Add new category,"1. Go to Categories
+2. Click Add
+3. Fill name and details
+4. Click Save",New category appears in list,,
+10,Catalog,Edit category,"1. Click edit icon on a category
+2. Change name or details
+3. Click Save",Changes reflected in list,,
+11,Catalog,Delete category,"1. Click delete icon on a category
+2. Click Confirm",Category removed from list,,
+12,Catalog,Add subcategory,"1. Go to Sub-Categories
+2. Click Add
+3. Select parent category
+4. Fill details
+5. Click Save",Subcategory appears under correct category,,
+13,Catalog,Edit subcategory,"1. Click edit on subcategory
+2. Change details
+3. Click Save",Changes saved correctly,,
+14,Catalog,Delete subcategory,"1. Click delete on subcategory
+2. Click Confirm",Subcategory removed,,
+15,Catalog,Add service,"1. Go to Services
+2. Click Add
+3. Fill details and price
+4. Click Save",Service appears in list,,
+16,Catalog,Edit service,"1. Click edit on service
+2. Update details
+3. Click Save",Changes saved,,
+17,Catalog,Delete service,"1. Click delete on service
+2. Click Confirm",Service removed,,
+18,Catalog,Add addon,"1. Go to Addons
+2. Click Add
+3. Fill name and price
+4. Click Save",Addon appears in list,,
+19,Catalog,Edit addon,"1. Click edit on addon
+2. Update details
+3. Click Save",Changes saved,,
+20,Catalog,Delete addon,"1. Click delete on addon
+2. Click Confirm",Addon removed,,
+21,Vendor Management,View vendors list,1. Click Vendors in sidebar,All vendors listed with their status,,
+22,Vendor Management,View vendor details,1. Click on a vendor name,Vendor profile with all details shown,,
+23,Vendor Management,Deactivate vendor,"1. Open vendor detail
+2. Toggle deactivate switch
+3. Confirm",Vendor status changes to inactive,,
+24,Vendor Management,View vendor service requests,1. Click Vendor Service Requests in sidebar,All pending requests listed,,
+25,Vendor Management,Approve vendor service request,"1. Open a pending request
+2. Click Approve",Request marked approved and vendor notified,,
+26,Vendor Management,Reject vendor service request,"1. Open a pending request
+2. Click Reject
+3. Add reason
+4. Submit",Request rejected and vendor notified,,
+27,Vendor Management,View vendor root categories,1. Click Vendor Root Categories in sidebar,Categories listed correctly,,
+28,Vendor Management,Add vendor root category,"1. Click Add
+2. Fill name and details
+3. Click Save",Category added to list,,
+29,Vendor Management,View vendor subscriptions,1. Click Vendor Subscriptions in sidebar,All subscriptions listed with plan details,,
+30,Vendor Management,Assign subscription to vendor,"1. Select a vendor
+2. Assign a plan
+3. Click Save",Vendor subscription updated,,
+31,Vendor Management,View vendor global scheduling approvals,1. Click Global Scheduling Approvals in sidebar,Pending schedule requests listed,,
+32,Vendor Management,Approve vendor global schedule,"1. Open a schedule request
+2. Click Approve",Schedule approved and active,,
+33,Booking Management,View bookings list,1. Click Bookings in sidebar,All bookings listed with status,,
+34,Booking Management,Filter bookings by status,"1. Click filter
+2. Select a status (Pending / Confirmed / Completed)",List filtered correctly,,
+35,Booking Management,View booking details,1. Click on a booking,Full booking details shown,,
+36,Booking Management,Assign vendor to booking,"1. Open an unassigned booking
+2. Select a vendor
+3. Click Save",Vendor assigned and notified,,
+37,Booking Management,Cancel booking,"1. Open a booking
+2. Click Cancel
+3. Confirm",Booking status changes to Cancelled,,
+38,Booking Management,View restore bin,1. Click Restore Bin in sidebar,Deleted/archived bookings listed,,
+39,Booking Management,Restore a booking,"1. Select a booking in Restore Bin
+2. Click Restore",Booking restored to active list,,
+40,Customer Management,View customers list,1. Click Customers in sidebar,All customers listed,,
+41,Customer Management,Search customer,1. Type name or phone in search bar,Matching customers shown,,
+42,Customer Management,View customer profile,1. Click on a customer,Full profile with booking history shown,,
+43,Marketing,Create coupon,"1. Go to Coupons
+2. Click Add
+3. Fill details
+4. Click Save",Coupon created and active,,
+44,Marketing,Edit coupon,"1. Click edit on a coupon
+2. Update details
+3. Click Save",Changes saved,,
+45,Marketing,Delete coupon,"1. Click delete on coupon
+2. Confirm",Coupon removed,,
+46,Marketing,View abandoned carts,1. Click Abandoned Carts in sidebar,List of abandoned carts shown with details,,
+47,Financial,View vendor settlements,1. Click Vendor Settlement in sidebar,Settlement records listed,,
+48,Financial,Update commission settings,"1. Click Commission Settings
+2. Update value
+3. Click Save",New commission rate applied,,
+49,Configuration,Update tax settings,"1. Click Tax Settings
+2. Update tax rate
+3. Click Save",Tax rate updated,,
+50,Configuration,Configure payment settings,"1. Click Payment Config
+2. Update keys
+3. Click Save",Payment config saved,,
+51,Configuration,Configure push notifications,"1. Click Push Config
+2. Check FCM status",FCM status and device counts shown,,
+52,Configuration,Send test push notification,"1. Click Push Config
+2. Click Send Test Notification",Test notification delivered successfully,,
+53,Configuration,Configure WhatsApp,"1. Click WhatsApp Config
+2. Enter provider details
+3. Click Save",Config saved,,
+54,Configuration,Configure invoice branding,"1. Click Invoice Config
+2. Update branding details
+3. Click Save",Invoice branding updated,,
+55,RBAC,View roles,1. Click RBAC in sidebar,All roles listed,,
+56,RBAC,Create new role,"1. Click Add Role
+2. Enter role name
+3. Set module permissions
+4. Click Save",Role created with correct permissions,,
+57,RBAC,Edit role permissions,"1. Click edit on a role
+2. Toggle permissions on/off
+3. Click Save",Permissions updated,,
+58,RBAC,Delete role,"1. Click delete on a role
+2. Confirm",Role removed,,
+59,AMC,View AMC plans,1. Click AMC Plans in sidebar,All plans listed,,
+60,AMC,Create AMC plan,"1. Click Add
+2. Fill plan details
+3. Click Save",Plan created,,
+61,AMC,View AMC scheduling requests,1. Click AMC Scheduling Requests,All requests listed,,
+62,AMC,Approve AMC scheduling request,"1. Open a request
+2. Click Approve",Request approved and confirmed,,
+63,Support,View support inbox,1. Click Support Inbox in sidebar,All support chats listed,,
+64,Support,Reply to support message,"1. Open a chat
+2. Type message
+3. Click Send",Message sent to customer,,
+65,Notifications,Send broadcast notification,"1. Click Notifications in sidebar
+2. Create a new campaign
+3. Set audience
+4. Click Send",Broadcast sent to target audience,,
+66,SEO,View SEO management,1. Click SEO Management in sidebar,All SEO tabs visible (Catalog / Global / Location / Insights),,
+67,SEO,Generate SEO pages,"1. Open a catalog node
+2. Click Generate",SEO page generated successfully,,
+68,Availability,Create availability block,"1. Click Availability Blocks
+2. Click Add
+3. Set scope and time range
+4. Click Save",Block created and slots unavailable in that period,,
+69,Availability,Delete availability block,"1. Click delete on a block
+2. Confirm",Block removed and slots restored,,
+70,Warranty,View warranty claims,1. Click Warranty Claims in sidebar,All claims listed with status,,
+71,Warranty,Process warranty claim,"1. Open a claim
+2. Update status
+3. Click Save",Claim status updated,,
+72,Refunds,View refund requests,1. Click Refund Requests in sidebar,All refund requests listed,,
+73,Refunds,Process refund,"1. Open a refund request
+2. Click Approve or Reject
+3. Click Save",Refund status updated and customer notified,,
+74,InstaHelp,View InstaHelp orders,1. Click InstaHelp Orders in sidebar,All InstaHelp orders listed,,
+75,InstaHelp,View vendor InstaHelp settings,1. Click InstaHelp in sidebar,Vendor InstaHelp configurations shown,,
+76,Settings,Update global settings,"1. Click Settings in sidebar
+2. Update a value
+3. Click Save",Settings saved successfully,,
+77,Logout,Admin logout,"1. Click profile/account menu
+2. Click Logout",Redirected to login page and session cleared,,

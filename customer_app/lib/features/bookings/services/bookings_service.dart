@@ -23,7 +23,7 @@ class BookingsService {
     address, notes, created_at,
     completion_otp, otp_verified_at,
     cancelled_by, cancellation_reason,
-    cancellation_fee_amount,
+    cancellation_fee_amount, booking_source,
     is_amc, amc_contract_id, amc_plan_name, amc_recurrence_interval, amc_visit_number,
     booking_items(
       service_id,

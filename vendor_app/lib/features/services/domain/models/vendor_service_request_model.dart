@@ -23,6 +23,7 @@ class VendorServiceRequestModel {
     this.discountValue = 0,
     this.availabilityStatus = 'active',
     this.requestData,
+    this.isAdminCreated = false,
   });
 
   final String id;
@@ -48,6 +49,7 @@ class VendorServiceRequestModel {
   final double discountValue;
   final String availabilityStatus; // 'active' | 'temporarily_unavailable' | 'hidden'
   final Map<String, dynamic>? requestData;
+  final bool isAdminCreated;
 
   String? get unavailabilityMessage =>
       requestData?['unavailability_message'] as String?;
@@ -165,6 +167,7 @@ class VendorServiceRequestModel {
       requestData: m['request_data'] is Map
           ? Map<String, dynamic>.from(m['request_data'] as Map)
           : null,
+      isAdminCreated: m['is_admin_created'] as bool? ?? false,
     );
   }
 }

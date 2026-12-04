@@ -22,6 +22,7 @@ abstract final class RouteNames {
   static const String calendarOverrides = 'calendarOverrides';
   static const String earnings = 'earnings';
   static const String vendorGlobalScheduling = 'vendorGlobalScheduling';
+  static const String coupons = 'coupons';
 }
 
 abstract final class RoutePaths {
@@ -48,4 +49,5 @@ abstract final class RoutePaths {
   static const String calendarOverrides = '/calendar-overrides';
   static const String earnings = '/earnings';
   static const String vendorGlobalScheduling = '/global-scheduling';
+  static const String coupons = '/coupons';
 }

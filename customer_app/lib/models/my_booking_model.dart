@@ -142,6 +142,7 @@ class MyBookingModel {
   final String? cancellationReason;
   final String? bookingNotes;
   final double cancellationFeeAmount;
+  final String? bookingSource;
 
   const MyBookingModel({
     required this.id,
@@ -184,6 +185,7 @@ class MyBookingModel {
     this.cancellationReason,
     this.bookingNotes,
     this.cancellationFeeAmount = 0.0,
+    this.bookingSource,
   });
 
   String get displayBookingNumber {
@@ -193,6 +195,8 @@ class MyBookingModel {
   }
 
   bool get isDodoTeam => assignmentType == 'DODO Team';
+
+  bool get isVcsCatalogBooking => bookingSource == 'catalog_vendor';
 
   // 'cash' is the canonical COD value; 'cod' is accepted as alias.
   bool get isCod => paymentMethod == 'cash' || paymentMethod == 'cod';
@@ -392,6 +396,7 @@ class MyBookingModel {
       cancellationReason: json['cancellation_reason'] as String?,
       bookingNotes: notes,
       cancellationFeeAmount: (json['cancellation_fee_amount'] as num?)?.toDouble() ?? 0.0,
+      bookingSource: json['booking_source'] as String?,
     );
   }
 

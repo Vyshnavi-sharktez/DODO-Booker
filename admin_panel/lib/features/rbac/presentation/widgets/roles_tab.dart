@@ -344,9 +344,22 @@ class _RoleCard extends ConsumerWidget {
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () {
+            onPressed: () async {
               Navigator.of(ctx).pop();
-              ref.read(rolesNotifierProvider.notifier).deleteRole(role.id);
+              try {
+                await ref
+                    .read(rolesNotifierProvider.notifier)
+                    .deleteRole(role.id);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(
+                        e.toString().replaceFirst('Exception: ', '')),
+                    backgroundColor: AppColors.error,
+                    behavior: SnackBarBehavior.floating,
+                  ));
+                }
+              }
             },
             child: const Text('Delete'),
           ),

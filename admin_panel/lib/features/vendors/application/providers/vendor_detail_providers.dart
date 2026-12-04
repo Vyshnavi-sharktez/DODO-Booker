@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/application/providers/auth_provider.dart';
+import '../../../vendor_service_requests/application/providers/vendor_service_requests_providers.dart';
+import '../../../vendor_service_requests/domain/models/vendor_service_request.dart';
 import '../../data/vendor_detail_repository.dart';
 import '../../domain/models/vendor.dart';
 import '../../domain/models/vendor_detail.dart';
@@ -91,5 +93,19 @@ final vendorWalletTransactionsProvider =
     return ref
         .watch(vendorDetailRepositoryProvider)
         .fetchWalletTransactions(vendorId);
+  },
+);
+
+final vendorVcsServicesProvider =
+    FutureProvider.autoDispose.family<List<VendorServiceRequest>, String>(
+  (ref, vendorId) async {
+    final repo = ref.watch(vendorServiceRequestsRepositoryProvider);
+    final all = await repo.fetchByVendor(vendorId);
+    return all
+        .where((r) =>
+            r.requestType == 'new_service' &&
+            r.status == 'completed' &&
+            r.isActive)
+        .toList();
   },
 );

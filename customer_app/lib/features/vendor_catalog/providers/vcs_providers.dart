@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../models/addon_model.dart';
 import '../../../models/service_attribute_model.dart';
 import '../../vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../models/vcs_category_model.dart';
@@ -653,3 +654,79 @@ final vendorVcsCategoryListProvider = FutureProvider.family<
     return cats;
   },
 );
+
+// ── Add-ons for a VCS service — realtime ──────────────────────────────────────
+
+final vendorServiceAddonsProvider =
+    StreamProvider.autoDispose.family<List<AddOnModel>, String>(
+  (ref, serviceId) {
+    final client = Supabase.instance.client;
+    final controller = StreamController<List<AddOnModel>>();
+
+    Future<void> fetch() async {
+      try {
+        final data = await client
+            .from('vendor_service_addons')
+            .select()
+            .eq('custom_service_id', serviceId)
+            .eq('is_active', true)
+            .order('sort_order');
+        if (!controller.isClosed) {
+          controller.add((data as List)
+              .map((e) => AddOnModel.fromJson({
+                    ...(e as Map<String, dynamic>),
+                    'is_global': false,
+                    'discount_type': (e['discount_type'] as String?) ?? 'none',
+                    'discount_value': (e['discount_value'] as num?)?.toDouble() ?? 0.0,
+                  }))
+              .toList());
+        }
+      } catch (_) {
+        if (!controller.isClosed) controller.add([]);
+      }
+    }
+
+    fetch();
+
+    final channel = client
+        .channel('vcs-addons-$serviceId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_service_addons',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'custom_service_id',
+            value: serviceId,
+          ),
+          callback: (_) => fetch(),
+        )
+        .subscribe();
+
+    ref.onDispose(() {
+      controller.close();
+      client.removeChannel(channel);
+    });
+
+    return controller.stream;
+  },
+);
+
+// ── Selected VCS addon IDs per service (UI state, autoDispose) ────────────────
+
+final vcsSelectedAddonIdsProvider =
+    StateProvider.autoDispose.family<Set<String>, String>(
+  (ref, serviceId) => {},
+);
+
+// ── Vendor business name fallback by vendorId ─────────────────────────────────
+
+final vendorBusinessNameProvider =
+    FutureProvider.autoDispose.family<String, String>((ref, vendorId) async {
+  final data = await Supabase.instance.client
+      .from('vendors')
+      .select('business_name')
+      .eq('id', vendorId)
+      .maybeSingle();
+  return (data?['business_name'] as String?) ?? '';
+});

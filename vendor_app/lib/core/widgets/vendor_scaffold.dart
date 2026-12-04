@@ -40,6 +40,7 @@ class VendorScaffold extends ConsumerWidget {
     if (location == RoutePaths.instahelp)         return 'InstaHelp';
     if (location == RoutePaths.calendarOverrides) return 'Calendar Overrides';
     if (location == RoutePaths.vendorGlobalScheduling) return 'Global Scheduling';
+    if (location == RoutePaths.coupons)           return 'My Coupons';
     if (location == RoutePaths.subscription)      return 'My Subscription';
     if (location == RoutePaths.browsePlans)      return 'Browse Plans';
     if (location == RoutePaths.planConfirmation) return 'Confirm Plan';
@@ -94,6 +95,12 @@ class VendorScaffold extends ConsumerWidget {
       selectedIcon: Icons.payments_rounded,
     ),
     _NavTab(
+      path: RoutePaths.coupons,
+      label: 'Coupons',
+      icon: Icons.discount_outlined,
+      selectedIcon: Icons.discount_rounded,
+    ),
+    _NavTab(
       path: RoutePaths.profile,
       label: 'Profile',
       icon: Icons.person_outline_rounded,
@@ -140,7 +147,8 @@ class VendorScaffold extends ConsumerWidget {
         location == RoutePaths.bookings ||
         location == RoutePaths.services ||
         location == RoutePaths.instahelp ||
-        location == RoutePaths.earnings;
+        location == RoutePaths.earnings ||
+        location == RoutePaths.coupons;
 
     void openPanel() =>
         ref.read(vendorProfilePanelProvider.notifier).state = true;

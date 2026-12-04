@@ -38,6 +38,7 @@ import '../features/support/screens/support_chat_screen.dart';
 import '../features/vendor_catalog/models/vcs_vendor_model.dart';
 import '../features/vendor_catalog/screens/vendor_list_screen.dart';
 import '../features/vendor_catalog/screens/vendor_detail_screen.dart';
+import '../features/vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../models/booking_model.dart';
 import '../models/category_model.dart';
 import '../models/subcategory_model.dart';
@@ -367,7 +368,6 @@ final appRouter = GoRouter(
               vendorName: extra?['vendorName'] as String?,
               categoryName: extra?['categoryName'] as String?,
               initialVendor: extra?['vendor'] as VcsVendorModel?,
-              selectedServiceId: extra?['selectedServiceId'] as String?,
               selectedRootCategoryName: extra?['selectedRootCategoryName'] as String?,
             );
           },
@@ -380,7 +380,8 @@ final appRouter = GoRouter(
             return VendorDetailScreen(
               vendorId: vendorId,
               vendorName: extra?['vendorName'] as String?,
-              selectedServiceId: extra?['selectedServiceId'] as String?,
+              selectedService:
+                  extra?['selectedService'] as VendorCustomServiceModel?,
             );
           },
         ),

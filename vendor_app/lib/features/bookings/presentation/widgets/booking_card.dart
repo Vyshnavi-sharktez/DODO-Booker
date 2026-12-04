@@ -532,10 +532,10 @@ class _BookingCardState extends ConsumerState<BookingCard> {
         entityId: _booking.id,
       ).ignore();
 
-      final titleRejCust = _booking.isWarrantyRework ? 'Warranty Rework Reassigned' : 'Vendor Reassignment Required';
+      final titleRejCust = _booking.isWarrantyRework ? 'Warranty Rework Cancelled' : 'Booking Cancelled by Vendor';
       final msgRejCust = _booking.isWarrantyRework
-          ? 'Your assigned technician is unavailable for rework. A new provider will be assigned shortly.'
-          : 'Your assigned vendor is unavailable. A new provider will be assigned shortly.';
+          ? 'Your warranty rework booking $_bookingRef was cancelled by the technician. Reason: $reason'
+          : 'Your booking $_bookingRef was cancelled by the vendor. Reason: $reason';
       ref.read(bookingsRepositoryProvider).createCustomerNotification(
         customerId: _booking.customerId,
         title: titleRejCust,

@@ -58,6 +58,7 @@ class RbacRepository {
   }
 
   Future<void> deleteRole(String id) async {
+    await _supabase.from('role_permissions').delete().eq('role_id', id);
     await _supabase.from('roles').delete().eq('id', id);
   }
 

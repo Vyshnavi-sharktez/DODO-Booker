@@ -6,13 +6,23 @@ import '../../../models/coupon_model.dart';
 class CouponService {
   final _client = Supabase.instance.client;
 
-  Future<List<CouponModel>> fetchActiveCoupons() async {
-    debugPrint('[DODO][Coupon] Loading');
-    final data = await _client
+  /// Fetch active coupons scoped by context.
+  /// [vendorId] null → admin coupons only (catalog checkout / home).
+  /// [vendorId] set  → vendor's own coupons (VCS checkout).
+  Future<List<CouponModel>> fetchActiveCoupons({String? vendorId}) async {
+    debugPrint('[DODO][Coupon] Loading${vendorId != null ? ' (vendor: $vendorId)' : ''}');
+    var query = _client
         .from('coupons')
         .select()
-        .eq('is_active', true)
-        .order('created_at', ascending: false);
+        .eq('is_active', true);
+
+    if (vendorId != null) {
+      query = query.eq('vendor_id', vendorId);
+    } else {
+      query = query.filter('vendor_id', 'is', null);
+    }
+
+    final data = await query.order('created_at', ascending: false);
 
     final now = DateTime.now();
     var coupons = (data as List<dynamic>)
@@ -90,6 +100,7 @@ class CouponService {
     required String code,
     required double subtotal,
     required List<String> cartNodeIds,
+    String? vendorId,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final customerId = prefs.getString('dodo_customer_id');
@@ -98,6 +109,7 @@ class CouponService {
       'p_subtotal': subtotal,
       'p_cart_node_ids': cartNodeIds,
       if (customerId != null) 'p_customer_id': customerId,
+      if (vendorId != null) 'p_vendor_id': vendorId,
     });
     final map = Map<String, dynamic>.from(result as Map);
     if (map['valid'] != true) {

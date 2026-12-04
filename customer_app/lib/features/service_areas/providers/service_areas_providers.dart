@@ -23,14 +23,14 @@ class ServiceAreaModel {
 }
 
 final serviceAreasProvider =
-    FutureProvider.autoDispose<List<ServiceAreaModel>>((ref) async {
-  final rows = await Supabase.instance.client
+    StreamProvider.autoDispose<List<ServiceAreaModel>>((ref) {
+  return Supabase.instance.client
       .from('service_availability_areas')
-      .select('id, name, city, radius_km')
+      .stream(primaryKey: ['id'])
       .eq('is_active', true)
       .order('city')
-      .order('name');
-  return (rows as List<dynamic>)
-      .map((r) => ServiceAreaModel.fromJson(r as Map<String, dynamic>))
-      .toList();
+      .order('name')
+      .map((rows) => rows
+          .map((r) => ServiceAreaModel.fromJson(r as Map<String, dynamic>))
+          .toList());
 });
