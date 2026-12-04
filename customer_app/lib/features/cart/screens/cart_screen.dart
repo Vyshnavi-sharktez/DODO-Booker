@@ -450,11 +450,21 @@ class _CartItemCardState extends ConsumerState<_CartItemCard> {
     final notifier = ref.read(cartProvider.notifier);
     final item = widget.item;
 
-    if (!kIsWeb) {
-      return _mobileCard(context, tt, notifier, item);
+    // Resolve vendor name: use stored value first, fall back to live fetch.
+    String? vendorName;
+    if (item.isCustomService && item.vendorId != null) {
+      vendorName = (item.vendorName != null && item.vendorName!.isNotEmpty)
+          ? item.vendorName
+          : ref
+              .watch(vendorBusinessNameProvider(item.vendorId!))
+              .valueOrNull;
     }
 
-    return _webCard(context, tt, notifier, item);
+    if (!kIsWeb) {
+      return _mobileCard(context, tt, notifier, item, vendorName);
+    }
+
+    return _webCard(context, tt, notifier, item, vendorName);
   }
 
   // ── Web: collapsible card ─────────────────────────────────────────────────
@@ -464,6 +474,7 @@ class _CartItemCardState extends ConsumerState<_CartItemCard> {
     TextTheme tt,
     CartNotifier notifier,
     CartItem item,
+    String? vendorName,
   ) {
     final addonsTotal = item.addons.fold(0.0, (s, a) => s + a.addonPrice);
     final basePrice = item.unitPrice - addonsTotal;
@@ -501,6 +512,20 @@ class _CartItemCardState extends ConsumerState<_CartItemCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (vendorName != null && vendorName.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text(
+                                vendorName,
+                                style: tt.labelSmall?.copyWith(
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.1,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           Text(
                             item.serviceName,
                             style: tt.bodyMedium
@@ -732,6 +757,7 @@ class _CartItemCardState extends ConsumerState<_CartItemCard> {
     TextTheme tt,
     CartNotifier notifier,
     CartItem item,
+    String? vendorName,
   ) {
     final addonsTotal = item.addons.fold(0.0, (s, a) => s + a.addonPrice);
     return Container(
@@ -764,12 +790,31 @@ class _CartItemCardState extends ConsumerState<_CartItemCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: Text(
-                              item.serviceName,
-                              style: tt.bodyMedium
-                                  ?.copyWith(fontWeight: FontWeight.w600),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (vendorName != null && vendorName.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 2),
+                                    child: Text(
+                                      vendorName,
+                                      style: tt.labelSmall?.copyWith(
+                                        color: AppColors.textSecondary,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.1,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                Text(
+                                  item.serviceName,
+                                  style: tt.bodyMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -899,19 +944,31 @@ class _CartAddonInline extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (item.isAmc || item.isCustomService) return const SizedBox.shrink();
+    if (item.isAmc) return const SizedBox.shrink();
+
+    if (item.isCustomService) {
+      final addonsAsync =
+          ref.watch(vendorServiceAddonsProvider(item.customServiceId!));
+      return addonsAsync.when(
+        data: (addOns) {
+          if (addOns.isEmpty) return const SizedBox.shrink();
+          return _CartAddonSummary(item: item, addOns: addOns);
+        },
+        loading: () => const SizedBox.shrink(),
+        error: (_, __) => const SizedBox.shrink(),
+      );
+    }
 
     final addonsAsync = ref.watch(nodeAddonsProvider(item.serviceId));
 
     return addonsAsync.when(
       data: (addOns) {
-        // Only show per-item section for non-global addons.
         final nonGlobal = addOns.where((a) => !a.isGlobal).toList();
         if (nonGlobal.isEmpty) return const SizedBox.shrink();
         return _CartAddonSummary(item: item, addOns: nonGlobal);
       },
       loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
     );
   }
 }
@@ -965,7 +1022,6 @@ class _CartAddonSummary extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tt = Theme.of(context).textTheme;
     final selectedMap = _selectedMap;
-    final selectedCount = selectedMap.length;
 
     return Padding(
       padding: const EdgeInsets.only(left: 4),
@@ -973,35 +1029,12 @@ class _CartAddonSummary extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Divider(color: AppColors.divider, height: 16, thickness: 0.8),
-          Row(
-            children: [
-              Text(
-                'Add-ons',
-                style: tt.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              if (selectedCount > 0) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '$selectedCount selected',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+          Text(
+            'Add-ons',
+            style: tt.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -1013,57 +1046,80 @@ class _CartAddonSummary extends ConsumerWidget {
               final qty = selectedAddon?.quantity ?? 1;
 
               if (isSelected) {
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GestureDetector(
-                      onTap: () => _toggle(ref, addon, true),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.black,
-                          borderRadius: BorderRadius.circular(8),
-                          border:
-                              Border.all(color: Colors.black, width: 1.2),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.check_rounded,
-                                size: 13, color: Colors.white),
-                            const SizedBox(width: 5),
-                            Text(
-                              addon.name,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _toggle(ref, addon, true),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.check_rounded,
+                                  size: 13, color: Colors.white),
+                              const SizedBox(width: 5),
+                              Text(
+                                addon.name,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '+₹${(addon.finalPrice * qty).toInt()}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withAlpha(180),
+                              const SizedBox(width: 6),
+                              Text(
+                                '+₹${(addon.finalPrice * qty).toInt()}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withAlpha(180),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    _AddonQtyStepper(
-                      qty: qty,
-                      onDecrement: () =>
-                          _setQty(ref, addon.id, qty - 1),
-                      onIncrement: () =>
-                          _setQty(ref, addon.id, qty + 1),
-                    ),
-                  ],
+                      Container(
+                        width: 1,
+                        height: 16,
+                        color: Colors.white.withAlpha(50),
+                      ),
+                      GestureDetector(
+                        onTap: () => _setQty(ref, addon.id, qty - 1),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 8),
+                          child: Icon(Icons.remove_rounded,
+                              size: 12,
+                              color: Colors.white.withAlpha(200)),
+                        ),
+                      ),
+                      Text(
+                        '$qty',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => _setQty(ref, addon.id, qty + 1),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(9, 8, 12, 8),
+                          child: Icon(Icons.add_rounded,
+                              size: 12,
+                              color: Colors.white.withAlpha(200)),
+                        ),
+                      ),
+                    ],
+                  ),
                 );
               }
 
@@ -1258,7 +1314,6 @@ class _GlobalAddonsSectionContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tt = Theme.of(context).textTheme;
     final notifier = ref.read(globalCartAddonsProvider.notifier);
-    final selectedCount = globalState.length;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1277,32 +1332,9 @@ class _GlobalAddonsSectionContent extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                'Global Add-ons',
-                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              if (selectedCount > 0) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '$selectedCount selected',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+          Text(
+            'Global Add-ons',
+            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
           Text(
@@ -1319,55 +1351,80 @@ class _GlobalAddonsSectionContent extends ConsumerWidget {
               final qty = selectedAddon?.quantity ?? 1;
 
               if (isSelected) {
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GestureDetector(
-                      onTap: () => notifier.toggle(addon),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.black,
-                          borderRadius: BorderRadius.circular(8),
-                          border:
-                              Border.all(color: Colors.black, width: 1.2),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.check_rounded,
-                                size: 13, color: Colors.white),
-                            const SizedBox(width: 5),
-                            Text(
-                              addon.name,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () => notifier.toggle(addon),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.check_rounded,
+                                  size: 13, color: Colors.white),
+                              const SizedBox(width: 5),
+                              Text(
+                                addon.name,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '+₹${(addon.finalPrice * qty).toInt()}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withAlpha(180),
+                              const SizedBox(width: 6),
+                              Text(
+                                '+₹${(addon.finalPrice * qty).toInt()}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withAlpha(180),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    _AddonQtyStepper(
-                      qty: qty,
-                      onDecrement: () => _setQty(ref, addon.id, qty - 1),
-                      onIncrement: () => _setQty(ref, addon.id, qty + 1),
-                    ),
-                  ],
+                      Container(
+                        width: 1,
+                        height: 16,
+                        color: Colors.white.withAlpha(50),
+                      ),
+                      GestureDetector(
+                        onTap: () => _setQty(ref, addon.id, qty - 1),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 8),
+                          child: Icon(Icons.remove_rounded,
+                              size: 12,
+                              color: Colors.white.withAlpha(200)),
+                        ),
+                      ),
+                      Text(
+                        '$qty',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => _setQty(ref, addon.id, qty + 1),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(9, 8, 12, 8),
+                          child: Icon(Icons.add_rounded,
+                              size: 12,
+                              color: Colors.white.withAlpha(200)),
+                        ),
+                      ),
+                    ],
+                  ),
                 );
               }
 

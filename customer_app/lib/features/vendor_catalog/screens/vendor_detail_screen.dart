@@ -168,6 +168,28 @@ _VendorSvcNode _buildVendorSvcTree(
   return root;
 }
 
+/// Walks a built [_VendorSvcNode] tree to find the path segments, containing
+/// node, and resolved [VendorCustomServiceModel] for [serviceId].
+({List<String> path, _VendorSvcNode node, VendorCustomServiceModel service})?
+    _findServiceInTree(_VendorSvcNode root, String serviceId) {
+  for (final svc in root.leafServices) {
+    if (svc.id == serviceId) {
+      return (path: const [], node: root, service: svc);
+    }
+  }
+  for (final entry in root.children.entries) {
+    final found = _findServiceInTree(entry.value, serviceId);
+    if (found != null) {
+      return (
+        path: [entry.key, ...found.path],
+        node: found.node,
+        service: found.service,
+      );
+    }
+  }
+  return null;
+}
+
 class VendorDetailScreen extends ConsumerStatefulWidget {
   const VendorDetailScreen({
     super.key,
@@ -178,7 +200,7 @@ class VendorDetailScreen extends ConsumerStatefulWidget {
     this.initialVendor,
     this.showInstaHelp = false,
     this.initialInstaHelpTab = 0,
-    this.selectedServiceId,
+    this.selectedService,
     this.selectedRootCategoryName,
   });
 
@@ -189,7 +211,7 @@ class VendorDetailScreen extends ConsumerStatefulWidget {
   final VcsVendorModel? initialVendor;
   final bool showInstaHelp;
   final int initialInstaHelpTab;
-  final String? selectedServiceId;
+  final VendorCustomServiceModel? selectedService;
   final String? selectedRootCategoryName;
 
   @override
@@ -200,6 +222,9 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
   final Set<String> _selectedCategories = {};
   int? _selectedInstaHelpTab;
   bool _didSeedInitialCategory = false;
+  bool _didSeedSelectedService = false;
+  bool _scheduledSelectedServiceSeed = false;
+  bool _didOpenSelectedServiceDialog = false;
 
   // Catalog-style browse navigation for the services pane
   List<String> _vcsPath = [];
@@ -227,11 +252,26 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant VendorDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.vendorId != oldWidget.vendorId ||
+        widget.selectedService?.id != oldWidget.selectedService?.id) {
+      _didSeedSelectedService = false;
+      _scheduledSelectedServiceSeed = false;
+      _didOpenSelectedServiceDialog = false;
+      if (widget.selectedService == null) {
+        _resetVcsNav();
+      }
+    }
+  }
+
   void _clearAll() => setState(() { _selectedCategories.clear(); _resetVcsNav(); });
 
   bool get _vcsCanGoBack => _vcsHistory.isNotEmpty;
 
   void _resetVcsNav() {
+    _didSeedSelectedService = true;
     _vcsPath = [];
     _vcsActiveSubName = null;
     _vcsHistory.clear();
@@ -387,10 +427,10 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
       (vendorId: widget.vendorId, categoryId: null),
     ));
 
-    final nodesById =
-        ref.watch(vcsCatalogTreeProvider).valueOrNull ?? const {};
-    final vendorNodesById =
-        ref.watch(vendorNodeTreeProvider(widget.vendorId)).valueOrNull ?? const {};
+    final nodesAsync = ref.watch(vcsCatalogTreeProvider);
+    final vendorNodesAsync = ref.watch(vendorNodeTreeProvider(widget.vendorId));
+    final nodesById = nodesAsync.valueOrNull ?? const {};
+    final vendorNodesById = vendorNodesAsync.valueOrNull ?? const {};
 
     final categoryVendors = widget.initialCategoryId != null
         ? ref.watch(vcsVendorsProvider(widget.initialCategoryId!)).asData?.value
@@ -465,6 +505,86 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
     final cartItems = ref.watch(cartProvider);
     final hasCart = isWide && cartItems.isNotEmpty;
 
+    final filteredAllServices = _filterAndSortServices(allServices);
+    final targetServiceInList = widget.selectedService == null
+        ? null
+        : allServices
+            .where((s) => s.id == widget.selectedService!.id)
+            .firstOrNull;
+    final waitingForSelectedServiceTree = widget.selectedService != null &&
+        !_didSeedSelectedService &&
+        servicesAsync.hasValue &&
+        ((targetServiceInList?.vendorNodeId != null &&
+                vendorNodesAsync.isLoading &&
+                !vendorNodesAsync.hasValue) ||
+            (targetServiceInList?.vendorNodeId == null &&
+                targetServiceInList?.sourceCatalogNodeId != null &&
+                nodesAsync.isLoading &&
+                !nodesAsync.hasValue));
+
+    List<String> effectiveVcsPath = _vcsPath;
+    String? effectiveVcsActiveSubName = _vcsActiveSubName;
+
+    if (widget.selectedService != null &&
+        !_didSeedSelectedService &&
+        servicesAsync.hasValue &&
+        !waitingForSelectedServiceTree) {
+      final seedTree =
+          _buildVendorSvcTree(filteredAllServices, nodesById, vendorNodesById);
+      final match = _findServiceInTree(seedTree, widget.selectedService!.id);
+      if (match != null && match.path.isNotEmpty) {
+        final trimmedName = match.service.serviceName.trim();
+        final seededSubName = trimmedName.isNotEmpty ? trimmedName : null;
+        final seededHistory = <({List<String> path, String? subName})>[
+          for (int i = 0; i < match.path.length; i++)
+            (path: match.path.sublist(0, i), subName: null),
+        ];
+        final serviceForDialog = match.service;
+        effectiveVcsPath = match.path;
+        effectiveVcsActiveSubName = seededSubName;
+        if (!_scheduledSelectedServiceSeed) {
+          _scheduledSelectedServiceSeed = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            setState(() {
+              _didSeedSelectedService = true;
+              _vcsPath = List<String>.from(match.path);
+              _vcsActiveSubName = seededSubName;
+              _vcsHistory
+                ..clear()
+                ..addAll(seededHistory);
+            });
+            if (!_didOpenSelectedServiceDialog) {
+              _didOpenSelectedServiceDialog = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                VendorCustomServiceSheet.show(context, serviceForDialog);
+              });
+            }
+          });
+        }
+      } else if (!_scheduledSelectedServiceSeed) {
+        _scheduledSelectedServiceSeed = true;
+        final fallbackService = widget.selectedService!;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() => _didSeedSelectedService = true);
+          if (!_didOpenSelectedServiceDialog) {
+            _didOpenSelectedServiceDialog = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              VendorCustomServiceSheet.show(context, fallbackService);
+            });
+          }
+        });
+      }
+    }
+
+    final effectiveVcsCanGoBack = _vcsCanGoBack ||
+        (widget.selectedService != null &&
+            !_didSeedSelectedService &&
+            effectiveVcsPath.isNotEmpty);
+
     final activeHeaderCategory = widget.showInstaHelp
         ? switch (_selectedInstaHelpTab ?? widget.initialInstaHelpTab) {
             1 => 'Instant',
@@ -473,13 +593,16 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
           }
         : (_selectedCategories.length == 1
             ? _selectedCategories.first
-            : (_vcsPath.isNotEmpty ? _vcsPath.first : resolvedCategoryName));
-    final subPathSegments = (widget.showInstaHelp || _vcsPath.isEmpty)
+            : (effectiveVcsPath.isNotEmpty
+                ? effectiveVcsPath.first
+                : resolvedCategoryName));
+    final subPathSegments = (widget.showInstaHelp || effectiveVcsPath.isEmpty)
         ? const <String>[]
         : (activeHeaderCategory != null &&
-                _normCat(_vcsPath.first) == _normCat(activeHeaderCategory)
-            ? _vcsPath.sublist(1)
-            : _vcsPath);
+                _normCat(effectiveVcsPath.first) ==
+                    _normCat(activeHeaderCategory)
+            ? effectiveVcsPath.sublist(1)
+            : effectiveVcsPath);
 
     final pageBody = Column(
       children: [
@@ -491,7 +614,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
           subPathSegments: subPathSegments,
           serviceCount: widget.showInstaHelp ? 0 : allServices.length,
           onBack: () {
-            if (_vcsCanGoBack) {
+            if (effectiveVcsCanGoBack) {
               _vcsGoBack();
             } else {
               _handleBackToCategory(context, resolvedCategoryName);
@@ -500,16 +623,23 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
           onHomeTap: () => context.go('/'),
           onCategoryTap: () =>
               _handleBackToCategory(context, resolvedCategoryName),
-          onVendorTap: _vcsPath.isNotEmpty
+          onVendorTap: effectiveVcsPath.isNotEmpty
               ? () => setState(_resetVcsNav)
               : null,
           onSubPathTap: (subIndex) {
-            final offset = _vcsPath.length - subPathSegments.length;
+            final offset = effectiveVcsPath.length - subPathSegments.length;
             final targetLen = offset + subIndex + 1;
-            if (targetLen < _vcsPath.length) {
+            if (targetLen < effectiveVcsPath.length) {
               setState(() {
-                _vcsPath = _vcsPath.sublist(0, targetLen);
+                _didSeedSelectedService = true;
+                _vcsPath = effectiveVcsPath.sublist(0, targetLen);
                 _vcsActiveSubName = null;
+                _vcsHistory
+                  ..clear()
+                  ..addAll([
+                    for (int i = 0; i < targetLen; i++)
+                      (path: effectiveVcsPath.sublist(0, i), subName: null),
+                  ]);
               });
             }
           },
@@ -568,6 +698,10 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                     ),
                   ),
                   data: (services) {
+                    if (waitingForSelectedServiceTree) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+
                     final filteredServices =
                         _filterAndSortServices(services);
                     final fullTree =
@@ -578,7 +712,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                     // Resolve effective browse node from path, resetting if stale
                     _VendorSvcNode effectiveNode = tree;
                     bool pathValid = true;
-                    for (final seg in _vcsPath) {
+                    for (final seg in effectiveVcsPath) {
                       final child = effectiveNode.children[seg];
                       if (child == null) { pathValid = false; break; }
                       effectiveNode = child;
@@ -604,9 +738,24 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                         });
                     }
 
-                    final isAtRoot = _vcsPath.isEmpty;
+                    final isAtRoot = effectiveVcsPath.isEmpty;
                     final isLeafSubcategoryView =
                         !isAtRoot && effectiveNode.children.isEmpty;
+                    final sortedChildEntries =
+                        sortedEntries(effectiveNode.children);
+                    final activeSubNorm = effectiveVcsActiveSubName != null
+                        ? _normCat(effectiveVcsActiveSubName)
+                        : null;
+                    final activeSubMatchesChild = activeSubNorm != null &&
+                        sortedChildEntries
+                            .any((e) => _normCat(e.key) == activeSubNorm);
+                    final activeSubMatchesLeaf = activeSubNorm != null &&
+                        effectiveNode.leafServices
+                            .any((s) => _normCat(s.serviceName) == activeSubNorm);
+                    final isLeafServiceFiltered = !isAtRoot &&
+                        activeSubNorm != null &&
+                        (isLeafSubcategoryView ||
+                            (!activeSubMatchesChild && activeSubMatchesLeaf));
 
                     // When inside a leaf subcategory (products view), display the
                     // product names as the top chips; otherwise display child
@@ -624,15 +773,23 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                               seenProductNames.add(_normCat(svc.serviceName)))
                             svc.serviceName.trim(),
                       ];
+                    } else if (isLeafServiceFiltered) {
+                      final seenNames = <String>{};
+                      chipNames = [
+                        for (final e in sortedChildEntries)
+                          if (seenNames.add(_normCat(e.key))) e.key,
+                        for (final svc in effectiveNode.leafServices)
+                          if (svc.serviceName.trim().isNotEmpty &&
+                              seenNames.add(_normCat(svc.serviceName)))
+                            svc.serviceName.trim(),
+                      ];
                     } else {
-                      chipNames = sortedEntries(effectiveNode.children)
-                          .map((e) => e.key)
-                          .toList();
+                      chipNames = sortedChildEntries.map((e) => e.key).toList();
                     }
 
                     // Determine which chip is highlighted:
                     // - At root level: the single selected root category (if any).
-                    // - At subcategory or product level: _vcsActiveSubName (null = "All").
+                    // - At subcategory or product level: effectiveVcsActiveSubName (null = "All").
                     String? activeChipName;
                     if (isAtRoot) {
                       if (_selectedCategories.length == 1) {
@@ -641,27 +798,30 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                             .where((c) => _normCat(c) == selNorm)
                             .firstOrNull;
                       } else {
-                        activeChipName = _vcsActiveSubName;
+                        activeChipName = effectiveVcsActiveSubName;
                       }
                     } else {
-                      activeChipName = _vcsActiveSubName;
+                      activeChipName = activeSubNorm == null
+                          ? null
+                          : (chipNames
+                                  .where((c) => _normCat(c) == activeSubNorm)
+                                  .firstOrNull ??
+                              effectiveVcsActiveSubName);
                     }
 
                     final displayNode = effectiveNode;
                     var browsableEntries = sortedEntries(displayNode.children);
                     if (!isAtRoot &&
                         !isLeafSubcategoryView &&
-                        _vcsActiveSubName != null) {
-                      final activeNorm = _normCat(_vcsActiveSubName!);
+                        effectiveVcsActiveSubName != null) {
                       browsableEntries = browsableEntries
-                          .where((e) => _normCat(e.key) == activeNorm)
+                          .where((e) => _normCat(e.key) == activeSubNorm)
                           .toList();
                     }
                     var leafServices = displayNode.leafServices;
-                    if (isLeafSubcategoryView && _vcsActiveSubName != null) {
-                      final activeNorm = _normCat(_vcsActiveSubName!);
+                    if (isLeafServiceFiltered) {
                       leafServices = leafServices
-                          .where((s) => _normCat(s.serviceName) == activeNorm)
+                          .where((s) => _normCat(s.serviceName) == activeSubNorm)
                           .toList();
                     }
                     final hasContent = browsableEntries.isNotEmpty || leafServices.isNotEmpty;
@@ -750,7 +910,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                           ),
                         ),
                         // Back button (when Browse→ was used)
-                        if (_vcsCanGoBack)
+                        if (effectiveVcsCanGoBack)
                           SliverToBoxAdapter(
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(
@@ -896,7 +1056,7 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
     );
 
     return PopScope(
-      canPop: !_vcsCanGoBack,
+      canPop: !effectiveVcsCanGoBack,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _vcsGoBack();
       },

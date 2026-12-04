@@ -1,0 +1,79 @@
+ID,Module,Test Case,Steps,Expected Result,Pass/Fail,Reason (if Fail)
+1,Authentication,Login with valid phone number,"1. Open vendor app
+2. Enter registered phone number
+3. Click Get OTP",OTP sent and OTP screen shown,,
+2,Authentication,Enter correct OTP,"1. Enter the received OTP
+2. Click Submit",Vendor logged in and redirected to dashboard,,
+3,Authentication,Enter wrong OTP,"1. Enter incorrect OTP
+2. Click Submit",Error message shown,,
+4,Authentication,Resend OTP,"1. On OTP screen click Resend OTP",New OTP sent and countdown resets,,
+5,Authentication,Account inactive state,"1. Login with a deactivated vendor account",Account inactive screen shown with message,,
+6,Dashboard,Dashboard loads,"1. Login successfully",Dashboard with booking stats and summary visible,,
+7,Dashboard,Toggle online status,"1. On dashboard tap online/offline toggle",Status changes and vendor appears or disappears in dispatch accordingly,,
+8,Bookings,View bookings list,"1. Navigate to Bookings",All assigned bookings listed with status,,
+9,Bookings,View booking details,"1. Tap on a booking",Full booking details shown including customer address service and time,,
+10,Bookings,Accept a booking,"1. Open a pending booking
+2. Click Accept",Booking accepted and status updated and customer notified,,
+11,Bookings,Reject a booking,"1. Open a pending booking
+2. Click Reject
+3. Add reason",Booking rejected and reassigned,,
+12,Bookings,Mark booking as completed,"1. Open an in-progress booking
+2. Click Mark as Completed",Booking marked completed,,
+13,Bookings,View booking history,"1. Navigate to Bookings
+2. Filter by Completed status",Past completed bookings listed,,
+14,Services,View services list,"1. Navigate to Services",All vendor services listed,,
+15,Services,Add new service,"1. Click Add Service
+2. Fill in details and price
+3. Click Submit",Service submitted and pending admin approval,,
+16,Services,Edit service price,"1. Tap edit on a service
+2. Update price
+3. Click Submit",Change submitted and pending admin approval,,
+17,Services,Add service discount,"1. Tap edit on a service
+2. Add discount value
+3. Click Submit",Discount submitted and pending admin approval,,
+18,Services,View calendar overrides,"1. Navigate to Calendar Overrides",All calendar overrides listed,,
+19,Services,Add calendar override,"1. Click Add Override
+2. Set date and reason
+3. Click Submit",Override submitted and pending admin approval,,
+20,InstaHelp,View InstaHelp page,"1. Navigate to InstaHelp",InstaHelp configuration and orders shown,,
+21,InstaHelp,Update InstaHelp availability,"1. Toggle InstaHelp on or off",Status updated and pending admin approval if required,,
+22,Global Scheduling,View global schedule,"1. Navigate to Global Scheduling",Current schedule shown with working hours and days,,
+23,Global Scheduling,Set/update global schedule,"1. Update working hours or days
+2. Click Submit",Schedule submitted and pending admin approval,,
+24,Wallet,View wallet balance,"1. Navigate to Wallet",Current balance and transaction history shown,,
+25,Wallet,Top up wallet via Razorpay,"1. Click Top Up
+2. Enter amount
+3. Complete Razorpay payment",Payment successful and wallet balance updated,,
+26,Wallet,Top up payment failure,"1. Start top up
+2. Fail or dismiss the payment",Balance unchanged and error message shown,,
+27,Wallet,View wallet transaction history,"1. Navigate to Wallet",All credits and debits listed with dates,,
+28,Earnings,View earnings summary,"1. Navigate to Earnings",Total earnings for selected period shown,,
+29,Earnings,View earnings history,"1. Navigate to Earnings",Per-booking earnings breakdown shown,,
+30,Subscription,View current subscription,"1. Navigate to Subscription",Active plan details and expiry date shown,,
+31,Subscription,Browse available plans,"1. Navigate to Browse Plans",All subscription plans listed with features and pricing,,
+32,Subscription,Subscribe to a plan,"1. Select a plan
+2. Click Subscribe
+3. Complete payment",Subscription activated and confirmed,,
+33,Subscription,COD restriction without subscription,"1. Try to accept a COD booking without an active subscription",Error shown stating subscription required for COD,,
+34,Profile,View profile,"1. Navigate to Profile",Vendor info and details shown correctly,,
+35,Profile,Edit profile,"1. Click Edit
+2. Update details
+3. Click Save",Profile updated,,
+36,Profile,Update service areas,"1. Edit profile
+2. Update serving areas
+3. Click Save",Service areas updated,,
+37,Profile,PIN code lookup in profile,"1. Enter a valid PIN code in address field",Area and city auto-filled,,
+38,Documents,View documents,"1. Navigate to Documents",All uploaded documents listed with verification status,,
+39,Documents,Upload a document,"1. Click Upload
+2. Select file
+3. Click Submit",Document uploaded and pending admin verification,,
+40,Notifications,View notifications,"1. Navigate to Notifications",All notifications listed,,
+41,Notifications,Mark notification as read,"1. Tap on a notification",Notification marked as read,,
+42,Notifications,Mark notification as unread,"1. Long press or use toggle to mark unread",Notification marked as unread,,
+43,Notifications,Delete notification,"1. Tap delete on a notification
+2. Confirm",Notification removed,,
+44,Settings,View settings,"1. Navigate to Settings",Settings options shown,,
+45,Settings,No internet screen,"1. Disconnect internet
+2. Open or use the app",No internet screen shown with retry option,,
+46,Logout,Logout from app,"1. Navigate to Settings or Profile
+2. Click Logout",Vendor logged out and redirected to login screen,,

@@ -34,7 +34,7 @@ class BookingCard extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final (statusColor, statusLabel) = booking.isPaymentFailed
         ? (AppColors.error, 'Payment Failed')
-        : _statusMeta(booking.status);
+        : _statusMeta(booking.status, isVcs: booking.isVcsCatalogBooking);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -230,9 +230,10 @@ class BookingCard extends StatelessWidget {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-(Color, String) _statusMeta(String status) {
+(Color, String) _statusMeta(String status, {bool isVcs = false}) {
   switch (status) {
     case BookingStatus.pending:
+      if (isVcs) return (AppColors.error, 'Cancelled');
       return (AppColors.warning, 'Pending');
     case BookingStatus.assigned:
       return (AppColors.primary, 'Assigned');

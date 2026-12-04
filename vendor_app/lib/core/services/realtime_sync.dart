@@ -21,7 +21,7 @@ import '../network/app_branding_provider.dart';
 ///   dodo-vendor-sync      — bookings (all events).
 ///   dodo-vendor-settings  — settings (all events).
 ///   dodo-vendor-sub-{id}  — vendor_subscriptions scoped to this vendor.
-///   dodo-vendor-notif-{id} — notifications INSERT scoped to this vendor.
+///   dodo-vendor-notif-{id} — notifications (all events) scoped to this vendor.
 ///   dodo-vendor-wallet-{id} — vendor_wallets + wallet_transactions scoped to this vendor.
 ///   dodo-vendor-docs-{id}  — vendor_documents scoped to this vendor.
 ///   dodo-vendor-catalog    — catalog_nodes (all events, no filter needed — vendor
@@ -222,7 +222,7 @@ class VendorRealtimeSync {
     _notifChannel = _client
         .channel('dodo-vendor-notif-$vendorId')
         .onPostgresChanges(
-          event: PostgresChangeEvent.insert,
+          event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'notifications',
           filter: PostgresChangeFilter(
@@ -230,8 +230,8 @@ class VendorRealtimeSync {
             column: 'user_id',
             value: vendorId,
           ),
-          callback: (_) {
-            debugPrint('[DODO][VendorSync] notification INSERT → invalidating vendorNotificationsProvider');
+          callback: (payload) {
+            debugPrint('[DODO][VendorSync] notification ${payload.eventType} → invalidating vendorNotificationsProvider');
             _ref.invalidate(vendorNotificationsProvider);
           },
         )

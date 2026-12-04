@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../models/addon_model.dart';
 import '../../../models/faq_model.dart';
 import '../../../models/service_attribute_model.dart';
 import '../../address/services/address_providers.dart';
@@ -19,6 +20,8 @@ import '../../catalog/widgets/warranty_badge.dart';
 import '../../category/services/category_providers.dart';
 import '../../reviews/services/review_providers.dart';
 import '../../service/widgets/faq_section.dart';
+import '../../service/widgets/service_addon_section.dart';
+import '../../vendor_catalog/providers/vcs_providers.dart';
 import '../models/vendor_custom_service_model.dart';
 
 typedef _VcsAvailKey = ({String serviceId, double? lat, double? lng});
@@ -193,8 +196,20 @@ class _VendorCustomServiceScreenState
   String? _selectedAttrId;
   final Map<String, int> _quantities = {};
   AmcPlanModel? _selectedAmcPlan;
+  Set<String> _selectedAddonIds = {};
 
   VendorCustomServiceModel get service => widget.service;
+
+  @override
+  void initState() {
+    super.initState();
+    // Pre-populate addons from any existing cart item for this service.
+    final cart = ref.read(cartProvider);
+    final existing = cart.where((i) => i.customServiceId == service.id).firstOrNull;
+    if (existing != null && existing.addons.isNotEmpty) {
+      _selectedAddonIds = existing.addons.map((a) => a.addonId).toSet();
+    }
+  }
 
   int _qtyFor(String attrId) => _quantities[attrId] ?? 1;
 
@@ -210,6 +225,10 @@ class _VendorCustomServiceScreenState
         ref.watch(customServiceFaqsProvider(service.id)).valueOrNull ?? [];
     final attrs =
         ref.watch(serviceAttributesProvider(service.id)).valueOrNull ?? [];
+    final vcAddons =
+        ref.watch(vendorServiceAddonsProvider(service.id)).valueOrNull ?? [];
+    final selectedAddons =
+        buildSelectedAddons(vcAddons, _selectedAddonIds);
     final attrEntries = attrs.where((a) => a.options.isNotEmpty).toList();
     // Auto-select the cheapest attr so "From ₹X" and the initial booking-bar
     // price always show the minimum variant price.
@@ -355,6 +374,19 @@ class _VendorCustomServiceScreenState
                           _BeforeAfterSection(pairs: service.beforeAfterPairs),
                         _VcsShowcaseSection(customServiceId: service.id),
                         _VcsInlineAmcPlans(customServiceId: service.id, regularPrice: service.activePrice, onPlanChanged: (p) => setState(() => _selectedAmcPlan = p)),
+                        if (vcAddons.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                            child: ServiceAddonSection(
+                              addOns: vcAddons,
+                              selectedIds: _selectedAddonIds,
+                              onToggle: (id, selected) => setState(() {
+                                final ids = Set<String>.from(_selectedAddonIds);
+                                selected ? ids.add(id) : ids.remove(id);
+                                _selectedAddonIds = ids;
+                              }),
+                            ),
+                          ),
                         const SizedBox(height: 24),
                         _AccordionSection(
                           label: 'About this service',
@@ -427,6 +459,7 @@ class _VendorCustomServiceScreenState
                         service: service,
                         effectiveUnitPrice: effectiveUnitPrice,
                         effectiveQty: effectiveQty,
+                        selectedAddons: selectedAddons,
                       ),
               ],
             ),
@@ -463,6 +496,19 @@ class _VendorCustomServiceScreenState
                   _BeforeAfterSection(pairs: service.beforeAfterPairs),
                 _VcsShowcaseSection(customServiceId: service.id),
                 _VcsInlineAmcPlans(customServiceId: service.id, regularPrice: service.activePrice, onPlanChanged: (p) => setState(() => _selectedAmcPlan = p)),
+                if (vcAddons.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                    child: ServiceAddonSection(
+                      addOns: vcAddons,
+                      selectedIds: _selectedAddonIds,
+                      onToggle: (id, selected) => setState(() {
+                        final ids = Set<String>.from(_selectedAddonIds);
+                        selected ? ids.add(id) : ids.remove(id);
+                        _selectedAddonIds = ids;
+                      }),
+                    ),
+                  ),
                 const SizedBox(height: 24),
                 _AccordionSection(
                   label: 'About this service',
@@ -529,6 +575,7 @@ class _VendorCustomServiceScreenState
               service: service,
               effectiveUnitPrice: effectiveUnitPrice,
               effectiveQty: effectiveQty,
+              selectedAddons: selectedAddons,
             ),
     );
   }
@@ -584,7 +631,11 @@ class _WebScaffold extends ConsumerWidget {
     // to the cart qty so the web stepper stays in sync.
     final cartQty = cartItem?.quantity ?? 1;
     final displayQty = hasVariants ? effectiveQty : cartQty;
-    final displayUnitPrice = effectiveUnitPrice;
+    final webSelIds = ref.watch(vcsSelectedAddonIdsProvider(service.id));
+    final webAddons = ref.watch(vendorServiceAddonsProvider(service.id)).valueOrNull ?? [];
+    final webSelectedAddons = buildSelectedAddons(webAddons, webSelIds);
+    final webAddonsCost = totalAddonsPrice(webSelectedAddons);
+    final displayUnitPrice = effectiveUnitPrice + webAddonsCost;
 
     final screenH = MediaQuery.sizeOf(context).height;
 
@@ -643,6 +694,23 @@ class _WebScaffold extends ConsumerWidget {
             _BeforeAfterSection(pairs: service.beforeAfterPairs),
           _VcsShowcaseSection(customServiceId: service.id),
           _VcsInlineAmcPlans(customServiceId: service.id, regularPrice: service.activePrice, onPlanChanged: onAmcPlanChanged),
+          Builder(builder: (ctx) {
+            final webAddons = ref.watch(vendorServiceAddonsProvider(service.id)).valueOrNull ?? [];
+            final webSelectedIds = ref.watch(vcsSelectedAddonIdsProvider(service.id));
+            if (webAddons.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: ServiceAddonSection(
+                addOns: webAddons,
+                selectedIds: webSelectedIds,
+                onToggle: (id, selected) {
+                  final ids = Set<String>.from(webSelectedIds);
+                  selected ? ids.add(id) : ids.remove(id);
+                  ref.read(vcsSelectedAddonIdsProvider(service.id).notifier).state = ids;
+                },
+              ),
+            );
+          }),
           const SizedBox(height: 18),
           Text('FAQs',
               style: GoogleFonts.inter(
@@ -751,8 +819,9 @@ class _WebScaffold extends ConsumerWidget {
                             .read(cartProvider.notifier)
                             .addCustomServiceToCart(
                               service,
-                              unitPrice: effectiveUnitPrice,
+                              unitPrice: displayUnitPrice,
                               quantity: hasVariants ? effectiveQty : 1,
+                              addons: webSelectedAddons,
                             );
                         _handleVcsCartResult(context, result);
                       },
@@ -1532,10 +1601,12 @@ class _MobileBookingBar extends ConsumerWidget {
     required this.service,
     required this.effectiveUnitPrice,
     required this.effectiveQty,
+    this.selectedAddons = const [],
   });
   final VendorCustomServiceModel service;
   final double effectiveUnitPrice;
   final int effectiveQty;
+  final List<SelectedAddon> selectedAddons;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1546,7 +1617,8 @@ class _MobileBookingBar extends ConsumerWidget {
     final isUnavailable =
         service.availabilityStatus == 'temporarily_unavailable' && !inCart;
 
-    final displayTotal = effectiveUnitPrice * effectiveQty;
+    final addonsCost = totalAddonsPrice(selectedAddons);
+    final displayTotal = (effectiveUnitPrice + addonsCost) * effectiveQty;
 
     final hasCartBar = ref.watch(cartItemCountProvider) > 0;
     return Container(
@@ -1595,8 +1667,9 @@ class _MobileBookingBar extends ConsumerWidget {
                                 .read(cartProvider.notifier)
                                 .addCustomServiceToCart(
                                   service,
-                                  unitPrice: effectiveUnitPrice,
+                                  unitPrice: effectiveUnitPrice + addonsCost,
                                   quantity: effectiveQty,
+                                  addons: selectedAddons,
                                 );
                             _handleVcsCartResult(context, result);
                           },

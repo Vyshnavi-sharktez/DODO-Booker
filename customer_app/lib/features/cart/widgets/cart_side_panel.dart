@@ -2,6 +2,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../models/addon_model.dart';
+import '../../service/widgets/service_addon_section.dart';
+import '../../vendor_catalog/providers/vcs_providers.dart';
 import '../models/cart_item.dart';
 import '../providers/cart_provider.dart';
 import '../utils/cart_launcher.dart';
@@ -122,7 +125,7 @@ class _CartPanelItemState extends ConsumerState<_CartPanelItem> {
     final addonsTotal = item.addons.fold(0.0, (s, a) => s + a.addonPrice);
     final basePrice = item.unitPrice - addonsTotal;
 
-    return MouseRegion(
+    final card = MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -143,6 +146,22 @@ class _CartPanelItemState extends ConsumerState<_CartPanelItem> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (item.isCustomService &&
+                            item.vendorName != null &&
+                            item.vendorName!.isNotEmpty) ...[
+                          Text(
+                            item.vendorName!,
+                            style: GoogleFonts.inter(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: _kTextMuted,
+                              letterSpacing: 0.2,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                        ],
                         Text(
                           item.serviceName,
                           style: GoogleFonts.inter(
@@ -269,6 +288,74 @@ class _CartPanelItemState extends ConsumerState<_CartPanelItem> {
           ),
         ),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        card,
+        if (item.isCustomService && item.customServiceId != null)
+          _VcsCartAddonSection(item: item),
+      ],
+    );
+  }
+}
+
+// ── VCS add-on section inside cart panel ─────────────────────────────────────
+
+class _VcsCartAddonSection extends ConsumerStatefulWidget {
+  final CartItem item;
+  const _VcsCartAddonSection({required this.item});
+
+  @override
+  ConsumerState<_VcsCartAddonSection> createState() =>
+      _VcsCartAddonSectionState();
+}
+
+class _VcsCartAddonSectionState extends ConsumerState<_VcsCartAddonSection> {
+  late Set<String> _selectedAddonIds;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedAddonIds =
+        widget.item.addons.map((a) => a.addonId).toSet();
+  }
+
+  @override
+  void didUpdateWidget(_VcsCartAddonSection old) {
+    super.didUpdateWidget(old);
+    final oldIds = old.item.addons.map((a) => a.addonId).toSet();
+    final newIds = widget.item.addons.map((a) => a.addonId).toSet();
+    if (oldIds != newIds) setState(() => _selectedAddonIds = newIds);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allAddons = ref
+            .watch(vendorServiceAddonsProvider(widget.item.customServiceId!))
+            .valueOrNull ??
+        [];
+    if (allAddons.isEmpty) return const SizedBox.shrink();
+
+    return ServiceAddonSection(
+      addOns: allAddons,
+      selectedIds: _selectedAddonIds,
+      onToggle: (id, selected) {
+        final newIds = Set<String>.from(_selectedAddonIds);
+        selected ? newIds.add(id) : newIds.remove(id);
+        setState(() => _selectedAddonIds = newIds);
+
+        final newAddons = buildSelectedAddons(allAddons, newIds);
+        final currentAddonsTotal = totalAddonsPrice(widget.item.addons);
+        final basePrice = widget.item.unitPrice - currentAddonsTotal;
+        final newUnitPrice = basePrice + totalAddonsPrice(newAddons);
+
+        ref.read(cartProvider.notifier).updateAddons(
+              widget.item.bookingId,
+              newAddons,
+              newUnitPrice,
+            );
+      },
     );
   }
 }

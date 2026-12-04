@@ -11,6 +11,7 @@ import '../../../models/coupon_model.dart';
 import '../../../models/time_slot_model.dart';
 import '../../../features/booking/widgets/time_slot_card.dart';
 import '../../../features/booking/services/booking_providers.dart';
+import '../../../features/booking/services/booking_service.dart';
 import '../../../features/booking/services/coupon_providers.dart';
 import '../../../features/booking/widgets/available_coupons_sheet.dart';
 import '../../../features/booking/widgets/booking_success_dialog.dart';
@@ -288,6 +289,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
   }
 
+  // Returns the vendor ID if the cart contains VCS items, null otherwise.
+  String? get _vcsVendorId => ref
+      .read(cartProvider)
+      .where((i) => i.customServiceId != null)
+      .map((i) => i.vendorId)
+      .firstOrNull;
+
   Future<void> _pickCoupon() async {
     final result = await showModalBottomSheet<CouponModel>(
       context: context,
@@ -297,6 +305,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         subtotal: _subtotal,
         selectedCoupon: _selectedCoupon,
         cartNodeIds: _cartNodeIds,
+        vendorId: _vcsVendorId,
       ),
     );
     if (result != null) {
@@ -382,6 +391,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               code: _selectedCoupon!.code,
               subtotal: _subtotal,
               cartNodeIds: _cartNodeIds,
+              vendorId: _vcsVendorId,
             );
       } catch (e) {
         if (!mounted) return;
@@ -562,6 +572,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               reason: 'payment_failed',
             );
           } catch (_) {}
+          CheckoutService().cancelAmcContractForBooking(booking.id);
           if (!mounted) return;
           await showPaymentFailedDialog(
             context,
@@ -602,6 +613,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               reason: 'payment_failed',
             );
           } catch (_) {}
+          CheckoutService().cancelAmcContractForBooking(booking.id);
           if (!mounted) return;
           await showPaymentFailedDialog(
             context,
@@ -641,6 +653,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         }
         // Customer notification for online payment — fire-and-forget; must not block success path.
         CheckoutService().sendBookingConfirmedNotification(booking.id);
+        // Promote PV/VCS booking to 'assigned', send vendor/customer PV notifications,
+        // and send AMC renewal notifications — all deferred to after payment is verified.
+        CheckoutService().finalizeOnlineBookingAfterPayment(booking.id);
         if (!mounted) return;
       }
 
@@ -1247,12 +1262,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-                error: (e, _) => _ErrorRow(
-                  message: 'Could not load time slots',
-                  onRetry: () => ref.invalidate(
-                    timeSlotsProvider((date: dateStr!, serviceId: serviceId, parentNodeId: parentNodeId, vendorId: vendorId, customServiceId: customServiceId)),
-                  ),
-                ),
+                error: (e, _) => e is AvailabilityBlockedException
+                    ? _BlockedRow(reason: e.reason)
+                    : _ErrorRow(
+                        message: 'Could not load time slots',
+                        onRetry: () => ref.invalidate(
+                          timeSlotsProvider((date: dateStr!, serviceId: serviceId, parentNodeId: parentNodeId, vendorId: vendorId, customServiceId: customServiceId)),
+                        ),
+                      ),
                 data: (slots) => _SlotGrid(
                   slots: slots,
                   selected: _selectedSlot,
@@ -2552,6 +2569,51 @@ class _Row extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ── Availability blocked row ──────────────────────────────────────────────────
+
+class _BlockedRow extends StatelessWidget {
+  const _BlockedRow({this.reason});
+  final String? reason;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.event_busy_rounded, size: 16, color: AppColors.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Vendor unavailable on this date.',
+                  style: tt.bodySmall?.copyWith(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (reason != null && reason!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(reason!, style: tt.bodySmall?.copyWith(color: AppColors.textSecondary)),
+                ],
+                const SizedBox(height: 2),
+                Text(
+                  'Please select a different date.',
+                  style: tt.bodySmall?.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

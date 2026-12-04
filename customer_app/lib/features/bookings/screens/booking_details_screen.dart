@@ -10,6 +10,8 @@ import '../../../models/my_booking_model.dart';
 import '../../catalog/providers/catalog_providers.dart';
 import '../../catalog/utils/catalog_launcher.dart';
 import '../services/bookings_providers.dart';
+import '../../vendor_catalog/models/vcs_vendor_model.dart';
+import '../../vendor_catalog/screens/vendor_detail_screen.dart';
 import '../widgets/booking_status_timeline.dart';
 import '../../notifications/services/notification_providers.dart';
 import '../../profile/services/profile_providers.dart';
@@ -82,6 +84,9 @@ class _BookingDetailsScreenState extends ConsumerState<BookingDetailsScreen> {
             children: [
               _StatusBanner(booking: booking),
               _CallVendorCard(booking: booking),
+              if (booking.vendorId != null &&
+                  booking.status != BookingStatus.pending)
+                _VendorCard(booking: booking),
               if (booking.isPaymentFailed)
                 const _PaymentFailedInfoBanner(),
               if (booking.isCancelled && !booking.isCod)
@@ -296,6 +301,275 @@ bool _otpVisibleForStatus(String status) => const {
       BookingStatus.awaitingVerification,
     }.contains(status);
 
+// ── Vendor Card ───────────────────────────────────────────────────────────────
+
+class _VendorCard extends ConsumerWidget {
+  final MyBookingModel booking;
+
+  const _VendorCard({required this.booking});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vendorId = booking.vendorId!;
+    final vendorAsync = ref.watch(bookingVendorInfoProvider(vendorId));
+
+    return vendorAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => _fallbackCard(context, vendorId),
+      data: (vendor) {
+        if (vendor == null) return _fallbackCard(context, vendorId);
+        return _vendorInfoCard(context, vendor, vendorId);
+      },
+    );
+  }
+
+  Widget _vendorInfoCard(
+      BuildContext context, Map<String, dynamic> vendor, String vendorId) {
+    final tt = Theme.of(context).textTheme;
+    final businessName = vendor['business_name'] as String? ??
+        booking.vendorName ??
+        'Your Service Provider';
+    final rating = (vendor['rating'] as num?)?.toDouble();
+    final profileImageUrl = vendor['profile_image_url'] as String?;
+    final city = vendor['city'] as String?;
+    final totalReviews = (vendor['total_reviews'] as num?)?.toInt() ?? 0;
+    final isOnline = vendor['is_online'] as bool? ?? false;
+
+    final isVcs = booking.isVcsCatalogBooking;
+
+    void navigate() {
+      final initialVendor = VcsVendorModel(
+        id: vendorId,
+        businessName: businessName,
+        rating: rating,
+        profileImageUrl: profileImageUrl,
+        isOnline: isOnline,
+        totalReviews: totalReviews,
+        city: city,
+      );
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => VendorDetailScreen(
+          vendorId: vendorId,
+          vendorName: businessName,
+          initialVendor: initialVendor,
+        ),
+      ));
+    }
+
+    final card = Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          // Avatar
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: profileImageUrl != null
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.network(
+                      profileImageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.storefront_rounded,
+                        color: AppColors.primary,
+                        size: 24,
+                      ),
+                    ),
+                  )
+                : const Icon(
+                    Icons.storefront_rounded,
+                    color: AppColors.primary,
+                    size: 24,
+                  ),
+          ),
+          const SizedBox(width: 12),
+          // Name + rating
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        businessName,
+                        style: tt.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (isOnline)
+                      Container(
+                        margin: const EdgeInsets.only(left: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.success.withAlpha(25),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: const BoxDecoration(
+                                color: AppColors.success,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Online',
+                              style: TextStyle(
+                                color: AppColors.success,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    if (rating != null) ...[
+                      const Icon(Icons.star_rounded,
+                          size: 14, color: Color(0xFFF6AA30)),
+                      const SizedBox(width: 3),
+                      Text(
+                        rating.toStringAsFixed(1),
+                        style: tt.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      if (totalReviews > 0) ...[
+                        Text(
+                          ' ($totalReviews)',
+                          style: tt.labelSmall
+                              ?.copyWith(color: AppColors.textSecondary),
+                        ),
+                      ],
+                      if (city != null) const SizedBox(width: 8),
+                    ],
+                    if (city != null) ...[
+                      const Icon(Icons.location_on_outlined,
+                          size: 12, color: AppColors.textHint),
+                      const SizedBox(width: 2),
+                      Flexible(
+                        child: Text(
+                          city,
+                          style: tt.labelSmall
+                              ?.copyWith(color: AppColors.textSecondary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (isVcs) ...[
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right_rounded,
+                size: 18, color: AppColors.textHint),
+          ],
+        ],
+      ),
+    );
+
+    return isVcs ? GestureDetector(onTap: navigate, child: card) : card;
+  }
+
+  Widget _fallbackCard(BuildContext context, String vendorId) {
+    final tt = Theme.of(context).textTheme;
+    final name = booking.vendorName ?? 'Service Provider';
+    final isVcs = booking.isVcsCatalogBooking;
+    final card = Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.storefront_rounded,
+                color: AppColors.primary, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  name,
+                  style: tt.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Vendor Details',
+                  style: tt.labelSmall
+                      ?.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          if (isVcs) ...[
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right_rounded,
+                size: 18, color: AppColors.textHint),
+          ],
+        ],
+      ),
+    );
+    return isVcs
+        ? GestureDetector(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => VendorDetailScreen(
+                vendorId: vendorId,
+                vendorName: name,
+              ),
+            )),
+            child: card,
+          )
+        : card;
+  }
+}
+
 // ── Status Banner ─────────────────────────────────────────────────────────────
 
 class _StatusBanner extends StatelessWidget {
@@ -389,6 +663,9 @@ class _StatusBanner extends StatelessWidget {
     }
     switch (status) {
       case BookingStatus.pending:
+        if (booking.isVcsCatalogBooking) {
+          return (AppColors.error, 'Booking Cancelled', Icons.cancel_rounded);
+        }
         return (AppColors.warning, 'Waiting for provider assignment', Icons.hourglass_top_rounded);
       case BookingStatus.assigned:
         return (AppColors.primary, 'Vendor has been assigned', Icons.person_pin_rounded);

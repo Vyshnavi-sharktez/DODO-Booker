@@ -247,6 +247,10 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
       });
     }
     final activeCount = _activeFilterCount(filterData);
+    // When exactly one category filter is active, use it as the page title.
+    final activeTitle = _selectedServiceNames.length == 1
+        ? _selectedServiceNames.first
+        : resolvedCategoryName;
     final isWide = MediaQuery.sizeOf(context).width >= 768;
 
     // ── Desktop UI ────────────────────────────────────────────────────────────
@@ -264,7 +268,7 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
         body: Column(
           children: [
             _CategorySubHeader(
-              categoryName: widget.categoryName,
+              categoryName: activeTitle,
               vendorCount: vendorsAsync.asData?.value != null
                   ? _filtered(vendorsAsync.asData!.value, filterData).length
                   : 0,
@@ -328,7 +332,7 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
         child: Column(
           children: [
             _MobileCompactHeader(
-              categoryName: widget.categoryName,
+              categoryName: activeTitle,
               vendorCount: filteredCount,
               activeFilterCount: activeCount,
               onFilterTap: () => _openMobileFilters(context, filterData),

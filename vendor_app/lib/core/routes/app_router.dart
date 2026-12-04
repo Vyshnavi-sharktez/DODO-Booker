@@ -30,6 +30,7 @@ import '../../features/instahelp/presentation/pages/instahelp_page.dart';
 import '../../features/services/presentation/pages/vendor_calendar_overrides_page.dart';
 import '../../features/earnings/presentation/pages/earnings_page.dart';
 import '../../features/vendor_global_scheduling/presentation/pages/vendor_global_scheduling_page.dart';
+import '../../features/coupons/presentation/pages/vendor_coupons_page.dart';
 
 // Bridges Riverpod auth state into a Listenable so GoRouter re-evaluates its
 // redirect whenever auth state changes (e.g. session restored on cold start).
@@ -186,6 +187,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: RoutePaths.vendorGlobalScheduling,
             name: RouteNames.vendorGlobalScheduling,
             builder: (context, state) => const VendorGlobalSchedulingPage(),
+          ),
+          GoRoute(
+            path: RoutePaths.coupons,
+            name: RouteNames.coupons,
+            builder: (context, state) => const VendorCouponsPage(),
           ),
           GoRoute(
             path: RoutePaths.subscription,

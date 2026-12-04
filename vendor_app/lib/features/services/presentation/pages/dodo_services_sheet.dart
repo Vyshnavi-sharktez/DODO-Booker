@@ -124,7 +124,10 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
         final allServices =
             ref.read(myServiceRequestsProvider).valueOrNull ?? [];
         final activeCatIds = allServices
-            .where((r) => r.vendorCategoryId != null && r.isActiveCustomService)
+            .where((r) =>
+                r.vendorCategoryId != null &&
+                r.isActiveCustomService &&
+                !r.isAdminCreated)
             .map((r) => r.vendorCategoryId!)
             .toSet();
         final usedRoots =

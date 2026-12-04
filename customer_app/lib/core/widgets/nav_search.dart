@@ -155,7 +155,7 @@ class _NavSearchCoreState extends State<_NavSearchCore> {
           AppRoutes.vcVendorDirect.replaceFirst(':vendorId', svc.vendorId),
           extra: {
             'vendorName': svc.vendorName,
-            'selectedServiceId': svc.id,
+            'selectedService': svc,
           },
         );
       } else {
@@ -184,11 +184,22 @@ class _NavSearchCoreState extends State<_NavSearchCore> {
   }
 
   void _onTrendingTap(String name) {
+    // Cancel any pending focus-close timer so it cannot fire _close()/_ctrl.clear()
+    // while focus is being restored after the chip tap.
+    _focusCloseTimer?.cancel();
     _ctrl.value = TextEditingValue(
       text: name,
       selection: TextSelection.collapsed(offset: name.length),
     );
-    _focus.requestFocus();
+    if (!_focus.hasFocus) _focus.requestFocus();
+    // Re-apply cursor position on the next frame: some platforms (Android/web)
+    // override the selection with "select-all" when focus is restored, causing
+    // the first typed character to replace the entire chip text.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _ctrl.text == name) {
+        _ctrl.selection = TextSelection.collapsed(offset: name.length);
+      }
+    });
   }
 
   void _submitFirst() {
@@ -198,7 +209,12 @@ class _NavSearchCoreState extends State<_NavSearchCore> {
     } else if (scope is VendorDetailSearchScope) {
       if (_panelServiceResults.isNotEmpty) _onCustomServiceTap(_panelServiceResults.first);
     } else {
-      if (_panelResults.isNotEmpty) _onNodeTap(_panelResults.first);
+      // Global scope: open the first available result.
+      if (_panelResults.isNotEmpty) {
+        _onNodeTap(_panelResults.first);
+      } else if (_panelServiceResults.isNotEmpty) {
+        _onCustomServiceTap(_panelServiceResults.first);
+      }
     }
   }
 
@@ -1763,7 +1779,7 @@ class _MobileSearchModalState extends State<_MobileSearchModal> {
           AppRoutes.vcVendorDirect.replaceFirst(':vendorId', svc.vendorId),
           extra: {
             'vendorName': svc.vendorName,
-            'selectedServiceId': svc.id,
+            'selectedService': svc,
           },
         );
       } else {
@@ -1795,7 +1811,15 @@ class _MobileSearchModalState extends State<_MobileSearchModal> {
       text: name,
       selection: TextSelection.collapsed(offset: name.length),
     );
-    _focus.requestFocus();
+    if (!_focus.hasFocus) _focus.requestFocus();
+    // Re-apply cursor position on the next frame: some platforms (Android/web)
+    // override the selection with "select-all" when focus is restored, causing
+    // the first typed character to replace the entire chip text.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _ctrl.text == name) {
+        _ctrl.selection = TextSelection.collapsed(offset: name.length);
+      }
+    });
   }
 
   void _submitFirst() {
@@ -1805,7 +1829,12 @@ class _MobileSearchModalState extends State<_MobileSearchModal> {
     } else if (scope is VendorDetailSearchScope) {
       if (_panelServiceResults.isNotEmpty) _onCustomServiceTap(_panelServiceResults.first);
     } else {
-      if (_panelResults.isNotEmpty) _onNodeTap(_panelResults.first);
+      // Global scope: open the first available result directly.
+      if (_panelResults.isNotEmpty) {
+        _onNodeTap(_panelResults.first);
+      } else if (_panelServiceResults.isNotEmpty) {
+        _onCustomServiceTap(_panelServiceResults.first);
+      }
     }
   }
 

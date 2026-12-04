@@ -1186,11 +1186,39 @@ class _OnlineStatusToggleState extends ConsumerState<_OnlineStatusToggle> {
 
   Future<void> _toggle(String vendorId, bool currentIsOnline) async {
     if (_saving) return;
+
+    final goingOnline = !currentIsOnline;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(goingOnline ? 'Go Online?' : 'Go Offline?'),
+        content: Text(
+          goingOnline
+              ? 'You will start receiving new booking assignments.'
+              : 'You will stop receiving new booking assignments until you go online again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: goingOnline
+                ? FilledButton.styleFrom(backgroundColor: AppColors.success)
+                : FilledButton.styleFrom(backgroundColor: AppColors.textSecondary),
+            child: Text(goingOnline ? 'Go Online' : 'Go Offline'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() => _saving = true);
     try {
       await ref.read(profileDatasourceProvider).updateById(
         id: vendorId,
-        fields: {'is_online': !currentIsOnline},
+        fields: {'is_online': goingOnline},
       );
       ref.invalidate(vendorProfileProvider);
     } catch (e) {

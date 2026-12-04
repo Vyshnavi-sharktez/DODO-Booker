@@ -1,8 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../coupons/domain/models/vendor_coupon_model.dart';
+import '../../../coupons/presentation/providers/vendor_coupons_providers.dart';
+import '../../../coupons/presentation/widgets/vendor_coupon_form_dialog.dart';
 
 // â”€â”€ Local attribute models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -196,7 +200,7 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 10, vsync: this, initialIndex: widget.initialTab.clamp(0, 9));
+    _tabController = TabController(length: 11, vsync: this, initialIndex: widget.initialTab.clamp(0, 10));
     _loadContent(); // chains to _loadAttrs() and _loadAddons()
     _loadCatalogConfigs();
     _loadPendingConfigs();
@@ -1654,6 +1658,7 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
                     ],
                   ),
                 ),
+                const Tab(text: 'Coupons'),
               ],
             ),
 
@@ -1672,6 +1677,7 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
                   _buildPricingTab(),
                   _buildFaqsTab(),
                   _buildAmcPlansTab(),
+                  _buildCouponsTab(),
                 ],
               ),
             ),
@@ -2775,6 +2781,12 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
         ],
       ),
     );
+  }
+
+  // ── Coupons tab ───────────────────────────────────────────────────────────
+
+  Widget _buildCouponsTab() {
+    return _ServiceCouponsTab(serviceId: widget.serviceId);
   }
 }
 
@@ -4731,6 +4743,287 @@ class _FaqRowState extends State<_FaqRow> {
             minLines: 2,
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Service coupons tab (embedded in VendorServiceConfigDialog)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ServiceCouponsTab extends ConsumerWidget {
+  final String serviceId;
+
+  const _ServiceCouponsTab({required this.serviceId});
+
+  Future<void> _openForm(BuildContext context, WidgetRef ref,
+      {VendorCouponModel? existing}) async {
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => VendorCouponFormDialog(existing: existing),
+    );
+    if (result == null) return;
+
+    final notifier = ref.read(vendorCouponsProvider.notifier);
+    try {
+      if (existing != null) {
+        await notifier.updateCoupon(
+          couponId: existing.id,
+          code: result['code'] as String,
+          discountType: result['discount_type'] as String,
+          discountValue: result['discount_value'] as double,
+          description: result['description'] as String?,
+          minOrderAmount: result['min_order_amount'] as double?,
+          maxDiscountAmount: result['max_discount_amount'] as double?,
+          usageLimit: result['usage_limit'] as int?,
+          validFrom: result['valid_from'] as DateTime?,
+          validTo: result['valid_to'] as DateTime?,
+          isActive: result['is_active'] as bool,
+          customerEligibility:
+              result['customer_eligibility'] as String? ?? 'all_customers',
+          maxOrderWiseLimit: result['max_order_wise_limit'] as int?,
+          selectedCustomerIds:
+              (result['selected_customer_ids'] as List?)?.cast<String>() ?? [],
+        );
+      } else {
+        await notifier.createCoupon(
+          code: result['code'] as String,
+          discountType: result['discount_type'] as String,
+          discountValue: result['discount_value'] as double,
+          description: result['description'] as String?,
+          minOrderAmount: result['min_order_amount'] as double?,
+          maxDiscountAmount: result['max_discount_amount'] as double?,
+          usageLimit: result['usage_limit'] as int?,
+          validFrom: result['valid_from'] as DateTime?,
+          validTo: result['valid_to'] as DateTime?,
+          isActive: result['is_active'] as bool,
+          customerEligibility:
+              result['customer_eligibility'] as String? ?? 'all_customers',
+          maxOrderWiseLimit: result['max_order_wise_limit'] as int?,
+          selectedCustomerIds:
+              (result['selected_customer_ids'] as List?)?.cast<String>() ?? [],
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ));
+      }
+    }
+  }
+
+  Future<void> _confirmDelete(
+      BuildContext context, WidgetRef ref, VendorCouponModel coupon) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Coupon'),
+        content:
+            Text('Delete coupon "${coupon.code}"? This cannot be undone.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(vendorCouponsProvider.notifier).deleteCoupon(coupon.id);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final couponsAsync = ref.watch(vendorCouponsProvider);
+
+    return Stack(
+      children: [
+        couponsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Failed to load coupons',
+                    style: TextStyle(color: AppColors.textSecondary)),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () =>
+                      ref.read(vendorCouponsProvider.notifier).refresh(),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+          data: (coupons) => coupons.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.discount_outlined,
+                          size: 48, color: AppColors.textHint),
+                      const SizedBox(height: 10),
+                      Text('No coupons yet',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(color: AppColors.textSecondary)),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Coupons you create apply to all your VCS services.',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: AppColors.textHint),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+                  itemCount: coupons.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final c = coupons[i];
+                    return _CouponMiniTile(
+                      coupon: c,
+                      onEdit: () => _openForm(context, ref, existing: c),
+                      onDelete: () => _confirmDelete(context, ref, c),
+                    );
+                  },
+                ),
+        ),
+        Positioned(
+          bottom: 16,
+          right: 16,
+          child: FloatingActionButton.extended(
+            heroTag: 'coupons_tab_fab',
+            onPressed: () => _openForm(context, ref),
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.add, size: 20),
+            label: const Text('New Coupon'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CouponMiniTile extends StatelessWidget {
+  final VendorCouponModel coupon;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _CouponMiniTile({
+    required this.coupon,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  Color _statusColor(String s) => switch (s) {
+        'Active' => AppColors.success,
+        'Scheduled' => AppColors.info,
+        'Exhausted' => AppColors.warning,
+        _ => AppColors.textHint,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final status = coupon.statusLabel;
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      color: AppColors.surface,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        coupon.code,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          letterSpacing: 1,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color:
+                              _statusColor(status).withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          status,
+                          style: TextStyle(
+                              fontSize: 9.5,
+                              color: _statusColor(status),
+                              fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    coupon.discountLabel,
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.accent,
+                        fontWeight: FontWeight.w600),
+                  ),
+                  if (coupon.minOrderAmount != null)
+                    Text(
+                      'Min ₹${coupon.minOrderAmount!.toStringAsFixed(0)}',
+                      style: const TextStyle(
+                          fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              onPressed: onEdit,
+              color: AppColors.textSecondary,
+              visualDensity: VisualDensity.compact,
+            ),
+            IconButton(
+              icon: const Icon(Icons.delete_outline, size: 18),
+              onPressed: onDelete,
+              color: AppColors.error,
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -14,6 +14,15 @@ import '../../../features/amc/services/amc_visit_number_service.dart';
 import 'coupon_service.dart';
 
 
+class AvailabilityBlockedException implements Exception {
+  final String? reason;
+  const AvailabilityBlockedException({this.reason});
+  @override
+  String toString() => reason?.isNotEmpty == true
+      ? reason!
+      : 'Vendor unavailable on this date.';
+}
+
 class BookingService {
   static const _phoneKey = 'dodo_auth_phone';
   final _client = Supabase.instance.client;
@@ -644,9 +653,10 @@ class BookingService {
         if (blockResult is List && blockResult.isNotEmpty) {
           final row = blockResult.first as Map<String, dynamic>;
           if (row['is_full_day_blocked'] as bool? ?? false) {
+            final reason = row['block_reason'] as String?;
             debugPrint(
-                '[DODO][Slots] → returning [] (full-day availability block on $dateStr)');
-            return [];
+                '[DODO][Slots] → blocked (full-day availability block on $dateStr, reason=$reason)');
+            throw AvailabilityBlockedException(reason: reason);
           }
           final rawBlocked = row['blocked_slots'];
           if (rawBlocked is List && rawBlocked.isNotEmpty) {

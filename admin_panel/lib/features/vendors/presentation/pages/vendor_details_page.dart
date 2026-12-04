@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/rbac/permission_guard.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/admin_back_button.dart';
+import '../../../vendor_service_requests/domain/models/vendor_service_request.dart';
 import '../../../vendor_settlement/application/providers/vendor_settlement_providers.dart';
 import '../../application/providers/vendor_detail_providers.dart';
 import '../../application/providers/vendors_providers.dart';
@@ -15,6 +16,8 @@ import '../../domain/models/vendor.dart';
 import '../../domain/models/vendor_detail.dart';
 import '../../domain/models/vendor_penalty_record.dart';
 import '../widgets/manual_penalty_dialog.dart';
+import '../../../vendor_serving_areas/application/providers/vendor_serving_areas_providers.dart';
+import '../../../vendor_serving_areas/domain/models/vendor_serving_area.dart';
 import '../widgets/vendor_form_dialog.dart';
 import '../widgets/vendor_wallet_history_dialog.dart';
 
@@ -108,8 +111,8 @@ class _VendorDetailView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
-      length: 5,
-      initialIndex: initialTab.clamp(0, 4),
+      length: 6,
+      initialIndex: initialTab.clamp(0, 5),
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -133,6 +136,7 @@ class _VendorDetailView extends ConsumerWidget {
                 Tab(text: 'Analytics'),
                 Tab(text: 'Penalty History'),
                 Tab(text: 'Services'),
+                Tab(text: 'Serving Areas'),
               ],
             ),
             const SizedBox(height: 16),
@@ -144,6 +148,7 @@ class _VendorDetailView extends ConsumerWidget {
                   _AnalyticsTab(vendor: vendor, vendorId: vendorId),
                   _PenaltyHistoryTab(vendorId: vendorId),
                   _ServicesTab(vendorId: vendorId),
+                  _ServingAreasTab(vendorId: vendorId),
                 ],
               ),
             ),
@@ -1661,49 +1666,253 @@ class _ServicesTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final servicesAsync = ref.watch(vendorPlatformServicesProvider(vendorId));
+    final platformAsync = ref.watch(vendorPlatformServicesProvider(vendorId));
+    final vcsAsync = ref.watch(vendorVcsServicesProvider(vendorId));
     final parentOf = ref.watch(adminCatalogParentMapProvider).valueOrNull ?? const {};
 
-    return servicesAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => _ErrorView(
-        message: 'Failed to load services: $e',
-        onRetry: () => ref.invalidate(vendorPlatformServicesProvider(vendorId)),
-      ),
-      data: (services) {
-        if (services.isEmpty) {
-          return const _EmptyTabState(
-            icon: Icons.home_repair_service_outlined,
-            message: 'No platform services added',
-            sub: 'This vendor has not added any services from the app catalog.',
-          );
-        }
+    final List<VendorPlatformService> platform =
+        platformAsync.valueOrNull ?? const [];
+    final List<VendorServiceRequest> vcs = vcsAsync.valueOrNull ?? const [];
 
-        final tree = _buildAdminServicesTree(services, parentOf);
-        final rootEntries = tree.children.entries.toList()
-          ..sort((a, b) {
-            if (a.key == 'Other') return 1;
-            if (b.key == 'Other') return -1;
-            return a.key.compareTo(b.key);
-          });
+    if (platformAsync.isLoading && vcsAsync.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: rootEntries.length,
-          itemBuilder: (_, i) {
-            final entry = rootEntries[i];
+    if (platform.isEmpty && vcs.isEmpty) {
+      if (platformAsync.hasError || vcsAsync.hasError) {
+        return _ErrorView(
+          message: 'Failed to load services',
+          onRetry: () {
+            ref.invalidate(vendorPlatformServicesProvider(vendorId));
+            ref.invalidate(vendorVcsServicesProvider(vendorId));
+          },
+        );
+      }
+      return const _EmptyTabState(
+        icon: Icons.home_repair_service_outlined,
+        message: 'No services added',
+        sub: 'This vendor has no active services yet.',
+      );
+    }
+
+    // Group VCS services by category name
+    final vcsByCategory = <String, List<VendorServiceRequest>>{};
+    for (final r in vcs) {
+      final cat = r.vendorCategoryName ?? 'Uncategorized';
+      vcsByCategory.putIfAbsent(cat, () => []).add(r);
+    }
+
+    final tree = _buildAdminServicesTree(platform, parentOf);
+    final rootEntries = tree.children.entries.toList()
+      ..sort((a, b) {
+        if (a.key == 'Other') return 1;
+        if (b.key == 'Other') return -1;
+        return a.key.compareTo(b.key);
+      });
+
+    final vcsCatEntries = vcsByCategory.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (vcs.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Custom Services',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textSecondary,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          ...vcsCatEntries.asMap().entries.map((entry) {
+            final i = entry.key;
+            final catName = entry.value.key;
+            final catServices = entry.value.value;
+            final catColor = _kAdminCatColors[i % _kAdminCatColors.length];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _VcsCategorySection(
+                categoryName: catName,
+                services: catServices,
+                catColor: catColor,
+              ),
+            );
+          }),
+          if (platform.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 4, bottom: 8),
+              child: Divider(color: AppColors.border),
+            ),
+        ],
+        if (platform.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Platform Services',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textSecondary,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          ...rootEntries.asMap().entries.map((entry) {
+            final i = entry.key;
             final catColor = _kAdminCatColors[i % _kAdminCatColors.length];
             return Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: _AdminTreeSection(
-                node: entry.value,
+                node: entry.value.value,
                 catColor: catColor,
                 depth: 0,
               ),
             );
-          },
-        );
-      },
+          }),
+        ],
+      ],
+    );
+  }
+}
+
+// ── VCS Category Section ──────────────────────────────────────────────────────
+
+class _VcsCategorySection extends StatefulWidget {
+  const _VcsCategorySection({
+    required this.categoryName,
+    required this.services,
+    required this.catColor,
+  });
+
+  final String categoryName;
+  final List<VendorServiceRequest> services;
+  final Color catColor;
+
+  @override
+  State<_VcsCategorySection> createState() => _VcsCategorySectionState();
+}
+
+class _VcsCategorySectionState extends State<_VcsCategorySection> {
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: widget.catColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Icon(Icons.folder_rounded,
+                        size: 15, color: widget.catColor),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.categoryName,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${widget.services.length} service${widget.services.length == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded)
+            ...widget.services.asMap().entries.map((e) {
+              final r = e.value;
+              final price = r.activePrice ?? r.price;
+              return Column(
+                children: [
+                  const Divider(height: 1, color: AppColors.border),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 40),
+                        Expanded(
+                          child: Text(
+                            r.serviceName,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (price != null)
+                          Text(
+                            '₹${price.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.success.withAlpha(20),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                                color: AppColors.success.withAlpha(80)),
+                          ),
+                          child: const Text(
+                            'Active',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.success,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }),
+        ],
+      ),
     );
   }
 }
@@ -2203,5 +2412,301 @@ class _VendorPerformanceSectionState
       ),
     );
   }
+}
+
+// ── Serving Areas Tab ──────────────────────────────────────────────────────────
+
+class _ServingAreasTab extends ConsumerStatefulWidget {
+  const _ServingAreasTab({required this.vendorId});
+  final String vendorId;
+
+  @override
+  ConsumerState<_ServingAreasTab> createState() => _ServingAreasTabState();
+}
+
+class _ServingAreasTabState extends ConsumerState<_ServingAreasTab> {
+  Set<String> _selected = {};
+  bool _initialised = false;
+  bool _saving = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final allAreasAsync = ref.watch(vendorServingAreasProvider);
+    final assignedAsync = ref.watch(vendorAssignedAreaIdsProvider(widget.vendorId));
+
+    return allAreasAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.error))),
+      data: (allAreas) => assignedAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.error))),
+        data: (assignedIds) {
+          if (!_initialised) {
+            _selected = Set<String>.from(assignedIds);
+            _initialised = true;
+          }
+
+          final activeAreas = allAreas.where((a) => a.isActive).toList();
+          final inactiveAreas = allAreas.where((a) => !a.isActive).toList();
+
+          final changed = _selected.length != assignedIds.length ||
+              _selected.any((id) => !assignedIds.contains(id));
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header row
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 0, 0, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Serving Areas',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${_selected.length} area${_selected.length == 1 ? '' : 's'} assigned',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (changed)
+                      FilledButton.icon(
+                        onPressed: _saving ? null : () => _save(assignedIds),
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.save_rounded, size: 16),
+                        label: const Text('Save Changes'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
+              // Area list
+              Expanded(
+                child: allAreas.isEmpty
+                    ? _EmptyAreas()
+                    : ListView(
+                        children: [
+                          if (activeAreas.isNotEmpty) ...[
+                            _AreaSectionLabel(
+                                label: 'Active Areas (${activeAreas.length})'),
+                            ...activeAreas.map((area) => _AreaRow(
+                                  area: area,
+                                  isAssigned: _selected.contains(area.id),
+                                  onToggle: (v) => setState(() {
+                                    if (v) {
+                                      _selected.add(area.id);
+                                    } else {
+                                      _selected.remove(area.id);
+                                    }
+                                  }),
+                                )),
+                          ],
+                          if (inactiveAreas.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            _AreaSectionLabel(
+                                label:
+                                    'Inactive Areas (${inactiveAreas.length})'),
+                            ...inactiveAreas.map((area) => _AreaRow(
+                                  area: area,
+                                  isAssigned: _selected.contains(area.id),
+                                  onToggle: (v) => setState(() {
+                                    if (v) {
+                                      _selected.add(area.id);
+                                    } else {
+                                      _selected.remove(area.id);
+                                    }
+                                  }),
+                                )),
+                          ],
+                        ],
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _save(List<String> previousIds) async {
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(vendorServingAreasRepositoryProvider)
+          .syncVendorAssignments(widget.vendorId, _selected.toList());
+      ref.invalidate(vendorAssignedAreaIdsProvider(widget.vendorId));
+      ref.invalidate(vendorAssignedAreasProvider(widget.vendorId));
+      ref.invalidate(areaAssignmentCountsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Serving areas updated.'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+        setState(() => _initialised = false);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+}
+
+class _AreaSectionLabel extends StatelessWidget {
+  const _AreaSectionLabel({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(0, 4, 0, 6),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textSecondary,
+            letterSpacing: 0.6,
+          ),
+        ),
+      );
+}
+
+class _AreaRow extends StatelessWidget {
+  const _AreaRow({
+    required this.area,
+    required this.isAssigned,
+    required this.onToggle,
+  });
+  final VendorServingArea area;
+  final bool isAssigned;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(
+        color: isAssigned
+            ? AppColors.primary.withValues(alpha: 0.04)
+            : AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isAssigned ? AppColors.primary.withValues(alpha: 0.3) : AppColors.border,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => onToggle(!isAssigned),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Checkbox(
+                value: isAssigned,
+                onChanged: (v) => onToggle(v ?? false),
+                activeColor: AppColors.primary,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      area.name,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${area.city} · ${area.radiusKm.toStringAsFixed(0)} km radius',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!area.isActive)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.textSecondary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'Inactive',
+                    style: TextStyle(
+                        fontSize: 10,
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyAreas extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.map_outlined, size: 48, color: AppColors.textSecondary),
+            SizedBox(height: 10),
+            Text(
+              'No serving areas created yet.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'Go to Vendors → Service Areas to create areas first.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
+          ],
+        ),
+      );
 }
 

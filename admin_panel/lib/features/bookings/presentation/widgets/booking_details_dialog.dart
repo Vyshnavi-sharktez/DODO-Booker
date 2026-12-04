@@ -1223,6 +1223,11 @@ class _AssignedToCard extends StatelessWidget {
     this.onAssign,
   });
 
+  bool _showReassign(bool isCancelled) {
+    if (booking.bookingSource == 'catalog_vendor') return false;
+    return !isCancelled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isUnassigned = booking.isUnassigned;
@@ -1375,7 +1380,7 @@ class _AssignedToCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (!isCancelled && onAssign != null)
+                  if (_showReassign(isCancelled) && onAssign != null)
                     OutlinedButton.icon(
                       onPressed: onAssign,
                       icon: const Icon(Icons.swap_horiz_rounded, size: 14),

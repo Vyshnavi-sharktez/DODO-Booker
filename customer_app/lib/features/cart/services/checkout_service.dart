@@ -293,7 +293,9 @@ class CheckoutService {
         amcContractId = contractRow['id'] as String;
         debugPrint('[DODO][Checkout][AMC] Created contract id=$amcContractId');
 
-        if (amcItem.amcIsRenewal) {
+        // For online payments renewal notifications are deferred to after
+        // payment verification; finalizeOnlineBookingAfterPayment() sends them.
+        if (amcItem.amcIsRenewal && paymentMethod != 'online') {
           final planLabel = amcItem.amcPlanName ?? amcItem.serviceName;
           try {
             await _client.from('notifications').insert({
@@ -395,8 +397,8 @@ class CheckoutService {
         'total_amount': totalAmount,
         'payment_method': paymentMethod,
         'payment_status': paymentStatus,
-        'status': hasPv ? 'assigned' : 'pending',
-        if (hasPv) 'assignment_type': 'External Vendor',
+        'status': (hasPv && paymentMethod != 'online') ? 'assigned' : 'pending',
+        if (hasPv && paymentMethod != 'online') 'assignment_type': 'External Vendor',
         'preferred_vendor_id': ?preferredVendorId,
         'vendor_id': ?effectiveVendorId,
         if (pvFee > 0) 'preferred_vendor_fee_amount': pvFee,
@@ -411,8 +413,8 @@ class CheckoutService {
       final payload = {
         'customer_id': customerId,
         'service_date': serviceDate,
-        'status': hasPv ? 'assigned' : 'pending',
-        if (hasPv) 'assignment_type': 'External Vendor',
+        'status': (hasPv && paymentMethod != 'online') ? 'assigned' : 'pending',
+        if (hasPv && paymentMethod != 'online') 'assignment_type': 'External Vendor',
         'subtotal': subtotal,
         'tax_amount': tax,
         'discount_amount': discountAmount,
@@ -555,7 +557,8 @@ class CheckoutService {
     // (trg_notify_customer_vendor_assigned) does not fire — it only fires on
     // UPDATE OF vendor_id. Send the same two notifications Admin sends on
     // "Confirm Assignment" → External Vendor.
-    if (hasPv) {
+    // For online payments these are deferred to finalizeOnlineBookingAfterPayment().
+    if (hasPv && paymentMethod != 'online') {
       final bookingNumber =
           bookingData['booking_number']?.toString() ?? bookingId;
       try {
@@ -792,6 +795,128 @@ class CheckoutService {
       });
     } catch (e) {
       debugPrint('[DODO][Checkout] Warning: customer online booking_confirmed notification failed (non-fatal): $e');
+    }
+  }
+
+  /// Called after Razorpay verifyPayment succeeds for online bookings.
+  /// Promotes PV/VCS bookings to status='assigned' and sends the deferred
+  /// vendor + customer PV notifications and AMC renewal notifications.
+  Future<void> finalizeOnlineBookingAfterPayment(String bookingId) async {
+    try {
+      final row = await _client
+          .from('bookings')
+          .select('id, booking_number, customer_id, vendor_id, is_amc, amc_contract_id')
+          .eq('id', bookingId)
+          .single();
+
+      final vendorId = row['vendor_id'] as String?;
+      final customerId = row['customer_id'] as String;
+      final isAmc = row['is_amc'] as bool? ?? false;
+      final amcContractId = row['amc_contract_id'] as String?;
+      final bookingNumber = row['booking_number']?.toString() ?? bookingId;
+
+      if (vendorId != null) {
+        try {
+          await _client.from('bookings').update({
+            'status': 'assigned',
+            'assignment_type': 'External Vendor',
+          }).eq('id', bookingId);
+        } catch (e) {
+          debugPrint('[DODO][Checkout] Warning: status promotion to assigned failed: $e');
+        }
+        try {
+          await _client.from('notifications').insert({
+            'user_type': 'vendor',
+            'user_id': vendorId,
+            'title': 'New Booking Assigned',
+            'message': 'You have been assigned booking #$bookingNumber.',
+            'notification_type': 'vendor_assigned',
+            'is_read': false,
+            'entity_type': 'booking',
+            'entity_id': bookingId,
+          });
+        } catch (e) {
+          debugPrint('[DODO][PV Assignment] Warning: vendor notification failed: $e');
+        }
+        try {
+          await _client.from('notifications').insert({
+            'user_type': 'customer',
+            'user_id': customerId,
+            'title': 'Provider Assigned',
+            'message': 'A service provider has been assigned to your booking.',
+            'notification_type': 'vendor_assigned',
+            'is_read': false,
+            'entity_type': 'booking',
+            'entity_id': bookingId,
+          });
+        } catch (e) {
+          debugPrint('[DODO][PV Assignment] Warning: customer vendor_assigned notification failed: $e');
+        }
+      }
+
+      if (isAmc && amcContractId != null) {
+        try {
+          final contractRow = await _client
+              .from('amc_contracts')
+              .select('is_renewal, plan_name')
+              .eq('id', amcContractId)
+              .maybeSingle();
+          if (contractRow != null && (contractRow['is_renewal'] as bool? ?? false)) {
+            final planLabel = contractRow['plan_name'] as String? ?? 'AMC';
+            try {
+              await _client.from('notifications').insert({
+                'user_type': 'admin',
+                'user_id': null,
+                'title': 'AMC Membership Renewed',
+                'message': 'A customer has renewed their "$planLabel" AMC membership.',
+                'notification_type': 'amc_renewed',
+                'is_read': false,
+                'entity_type': 'amc_contract',
+                'entity_id': amcContractId,
+              });
+            } catch (e) {
+              debugPrint('[AMC][Renewal] Warning: admin renewal notification failed: $e');
+            }
+            try {
+              await _client.from('notifications').insert({
+                'user_type': 'customer',
+                'user_id': customerId,
+                'title': 'AMC Membership Renewed',
+                'message': 'Your "$planLabel" AMC membership has been renewed successfully.',
+                'notification_type': 'amc_renewed',
+                'is_read': false,
+                'entity_type': 'amc_contract',
+                'entity_id': amcContractId,
+              });
+            } catch (e) {
+              debugPrint('[AMC][Renewal] Warning: customer renewal notification failed: $e');
+            }
+          }
+        } catch (e) {
+          debugPrint('[AMC][Renewal] Warning: AMC renewal finalization failed: $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('[DODO][Checkout] Warning: finalizeOnlineBookingAfterPayment failed: $e');
+    }
+  }
+
+  /// Cancels the AMC contract linked to [bookingId] when an online payment
+  /// fails or is dismissed. Only cancels if the booking has an amc_contract_id.
+  Future<void> cancelAmcContractForBooking(String bookingId) async {
+    try {
+      final row = await _client
+          .from('bookings')
+          .select('amc_contract_id')
+          .eq('id', bookingId)
+          .maybeSingle();
+      final contractId = row?['amc_contract_id'] as String?;
+      if (contractId != null) {
+        await cancelAmcContract(contractId);
+        debugPrint('[AMC] Cancelled contract $contractId for failed booking $bookingId');
+      }
+    } catch (e) {
+      debugPrint('[AMC] Warning: cancelAmcContractForBooking failed (non-fatal): $e');
     }
   }
 }

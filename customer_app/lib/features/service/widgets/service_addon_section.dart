@@ -24,8 +24,6 @@ class ServiceAddonSection extends StatelessWidget {
   Widget build(BuildContext context) {
     if (addOns.isEmpty) return const SizedBox.shrink();
 
-    final selectedCount =
-        addOns.where((a) => selectedIds.contains(a.id)).length;
     final tt = Theme.of(context).textTheme;
 
     return Column(
@@ -34,26 +32,9 @@ class ServiceAddonSection extends StatelessWidget {
         // ── Section header ─────────────────────────────────────────────────
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text(
-                'Suggested Add-ons',
-                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(width: 8),
-              _OptionalBadge(),
-              const Spacer(),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: selectedCount > 0
-                    ? _SelectedCountBadge(
-                        key: ValueKey(selectedCount),
-                        count: selectedCount,
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ],
+          child: Text(
+            'Suggested Add-ons',
+            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
 
@@ -113,64 +94,6 @@ class ServiceAddonSection extends StatelessWidget {
 
         const SizedBox(height: 8),
       ],
-    );
-  }
-}
-
-// ── "Optional" pill badge ─────────────────────────────────────────────────────
-
-class _OptionalBadge extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppColors.gold.withAlpha(24),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        'Optional',
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: AppColors.gold,
-          letterSpacing: 0.2,
-        ),
-      ),
-    );
-  }
-}
-
-// ── Selected count badge ──────────────────────────────────────────────────────
-
-class _SelectedCountBadge extends StatelessWidget {
-  final int count;
-  const _SelectedCountBadge({super.key, required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppColors.gold,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.check_circle_rounded,
-              size: 12, color: Colors.white),
-          const SizedBox(width: 4),
-          Text(
-            '$count selected',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

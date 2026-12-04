@@ -13,7 +13,6 @@ import 'package:go_router/go_router.dart';
 import '../../../features/catalog/providers/catalog_providers.dart';
 import '../../../features/catalog/utils/catalog_launcher.dart';
 import '../../../features/vendor_custom_service/models/vendor_custom_service_model.dart';
-import '../../../features/vendor_custom_service/widgets/vendor_custom_service_sheet.dart';
 import '../../../routes/app_router.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
@@ -238,7 +237,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ..._customResults.map(
             (svc) => _CustomServiceResult(
               service: svc,
-              onTap: () => VendorCustomServiceSheet.show(context, svc),
+              onTap: () => context.push(
+                AppRoutes.vcVendorDirect.replaceFirst(':vendorId', svc.vendorId),
+                extra: {
+                  'vendorName': svc.vendorName,
+                  'selectedService': svc,
+                },
+              ),
             ),
           ),
         ],

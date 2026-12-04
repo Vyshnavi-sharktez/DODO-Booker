@@ -14,11 +14,16 @@ class AvailableCouponsSheet extends ConsumerStatefulWidget {
   /// Used for client-side applicability pre-check before showing the sheet.
   final List<String> cartNodeIds;
 
+  /// Set for VCS checkout to show only this vendor's coupons.
+  /// Null for catalog checkout (shows admin coupons only).
+  final String? vendorId;
+
   const AvailableCouponsSheet({
     super.key,
     required this.subtotal,
     this.selectedCoupon,
     this.cartNodeIds = const [],
+    this.vendorId,
   });
 
   @override
@@ -60,11 +65,15 @@ class _AvailableCouponsSheetState
     return list;
   }
 
+  AsyncValue<List<CouponModel>> get _couponsAsync => widget.vendorId != null
+      ? ref.read(activeVendorCouponsProvider(widget.vendorId!))
+      : ref.read(activeCouponsProvider);
+
   void _applyCode() {
     final code = _codeCtrl.text.trim();
     if (code.isEmpty) return;
     setState(() => _codeError = null);
-    final all = ref.read(activeCouponsProvider).valueOrNull;
+    final all = _couponsAsync.valueOrNull;
     if (all == null) {
       setState(() => _codeError = 'Invalid coupon code');
       return;
@@ -86,7 +95,9 @@ class _AvailableCouponsSheetState
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
-    final couponsAsync = ref.watch(activeCouponsProvider);
+    final couponsAsync = widget.vendorId != null
+        ? ref.watch(activeVendorCouponsProvider(widget.vendorId!))
+        : ref.watch(activeCouponsProvider);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.60,

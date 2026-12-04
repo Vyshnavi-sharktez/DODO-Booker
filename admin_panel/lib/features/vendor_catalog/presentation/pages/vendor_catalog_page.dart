@@ -712,7 +712,29 @@ class _AdminVcsUsageBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (limit == null) return const SizedBox.shrink();
+    if (limit == null) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF3E0),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE65100).withValues(alpha: 0.4)),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.card_membership_outlined, size: 15, color: Color(0xFFE65100)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'No active subscription — vendor cannot access custom services on the app.',
+                style: TextStyle(fontSize: 13, color: Color(0xFFE65100)),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final nodes =
         ref.watch(_vendorOwnNodesProvider(vendorId)).valueOrNull ?? [];
     final cats =

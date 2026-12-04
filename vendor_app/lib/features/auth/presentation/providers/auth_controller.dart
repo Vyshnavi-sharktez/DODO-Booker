@@ -92,6 +92,7 @@ class AuthController extends StateNotifier<AuthState> {
     state = const AuthLoading();
     try {
       await _repository.signInWithOtp(phone);
+      _otpSentAt = DateTime.now();
       state = AuthOtpSent(phone: phone);
     } catch (e) {
       debugPrint('[DODO][AuthController] sendOtp error: $e');
@@ -99,7 +100,10 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  DateTime? _otpSentAt;
+
   Future<void> verifyOtp({required String phone, required String token}) async {
+    final sentAt = _otpSentAt;
     state = const AuthLoading();
     try {
       final user = await _repository.verifyOtp(phone: phone, token: token);
@@ -110,14 +114,23 @@ class AuthController extends StateNotifier<AuthState> {
         _initFcm(user);
       }
     } catch (e) {
-      state = AuthError(message: _otpErrorMessage(e));
+      state = AuthError(message: _otpErrorMessage(e, sentAt));
     }
   }
 
-  String _otpErrorMessage(Object e) {
+  String _otpErrorMessage(Object e, DateTime? otpSentAt) {
     if (e is AuthException) {
       if (e.code == 'vendor_deleted') return e.message;
-      if (e.code == 'otp_expired') return 'OTP has expired. Please request a new OTP.';
+      if (e.code == 'otp_expired') {
+        // GoTrue returns otp_expired for both wrong and expired tokens.
+        // Use elapsed time to pick the right message: if the OTP was sent
+        // recently (< 55 s) the user almost certainly typed it wrong.
+        final elapsed = otpSentAt != null
+            ? DateTime.now().difference(otpSentAt).inSeconds
+            : 999;
+        if (elapsed < 55) return 'Incorrect OTP. Please check and try again.';
+        return 'OTP has expired. Please request a new OTP.';
+      }
       if (e.code == 'over_sms_send_rate_limit') return 'Too many attempts. Please wait before requesting a new OTP.';
       return 'Invalid OTP. Please try again.';
     }

@@ -20,6 +20,9 @@ class CouponModel {
   // Eligibility threshold: customer must have >= this many qualifying orders
   final int? maxOrderWiseLimit;
 
+  // Set for vendor-owned coupons; null for admin coupons.
+  final String? vendorId;
+
   const CouponModel({
     required this.id,
     required this.code,
@@ -37,6 +40,7 @@ class CouponModel {
     this.applicableNodeIds = const [],
     this.applicableNodeNames = const [],
     this.maxOrderWiseLimit,
+    this.vendorId,
   });
 
   factory CouponModel.fromMap(Map<String, dynamic> map) {
@@ -67,6 +71,7 @@ class CouponModel {
               .toList() ??
           const [],
       maxOrderWiseLimit: map['max_order_wise_limit'] as int?,
+      vendorId: map['vendor_id'] as String?,
     );
   }
 
@@ -90,6 +95,7 @@ class CouponModel {
       applicableNodeIds: applicableNodeIds,
       applicableNodeNames: applicableNodeNames ?? this.applicableNodeNames,
       maxOrderWiseLimit: maxOrderWiseLimit,
+      vendorId: vendorId,
     );
   }
 
