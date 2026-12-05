@@ -2,7 +2,7 @@ name: customer_app
 description: "DODO Booker - Customer Application"
 publish_to: 'none'
 
-version: 2.3.11+2311
+version: 2.3.12+2312
 
 environment:
   sdk: ^3.11.5

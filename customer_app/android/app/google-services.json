@@ -1,26 +1,139 @@
 {
   "project_info": {
-    "project_number": "245428028738",
-    "project_id": "dodo-booker-5b1ec",
-    "storage_bucket": "dodo-booker-5b1ec.firebasestorage.app"
+    "project_number": "795213604872",
+    "project_id": "dodonov23-a5791",
+    "storage_bucket": "dodonov23-a5791.appspot.com"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:245428028738:android:677d8a8396710d785974db",
+        "mobilesdk_app_id": "1:795213604872:android:d79648169594f5099649bd",
         "android_client_info": {
           "package_name": "com.dodobooker.customer"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "795213604872-89f4c2f0pt9qihbnis6oicigpgpu5b1l.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dodobooker.customer",
+            "certificate_hash": "b722c050ebebc9e3e59e12fd8a5fe98966e1d3b7"
+          }
+        },
+        {
+          "client_id": "795213604872-e8hcecfli8nppe6ktdrgo8b6o8lpra37.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dodobooker.customer",
+            "certificate_hash": "9bbb3186b2189ef16d8f272bdab59362c395cbb4"
+          }
+        },
+        {
+          "client_id": "795213604872-eurfcv1j8rlhg5o5cqcduguvhfankk4a.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dodobooker.customer",
+            "certificate_hash": "84093f515aab5a8c23cb371a990ae0210eac1148"
+          }
+        },
+        {
+          "client_id": "795213604872-o45pt28ooaqmtmdtmdavchnidfh56uqf.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyCYY4YpHLGcFSQp5W2M27H_0LMinEtJBAw"
+          "current_key": "AIzaSyByy8NYy0GsvXemm76munZcaTPJVqN85_c"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "795213604872-0lqm8uub76kgvm8s2eikrnvi1ccob6ki.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "795213604872-72qnuu1i8efbesdt9b7vsh0ivh284pv7.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.mycompany.webuserapp"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:795213604872:android:b5dfcd2bcaa651049649bd",
+        "android_client_info": {
+          "package_name": "com.dodobooker.vendor"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "795213604872-o45pt28ooaqmtmdtmdavchnidfh56uqf.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyByy8NYy0GsvXemm76munZcaTPJVqN85_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "795213604872-0lqm8uub76kgvm8s2eikrnvi1ccob6ki.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "795213604872-72qnuu1i8efbesdt9b7vsh0ivh284pv7.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.mycompany.webuserapp"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:795213604872:android:32a61d318fd550e89649bd",
+        "android_client_info": {
+          "package_name": "com.mycompany.salespdfwithorders"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "795213604872-o45pt28ooaqmtmdtmdavchnidfh56uqf.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyByy8NYy0GsvXemm76munZcaTPJVqN85_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "795213604872-0lqm8uub76kgvm8s2eikrnvi1ccob6ki.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "795213604872-72qnuu1i8efbesdt9b7vsh0ivh284pv7.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.mycompany.webuserapp"
+              }
+            }
+          ]
         }
       }
     }
