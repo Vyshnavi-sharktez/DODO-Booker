@@ -1,4 +1,4 @@
-﻿package com.dodobookerapp.vendor
+﻿package com.dodobooker.merchant
 
 import io.flutter.embedding.android.FlutterActivity
 

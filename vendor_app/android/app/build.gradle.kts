@@ -13,7 +13,7 @@ val keyProperties = Properties()
 keyProperties.load(keyPropertiesFile.inputStream())
 
 android {
-    namespace = "com.dodobookerapp.vendor"
+    namespace = "com.dodobooker.merchant"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -30,7 +30,7 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID
         // (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.dodobookerapp.vendor"
+        applicationId = "com.dodobooker.merchant"
 
         // You can update the following values to match your application needs.
         // For more information, see:

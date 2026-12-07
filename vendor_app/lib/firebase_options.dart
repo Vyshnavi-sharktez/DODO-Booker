@@ -41,48 +41,50 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyCZ2ad3pqaYjhs5hTDttn6mwX8yuxBBwlE',
-    appId: '1:793067837126:web:05f0b1b51874e2a99f29c7',
-    messagingSenderId: '793067837126',
-    projectId: 'dodo-booker-10507',
-    authDomain: 'dodo-booker-10507.firebaseapp.com',
-    storageBucket: 'dodo-booker-10507.firebasestorage.app',
-    measurementId: 'G-TG4RNFPXQY',
+    apiKey: 'AIzaSyBP5xmgQ68X4P5C_wtkoXOwkJ_3dPpQ4Yk',
+    appId: '1:795213604872:web:11370b2ff4b0727d9649bd',
+    messagingSenderId: '795213604872',
+    projectId: 'dodonov23-a5791',
+    authDomain: 'dodonov23-a5791.firebaseapp.com',
+    storageBucket: 'dodonov23-a5791.appspot.com',
+    measurementId: 'G-VDC7QVTLSZ',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyAB9CfDeL5skfhYhI2InWUk3a-rosw7UL8',
-    appId: '1:793067837126:android:f7abbe5c9407ac789f29c7',
-    messagingSenderId: '793067837126',
-    projectId: 'dodo-booker-10507',
-    storageBucket: 'dodo-booker-10507.firebasestorage.app',
+    apiKey: 'AIzaSyByy8NYy0GsvXemm76munZcaTPJVqN85_c',
+    appId: '1:795213604872:android:5a50822e398478fb9649bd',
+    messagingSenderId: '795213604872',
+    projectId: 'dodonov23-a5791',
+    storageBucket: 'dodonov23-a5791.appspot.com',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyD35lV4cITqSQd9dTd47TEHZdkTvCILEu0',
-    appId: '1:793067837126:ios:09f1cdfb858d80d79f29c7',
-    messagingSenderId: '793067837126',
-    projectId: 'dodo-booker-10507',
-    storageBucket: 'dodo-booker-10507.firebasestorage.app',
-    iosBundleId: 'com.example.vendorApp',
+    apiKey: 'AIzaSyBcyFRjAYR9OlmDvRfg09r0UDkZXCiPkP8',
+    appId: '1:795213604872:ios:3481cf9efce3ee829649bd',
+    messagingSenderId: '795213604872',
+    projectId: 'dodonov23-a5791',
+    storageBucket: 'dodonov23-a5791.appspot.com',
+    androidClientId: '795213604872-4hu3jr03atitf416jiajroac5gib2f7a.apps.googleusercontent.com',
+    iosClientId: '795213604872-k7j0f3oi979eaiuhie6cmcf8n25qtf83.apps.googleusercontent.com',
+    iosBundleId: 'com.dodobooker.merchant',
   );
-
   static const FirebaseOptions macos = FirebaseOptions(
-    apiKey: 'AIzaSyD35lV4cITqSQd9dTd47TEHZdkTvCILEu0',
-    appId: '1:793067837126:ios:09f1cdfb858d80d79f29c7',
-    messagingSenderId: '793067837126',
-    projectId: 'dodo-booker-10507',
-    storageBucket: 'dodo-booker-10507.firebasestorage.app',
+    apiKey: 'AIzaSyBcyFRjAYR9OlmDvRfg09r0UDkZXCiPkP8',
+    appId: '1:795213604872:ios:3f053dc51ba973e59649bd',
+    messagingSenderId: '795213604872',
+    projectId: 'dodonov23-a5791',
+    storageBucket: 'dodonov23-a5791.appspot.com',
+    androidClientId: '795213604872-4hu3jr03atitf416jiajroac5gib2f7a.apps.googleusercontent.com',
+    iosClientId: '795213604872-h81ss3mgs5bj3vok1njgvvbqf86m4iba.apps.googleusercontent.com',
     iosBundleId: 'com.example.vendorApp',
   );
 
   static const FirebaseOptions windows = FirebaseOptions(
-    apiKey: 'AIzaSyCZ2ad3pqaYjhs5hTDttn6mwX8yuxBBwlE',
-    appId: '1:793067837126:web:a579be88e266dc759f29c7',
-    messagingSenderId: '793067837126',
-    projectId: 'dodo-booker-10507',
-    authDomain: 'dodo-booker-10507.firebaseapp.com',
-    storageBucket: 'dodo-booker-10507.firebasestorage.app',
-    measurementId: 'G-MMVCF4RB4Y',
+    apiKey: 'AIzaSyBP5xmgQ68X4P5C_wtkoXOwkJ_3dPpQ4Yk',
+    appId: '1:795213604872:web:0cabe4e506352cc29649bd',
+    messagingSenderId: '795213604872',
+    projectId: 'dodonov23-a5791',
+    authDomain: 'dodonov23-a5791.firebaseapp.com',
+    storageBucket: 'dodonov23-a5791.appspot.com',
+    measurementId: 'G-1X8BWKN8X1',
   );
 }

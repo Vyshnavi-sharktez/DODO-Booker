@@ -2,18 +2,24 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CLIENT_ID</key>
+	<string>795213604872-k7j0f3oi979eaiuhie6cmcf8n25qtf83.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.795213604872-k7j0f3oi979eaiuhie6cmcf8n25qtf83</string>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>795213604872-4hu3jr03atitf416jiajroac5gib2f7a.apps.googleusercontent.com</string>
 	<key>API_KEY</key>
-	<string>AIzaSyB_X8cKWaIUPe_S8nWqvhvB-_vOUnIVTU8</string>
+	<string>AIzaSyBcyFRjAYR9OlmDvRfg09r0UDkZXCiPkP8</string>
 	<key>GCM_SENDER_ID</key>
-	<string>245428028738</string>
+	<string>795213604872</string>
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.dodobookerapp.vendor</string>
+	<string>com.dodobooker.merchant</string>
 	<key>PROJECT_ID</key>
-	<string>dodo-booker-5b1ec</string>
+	<string>dodonov23-a5791</string>
 	<key>STORAGE_BUCKET</key>
-	<string>dodo-booker-5b1ec.firebasestorage.app</string>
+	<string>dodonov23-a5791.appspot.com</string>
 	<key>IS_ADS_ENABLED</key>
 	<false></false>
 	<key>IS_ANALYTICS_ENABLED</key>
@@ -25,6 +31,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:245428028738:ios:7f3c34847fed10d25974db</string>
+	<string>1:795213604872:ios:3481cf9efce3ee829649bd</string>
 </dict>
 </plist>
