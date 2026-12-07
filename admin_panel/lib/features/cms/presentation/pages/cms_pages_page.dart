@@ -370,35 +370,30 @@ class _StatsRow extends StatelessWidget {
     final published = pages.where((p) => p.isPublished).length;
     final draft = pages.length - published;
 
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            label: 'Total Pages',
-            value: pages.length.toString(),
-            icon: Icons.article_rounded,
-            color: AppColors.primary,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _StatCard(
-            label: 'Published',
-            value: published.toString(),
-            icon: Icons.visibility_rounded,
-            color: AppColors.success,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _StatCard(
-            label: 'Draft',
-            value: draft.toString(),
-            icon: Icons.drafts_rounded,
-            color: AppColors.textSecondary,
-          ),
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 600;
+        final cards = [
+          _StatCard(label: 'Total Pages', value: pages.length.toString(), icon: Icons.article_rounded, color: AppColors.primary),
+          _StatCard(label: 'Published', value: published.toString(), icon: Icons.visibility_rounded, color: AppColors.success),
+          _StatCard(label: 'Draft', value: draft.toString(), icon: Icons.drafts_rounded, color: AppColors.textSecondary),
+        ];
+        if (narrow) {
+          final w = (constraints.maxWidth - 16) / 2;
+          return Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            children: cards.map((c) => SizedBox(width: w, child: c)).toList(),
+          );
+        }
+        return Row(children: [
+          Expanded(child: cards[0]),
+          const SizedBox(width: 16),
+          Expanded(child: cards[1]),
+          const SizedBox(width: 16),
+          Expanded(child: cards[2]),
+        ]);
+      },
     );
   }
 }

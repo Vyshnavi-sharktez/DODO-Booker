@@ -35,7 +35,7 @@ import '../../features/bookings/application/providers/restore_bin_providers.dart
 /// Event → action map:
 ///   bookings              → bookingsNotifierProvider.refresh()
 ///   customer_reviews      → bookingsNotifierProvider.refresh()
-///   vendors UPDATE        → vendorsNotifierProvider.refresh()
+///   vendors ALL           → vendorsNotifierProvider.refresh()
 ///   notifications INSERT  → applyRealtimeInsert (payload, no DB fetch)
 ///   notifications UPDATE  → applyRealtimeUpdate (payload, no DB fetch)
 ///   notifications DELETE  → applyRealtimeDelete (payload, no DB fetch)
@@ -113,6 +113,7 @@ class AdminRealtimeSync {
   void _startPolling() {
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       _refreshBookings();
+      _refreshVendors();
       _refreshNotifications();
     });
   }
@@ -134,9 +135,9 @@ class AdminRealtimeSync {
           table: 'customer_reviews',
           callback: (_) => _refreshBookings(),
         )
-        // ── Vendor status changes (online/offline toggle) ─────────────────────
+        // ── Vendor changes (new registration, profile update, deletion) ──────
         .onPostgresChanges(
-          event: PostgresChangeEvent.update,
+          event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'vendors',
           callback: (_) => _refreshVendors(),

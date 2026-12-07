@@ -530,29 +530,30 @@ class _StatsRow extends StatelessWidget {
     final active = customers.where((c) => c.isActive).length;
     final inactive = total - active;
 
-    return Row(
-      children: [
-        _StatCard(
-          label: 'Total Customers',
-          value: '$total',
-          icon: Icons.people_rounded,
-          color: AppColors.primary,
-        ),
-        const SizedBox(width: 12),
-        _StatCard(
-          label: 'Active',
-          value: '$active',
-          icon: Icons.check_circle_rounded,
-          color: AppColors.success,
-        ),
-        const SizedBox(width: 12),
-        _StatCard(
-          label: 'Inactive',
-          value: '$inactive',
-          icon: Icons.cancel_rounded,
-          color: AppColors.error,
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 600;
+        final cards = [
+          _StatCard(label: 'Total Customers', value: '$total', icon: Icons.people_rounded, color: AppColors.primary),
+          _StatCard(label: 'Active', value: '$active', icon: Icons.check_circle_rounded, color: AppColors.success),
+          _StatCard(label: 'Inactive', value: '$inactive', icon: Icons.cancel_rounded, color: AppColors.error),
+        ];
+        if (narrow) {
+          final w = (constraints.maxWidth - 12) / 2;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: cards.map((c) => SizedBox(width: w, child: c)).toList(),
+          );
+        }
+        return Row(children: [
+          Expanded(child: cards[0]),
+          const SizedBox(width: 12),
+          Expanded(child: cards[1]),
+          const SizedBox(width: 12),
+          Expanded(child: cards[2]),
+        ]);
+      },
     );
   }
 }
@@ -572,8 +573,7 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
+    return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: AppColors.surface,
@@ -614,7 +614,6 @@ class _StatCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }

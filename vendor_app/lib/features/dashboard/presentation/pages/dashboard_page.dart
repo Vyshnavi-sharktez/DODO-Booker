@@ -7,6 +7,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/services/contact_settings_provider.dart';
 import '../../../../core/utils/format_utils.dart';
+import '../../../../core/utils/profile_completeness.dart';
 import '../../../../core/widgets/clickable.dart';
 
 import '../../../auth/presentation/providers/auth_controller.dart';
@@ -29,9 +30,7 @@ String _greeting() {
   return 'Good evening';
 }
 
-bool _isProfileIncomplete(VendorProfile p) =>
-    (p.ownerName == null || p.ownerName!.isEmpty) ||
-    (p.email == null || p.email!.isEmpty);
+bool _isProfileIncomplete(VendorProfile p) => !isProfileComplete(p);
 
 class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
@@ -43,7 +42,7 @@ class DashboardPage extends ConsumerStatefulWidget {
 class _DashboardPageState extends ConsumerState<DashboardPage> {
   bool _profileDialogShown = false;
 
-  void _showProfileCompletionDialog(BuildContext context, VendorProfile profile) {
+  static void showProfileCompletionDialog(BuildContext context, VendorProfile profile) {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -102,7 +101,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         _profileDialogShown = true;
         if (_isProfileIncomplete(profile)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _showProfileCompletionDialog(context, profile);
+            if (mounted) showProfileCompletionDialog(context, profile);
           });
         }
       });
@@ -133,6 +132,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 final isWide = constraints.maxWidth > 560;
                 final hPad = isWide ? 24.0 : 16.0;
 
+                final profileSnapshot = ref.watch(vendorProfileProvider);
+                final profileForBanner = profileSnapshot.valueOrNull;
+
                 return SingleChildScrollView(
                   key: const PageStorageKey('dashboard-scroll'),
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -140,6 +142,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // ── Profile completion banner ─────────────────────────────
+                      if (profileForBanner != null &&
+                          _isProfileIncomplete(profileForBanner)) ...[
+                        _ProfileIncompleteBanner(profile: profileForBanner),
+                        const SizedBox(height: 20),
+                      ],
+
                       // ── Welcome ──────────────────────────────────────────────
                       _WelcomeHeader(
                         greeting: greeting,
@@ -1317,6 +1326,68 @@ class _OnlineStatusToggleState extends ConsumerState<_OnlineStatusToggle> {
                     activeThumbColor: AppColors.success,
                   ),
                 ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Profile completion banner
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ProfileIncompleteBanner extends StatelessWidget {
+  const _ProfileIncompleteBanner({required this.profile});
+  final VendorProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        border: Border.all(color: const Color(0xFFFFB300), width: 1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              color: Color(0xFFE65100), size: 22),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Profile incomplete',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: Color(0xFFBF360C),
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Add your business details to receive bookings and add services.',
+                  style: TextStyle(fontSize: 12.5, color: Color(0xFF5D4037), height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          TextButton(
+            onPressed: () =>
+                context.pushNamed(RouteNames.editProfile, extra: profile),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
+            ),
+            child: const Text('Complete',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
         ],
       ),
     );

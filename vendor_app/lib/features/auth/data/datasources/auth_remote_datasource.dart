@@ -9,27 +9,10 @@ class AuthRemoteDatasource {
 
   // ── Phone check ──────────────────────────────────────────────────────────────
   // Sends an OTP to any valid mobile number via Supabase Auth phone OTP (MSG91).
-  // Blocks phone numbers belonging to permanently deleted vendor accounts.
-
-  Future<bool> isVendorPhoneDeleted(String phone) async {
-    try {
-      final result = await _client.rpc(
-        'is_vendor_phone_deleted',
-        params: {'p_phone': phone},
-      );
-      return result == true;
-    } catch (_) {
-      return false;
-    }
-  }
+  // Previously-deleted vendors are allowed through; ensure_vendor_created will
+  // create a fresh profile for them on OTP verification.
 
   Future<void> checkPhone(String phone) async {
-    if (await isVendorPhoneDeleted(phone)) {
-      throw const AuthException(
-        'Your vendor account has been deleted. Please contact DODO support.',
-        code: 'vendor_deleted',
-      );
-    }
     await _client.auth.signInWithOtp(phone: phone, shouldCreateUser: true);
   }
 

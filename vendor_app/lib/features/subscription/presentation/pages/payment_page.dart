@@ -59,7 +59,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     } catch (e) {
       if (!mounted) return;
       final message = e.toString().replaceFirst('Exception: ', '');
-      await _recordFailure(message);
+      await _cancelSubscriptionAndPayment(message);
       setState(() {
         _status = _PaymentStatus.failed;
         _errorMessage = message;
@@ -141,10 +141,11 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
 
     if (!result.succeeded) {
       if (!mounted) return;
-      await _recordFailure(result.errorMessage ?? 'Payment was not completed.');
+      await _cancelSubscriptionAndPayment(
+          result.errorMessage ?? 'Payment was not completed.');
       setState(() {
         _status = _PaymentStatus.failed;
-        _errorMessage = result.errorMessage ?? 'Payment was not completed.';
+        _errorMessage = result.errorMessage ?? 'Payment was cancelled.';
       });
       return;
     }
@@ -183,14 +184,15 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     }
   }
 
-  Future<void> _recordFailure(String reason) async {
+  Future<void> _cancelSubscriptionAndPayment(String reason) async {
     try {
-      await ref.read(subscriptionRepositoryProvider).recordPaymentFailure(
+      await ref.read(subscriptionRepositoryProvider).cancelSubscriptionAndPayment(
+            subscriptionId: info.subscriptionId,
             paymentId: info.paymentId,
             notes: reason,
           );
     } catch (_) {
-      // Best-effort; UI shows the failure regardless.
+      // Best-effort; UI reflects the failure regardless.
     }
   }
 
@@ -201,23 +203,30 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
 
   @override
   Widget build(BuildContext context) {
-    return switch (_status) {
-      _PaymentStatus.idle => _PayNowView(
-          info: info,
-          onPayNow: _startRazorpay,
-        ),
-      _PaymentStatus.processing => const _ProcessingView(),
-      _PaymentStatus.success => _SuccessView(
-          info: info,
-          onDone: _done,
-        ),
-      _PaymentStatus.failed => _FailedView(
-          info: info,
-          message: _errorMessage,
-          onRetry: _retry,
-          onCancel: _done,
-        ),
-    };
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && _status == _PaymentStatus.idle) {
+          _cancelSubscriptionAndPayment('Cancelled by vendor');
+        }
+      },
+      child: switch (_status) {
+        _PaymentStatus.idle => _PayNowView(
+            info: info,
+            onPayNow: _startRazorpay,
+          ),
+        _PaymentStatus.processing => const _ProcessingView(),
+        _PaymentStatus.success => _SuccessView(
+            info: info,
+            onDone: _done,
+          ),
+        _PaymentStatus.failed => _FailedView(
+            info: info,
+            message: _errorMessage,
+            onRetry: _retry,
+            onCancel: _done,
+          ),
+      },
+    );
   }
 }
 

@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routes/route_names.dart';
+import '../../../../core/utils/profile_completeness.dart';
 
 import '../../../auth/presentation/providers/auth_controller.dart';
+import '../../../profile/presentation/providers/profile_provider.dart';
 import '../../domain/models/subscription_plan.dart';
 import '../../domain/subscription_feature_registry.dart';
 import '../providers/subscription_provider.dart';
@@ -30,6 +32,12 @@ class _PlanConfirmationPageState
   double get _total => _joiningFee + _subscriptionFee;
 
   Future<void> _proceed() async {
+    final profile = ref.read(vendorProfileProvider).valueOrNull;
+    if (!guardProfileComplete(context, profile,
+        actionLabel: 'making a payment')) {
+      return;
+    }
+
     final vendor = ref.read(currentVendorUserProvider);
     if (vendor == null) return;
 

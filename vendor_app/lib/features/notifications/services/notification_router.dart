@@ -44,6 +44,10 @@ abstract final class VendorNotificationRouter {
         RouteNames.services,
         queryParameters: {'tab': '0', 'subTab': '2'},
       );
+    } else if (n.entityType == 'vendor_profile' ||
+        n.notificationType == 'profile_incomplete') {
+      Navigator.of(context).pop();
+      router.pushNamed(RouteNames.profile);
     }
   }
 }

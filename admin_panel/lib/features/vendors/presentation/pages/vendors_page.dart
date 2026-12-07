@@ -14,6 +14,14 @@ import '../../../bulk_upload/data/modules/vendor_bulk_module.dart';
 import '../../../bulk_upload/presentation/bulk_upload_dialog.dart';
 import '../../../../core/widgets/pagination_bar.dart';
 
+// ── Profile completeness (matches vendor app required fields) ─────────────────
+
+bool _isVendorProfileIncomplete(Vendor v) =>
+    v.businessName.trim().isEmpty ||
+    (v.ownerName == null || v.ownerName!.trim().isEmpty) ||
+    v.email.trim().isEmpty ||
+    (v.address == null || v.address!.trim().isEmpty);
+
 // ── Status display config ─────────────────────────────────────────────────────
 
 const _statusConfig = <String, (String, Color, Color)>{
@@ -38,6 +46,9 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
   String? _statusFilter;
   int _page = 1;
   static const int _pageSize = 10;
+
+  // IDs currently being notified — prevents duplicate sends from rapid taps.
+  final Set<String> _notifyingIds = {};
 
   List<Vendor> _applyFilters(List<Vendor> all) {
     var result = all;
@@ -332,6 +343,38 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
     }
   }
 
+  Future<void> _notifyVendor(Vendor vendor) async {
+    if (_notifyingIds.contains(vendor.id)) return;
+    setState(() => _notifyingIds.add(vendor.id));
+    try {
+      await ref
+          .read(vendorsNotifierProvider.notifier)
+          .notifyVendorToCompleteProfile(vendor.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Profile reminder sent to ${vendor.phone}',
+            ),
+            backgroundColor: const Color(0xFF38A169),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to send notification: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _notifyingIds.remove(vendor.id));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(vendorsNotifierProvider);
@@ -344,7 +387,122 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
           // ── Responsive Header ─────────────────────────────────────────────
           LayoutBuilder(
             builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 600;
+              final w = constraints.maxWidth;
+              final narrow = w < 650;
+              final compact = w < 900;
+              Widget buttons = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  PermissionGuard(
+                    permission: 'vendor.delete',
+                    fallback: const SizedBox.shrink(),
+                    child: compact
+                        ? Tooltip(
+                            message: 'Deleted Vendors',
+                            child: OutlinedButton(
+                              onPressed: _openDeletedVendorsDialog,
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.all(10),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Icon(
+                                  Icons.restore_from_trash_rounded, size: 16),
+                            ),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: _openDeletedVendorsDialog,
+                            icon: const Icon(Icons.restore_from_trash_rounded,
+                                size: 16),
+                            label: const Text('Deleted Vendors'),
+                          ),
+                  ),
+                  PermissionGuard(
+                    permission: 'vendor.create',
+                    fallback: const SizedBox.shrink(),
+                    child: compact
+                        ? Tooltip(
+                            message: 'Bulk Upload',
+                            child: OutlinedButton(
+                              onPressed: () => BulkUploadDialog.show(
+                                context,
+                                VendorBulkModule(),
+                                onComplete: () => ref
+                                    .read(vendorsNotifierProvider.notifier)
+                                    .refresh(),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.all(10),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Icon(Icons.upload_file_rounded,
+                                  size: 16),
+                            ),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => BulkUploadDialog.show(
+                              context,
+                              VendorBulkModule(),
+                              onComplete: () => ref
+                                  .read(vendorsNotifierProvider.notifier)
+                                  .refresh(),
+                            ),
+                            icon: const Icon(Icons.upload_file_rounded,
+                                size: 16),
+                            label: const Text('Bulk Upload'),
+                          ),
+                  ),
+                  PermissionGuard(
+                    permission: 'vendor.update',
+                    fallback: const SizedBox.shrink(),
+                    child: compact
+                        ? Tooltip(
+                            message: 'Mark All Preferred',
+                            child: OutlinedButton(
+                              onPressed: _showMarkAllPreferredDialog,
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.all(10),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Icon(Icons.star_rounded, size: 16),
+                            ),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: _showMarkAllPreferredDialog,
+                            icon: const Icon(Icons.star_rounded, size: 16),
+                            label: const Text('Mark All Preferred'),
+                          ),
+                  ),
+                  PermissionGuard(
+                    permission: 'vendor.create',
+                    fallback: const SizedBox.shrink(),
+                    child: compact
+                        ? Tooltip(
+                            message: 'Add Vendor',
+                            child: FilledButton(
+                              onPressed: _openCreate,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                padding: const EdgeInsets.all(10),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Icon(Icons.add_rounded, size: 18),
+                            ),
+                          )
+                        : FilledButton.icon(
+                            onPressed: _openCreate,
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Add Vendor'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 10),
+                            ),
+                          ),
+                  ),
+                ],
+              );
               return Flex(
                 direction: narrow ? Axis.vertical : Axis.horizontal,
                 crossAxisAlignment: narrow
@@ -373,63 +531,7 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                     ],
                   ),
                   if (narrow) const SizedBox(height: 12) else const Spacer(),
-                  PermissionGuard(
-                    permission: 'vendor.delete',
-                    fallback: const SizedBox.shrink(),
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: OutlinedButton.icon(
-                        onPressed: _openDeletedVendorsDialog,
-                        icon: const Icon(Icons.restore_from_trash_rounded,
-                            size: 16),
-                        label: const Text('Deleted Vendors'),
-                      ),
-                    ),
-                  ),
-                  PermissionGuard(
-                    permission: 'vendor.create',
-                    fallback: const SizedBox.shrink(),
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: OutlinedButton.icon(
-                        onPressed: () => BulkUploadDialog.show(
-                          context,
-                          VendorBulkModule(),
-                          onComplete: () => ref
-                              .read(vendorsNotifierProvider.notifier)
-                              .refresh(),
-                        ),
-                        icon: const Icon(Icons.upload_file_rounded, size: 16),
-                        label: const Text('Bulk Upload'),
-                      ),
-                    ),
-                  ),
-                  PermissionGuard(
-                    permission: 'vendor.update',
-                    fallback: const SizedBox.shrink(),
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: OutlinedButton.icon(
-                        onPressed: _showMarkAllPreferredDialog,
-                        icon: const Icon(Icons.star_rounded, size: 16),
-                        label: const Text('Mark All Preferred'),
-                      ),
-                    ),
-                  ),
-                  PermissionGuard(
-                    permission: 'vendor.create',
-                    fallback: const SizedBox.shrink(),
-                    child: FilledButton.icon(
-                      onPressed: _openCreate,
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Add Vendor'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 12),
-                      ),
-                    ),
-                  ),
+                  buttons,
                 ],
               );
             },
@@ -598,6 +700,8 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                         onToggle: _toggle,
                         onViewDetails: (v) =>
                             context.push('/dashboard/vendors/${v.id}'),
+                        onNotify: _notifyVendor,
+                        notifyingIds: _notifyingIds,
                       ),
                     ),
                     PaginationBar(
@@ -625,6 +729,8 @@ class _VendorsTable extends StatelessWidget {
   final void Function(Vendor) onDelete;
   final void Function(Vendor) onToggle;
   final void Function(Vendor) onViewDetails;
+  final void Function(Vendor) onNotify;
+  final Set<String> notifyingIds;
   final String searchQuery;
 
   const _VendorsTable({
@@ -633,10 +739,12 @@ class _VendorsTable extends StatelessWidget {
     required this.onDelete,
     required this.onToggle,
     required this.onViewDetails,
+    required this.onNotify,
+    required this.notifyingIds,
     this.searchQuery = '',
   });
 
-  static const double _minTableWidth = 800;
+  static const double _minTableWidth = 960;
 
   @override
   Widget build(BuildContext context) {
@@ -696,6 +804,8 @@ class _VendorsTable extends StatelessWidget {
                                   onDelete: () => onDelete(v),
                                   onToggle: () => onToggle(v),
                                   onViewDetails: () => onViewDetails(v),
+                                  onNotify: () => onNotify(v),
+                                  isNotifying: notifyingIds.contains(v.id),
                                   searchQuery: searchQuery,
                                 );
                               },
@@ -758,6 +868,8 @@ class _VendorRow extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onToggle;
   final VoidCallback onViewDetails;
+  final VoidCallback onNotify;
+  final bool isNotifying;
   final String searchQuery;
 
   const _VendorRow({
@@ -765,6 +877,8 @@ class _VendorRow extends StatelessWidget {
     required this.onDelete,
     required this.onToggle,
     required this.onViewDetails,
+    required this.onNotify,
+    this.isNotifying = false,
     this.searchQuery = '',
   });
 
@@ -950,6 +1064,8 @@ class _VendorRow extends StatelessWidget {
                     ref.watch(hasPermissionProvider('vendor.update'));
                 final canDelete =
                     ref.watch(hasPermissionProvider('vendor.delete'));
+                final profileIncomplete =
+                    _isVendorProfileIncomplete(vendor);
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -964,12 +1080,39 @@ class _VendorRow extends StatelessWidget {
                               MaterialTapTargetSize.shrinkWrap,
                         ),
                       ),
+                    if (profileIncomplete)
+                      isNotifying
+                          ? const SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: Padding(
+                                padding: EdgeInsets.all(6),
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFFDD6B20)),
+                              ),
+                            )
+                          : IconButton(
+                              onPressed: onNotify,
+                              icon: const Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 16,
+                                  color: Color(0xFFDD6B20)),
+                              tooltip: 'Remind vendor to complete profile',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 28, minHeight: 28),
+                            ),
                     IconButton(
                       onPressed: onViewDetails,
                       icon: Icon(Icons.open_in_new_rounded,
                           size: 16, color: AppColors.primary),
                       tooltip: 'View Details',
                       visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                          minWidth: 28, minHeight: 28),
                     ),
                     if (canDelete)
                       IconButton(
@@ -978,6 +1121,9 @@ class _VendorRow extends StatelessWidget {
                             size: 16, color: AppColors.error),
                         tooltip: 'Delete',
                         visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                            minWidth: 28, minHeight: 28),
                       ),
                   ],
                 );

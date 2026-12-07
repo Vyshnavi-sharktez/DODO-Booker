@@ -120,7 +120,6 @@ class AuthController extends StateNotifier<AuthState> {
 
   String _otpErrorMessage(Object e, DateTime? otpSentAt) {
     if (e is AuthException) {
-      if (e.code == 'vendor_deleted') return e.message;
       if (e.code == 'otp_expired') {
         // GoTrue returns otp_expired for both wrong and expired tokens.
         // Use elapsed time to pick the right message: if the OTP was sent
@@ -139,7 +138,6 @@ class AuthController extends StateNotifier<AuthState> {
 
   String _sendOtpError(Object e) {
     if (e is AuthException) {
-      if (e.code == 'vendor_deleted') return e.message;
       if (e.code == 'over_sms_send_rate_limit') return 'Too many OTP requests. Please wait and try again.';
       if (e.code == 'sms_send_failed') return 'Unable to send OTP. Please check your number.';
       return 'Failed to send OTP. Please try again.';
