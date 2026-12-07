@@ -441,6 +441,27 @@ class SettingsPage extends ConsumerWidget {
       ],
     ),
     SettingSectionDef(
+      id: 'app_versions',
+      title: 'App Version Control',
+      description: 'Minimum app versions — users on older builds see an update prompt',
+      icon: Icons.system_update_rounded,
+      color: Color(0xFF3182CE),
+      fields: [
+        SettingFieldDef(
+          key: 'customer_min_version',
+          label: 'Customer App Minimum Version',
+          hint: 'e.g. 2.3.13',
+          type: SettingFieldType.text,
+        ),
+        SettingFieldDef(
+          key: 'vendor_min_version',
+          label: 'Vendor App Minimum Version',
+          hint: 'e.g. 1.0.3',
+          type: SettingFieldType.text,
+        ),
+      ],
+    ),
+    SettingSectionDef(
       id: 'marketing',
       title: 'Marketing Settings',
       description: 'Abandoned cart detection and campaign configuration',
