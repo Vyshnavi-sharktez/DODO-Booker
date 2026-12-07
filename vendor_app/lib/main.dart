@@ -11,8 +11,10 @@ import 'core/services/connectivity_provider.dart';
 import 'core/services/fcm_background_handler.dart';
 import 'core/services/local_notification_service.dart';
 import 'core/services/realtime_sync.dart';
+import 'core/services/update_check_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/no_internet_screen.dart';
+import 'core/widgets/update_dialog.dart';
 import 'features/auth/presentation/providers/auth_controller.dart';
 import 'features/notifications/presentation/providers/notifications_provider.dart';
 import 'firebase_options.dart';
@@ -53,7 +55,15 @@ class _VendorAppState extends ConsumerState<VendorApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ref.read(vendorRealtimeSyncProvider);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _setupFcmTapListeners());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _setupFcmTapListeners();
+      _checkForUpdate();
+    });
+  }
+
+  Future<void> _checkForUpdate() async {
+    final needed = await UpdateCheckService.isUpdateRequired();
+    if (mounted) await UpdateDialog.showIfNeeded(context, needed);
   }
 
   void _setupFcmTapListeners() {

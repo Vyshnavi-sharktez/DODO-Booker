@@ -70,6 +70,10 @@ const Map<String, String> kSettingDefaults = {
   'contact_email': '',
   'contact_phone': '',
 
+  // App Versions
+  'customer_min_version': '1.0.0',
+  'vendor_min_version': '1.0.0',
+
   // Catalog
   'catalog_active': 'true',
 

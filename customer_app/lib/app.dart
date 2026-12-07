@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/services/connectivity_provider.dart';
 import 'core/services/local_notification_service.dart';
 import 'core/services/realtime_sync.dart';
+import 'core/services/update_check_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'core/widgets/no_internet_screen.dart';
+import 'core/widgets/update_dialog.dart';
 import 'features/notifications/services/notification_router.dart';
 import 'routes/app_router.dart';
 
@@ -25,7 +27,15 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ref.read(realtimeSyncProvider);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _setupFcmTapListeners());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _setupFcmTapListeners();
+      _checkForUpdate();
+    });
+  }
+
+  Future<void> _checkForUpdate() async {
+    final needed = await UpdateCheckService.isUpdateRequired();
+    if (mounted) await UpdateDialog.showIfNeeded(context, needed);
   }
 
   void _setupFcmTapListeners() {
