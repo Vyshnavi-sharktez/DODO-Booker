@@ -226,76 +226,80 @@ class _CategoryTable extends StatelessWidget {
   final ValueChanged<VendorRootCategory> onMoveDown;
   final void Function(VendorRootCategory cat, int targetIndex) onMoveTo;
 
+  static const double _tableMinWidth = 700;
+
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        // Column header
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: const Row(
-            children: [
-              Expanded(flex: 4, child: _ColHeader('Category')),
-              Expanded(flex: 2, child: _ColHeader('Created By')),
-              SizedBox(
-                width: 90,
-                child: _ColHeader('Services', align: TextAlign.center),
-              ),
-              SizedBox(
-                width: 80,
-                child: _ColHeader('Vendors', align: TextAlign.center),
-              ),
-              SizedBox(
-                width: 110,
-                child: _ColHeader('Position', align: TextAlign.center),
-              ),
-              SizedBox(width: 80, child: _ColHeader('Actions', align: TextAlign.center)),
-            ],
-          ),
-        ),
-        // Rows
-        Container(
-          decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(color: AppColors.border),
-              right: BorderSide(color: AppColors.border),
-              bottom: BorderSide(color: AppColors.border),
-            ),
-            borderRadius:
-                const BorderRadius.vertical(bottom: Radius.circular(10)),
-          ),
-          child: Column(
-            children: [
-              for (int i = 0; i < rows.length; i++) ...[
-                if (i > 0) const Divider(height: 1, color: AppColors.border),
-                _CategoryRow(
-                  category: rows[i],
-                  position: all.indexOf(rows[i]),
-                  siblingCount: all.length,
-                  showPositionControls: showPositionControls,
-                  onEdit: onEdit,
-                  onDelete: onDelete,
-                  onMoveUp: onMoveUp,
-                  onMoveDown: onMoveDown,
-                  onMoveTo: onMoveTo,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tableWidth = constraints.maxWidth < _tableMinWidth
+            ? _tableMinWidth
+            : constraints.maxWidth;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: tableWidth,
+            child: ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                // Column header
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Row(
+                    children: [
+                      Expanded(flex: 4, child: _ColHeader('Category')),
+                      Expanded(flex: 2, child: _ColHeader('Created By')),
+                      SizedBox(width: 90, child: _ColHeader('Services', align: TextAlign.center)),
+                      SizedBox(width: 80, child: _ColHeader('Vendors', align: TextAlign.center)),
+                      SizedBox(width: 110, child: _ColHeader('Position', align: TextAlign.center)),
+                      SizedBox(width: 80, child: _ColHeader('Actions', align: TextAlign.center)),
+                    ],
+                  ),
+                ),
+                // Rows
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: AppColors.border),
+                      right: BorderSide(color: AppColors.border),
+                      bottom: BorderSide(color: AppColors.border),
+                    ),
+                    borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
+                  ),
+                  child: Column(
+                    children: [
+                      for (int i = 0; i < rows.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, color: AppColors.border),
+                        _CategoryRow(
+                          category: rows[i],
+                          position: all.indexOf(rows[i]),
+                          siblingCount: all.length,
+                          showPositionControls: showPositionControls,
+                          onEdit: onEdit,
+                          onDelete: onDelete,
+                          onMoveUp: onMoveUp,
+                          onMoveDown: onMoveDown,
+                          onMoveTo: onMoveTo,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${rows.length} categor${rows.length == 1 ? 'y' : 'ies'}',
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
               ],
-            ],
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '${rows.length} categor${rows.length == 1 ? 'y' : 'ies'}',
-          style: const TextStyle(
-              fontSize: 12, color: AppColors.textSecondary),
-        ),
-      ],
+        );
+      },
     );
   }
 }

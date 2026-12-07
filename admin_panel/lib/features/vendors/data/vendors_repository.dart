@@ -221,6 +221,19 @@ class VendorsRepository {
         .eq('id', id);
   }
 
+  Future<void> notifyVendorToCompleteProfile(String vendorId) async {
+    await _supabase.from('notifications').insert({
+      'user_type': 'vendor',
+      'user_id': vendorId,
+      'title': 'Complete Your Profile',
+      'message':
+          'Your profile is incomplete. Please add your business name, owner name, email and address to start receiving bookings.',
+      'notification_type': 'profile_incomplete',
+      'entity_type': 'vendor_profile',
+      'is_read': false,
+    });
+  }
+
   Future<void> markAllAsPreferred({required double globalFee}) async {
     await _supabase
         .from('vendors')

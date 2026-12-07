@@ -282,6 +282,23 @@ class SubscriptionRepository extends BaseRepository {
         .eq('id', paymentId);
   }
 
+  /// Cancels both the payment record and the subscription.
+  /// Used when the vendor dismisses or cancels the payment flow.
+  Future<void> cancelSubscriptionAndPayment({
+    required String subscriptionId,
+    required String paymentId,
+    String notes = 'Cancelled by vendor',
+  }) async {
+    await supabase
+        .from('vendor_subscription_payments')
+        .update({'status': 'failed', 'notes': notes})
+        .eq('id', paymentId);
+    await supabase
+        .from('vendor_subscriptions')
+        .update({'status': 'cancelled'})
+        .eq('id', subscriptionId);
+  }
+
   /// Creates a new payment attempt for an existing pending_payment subscription.
   /// Use when the vendor retries after a previous payment failure.
   Future<String> createRetryPayment({

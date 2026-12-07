@@ -310,35 +310,30 @@ class _VendorTiersPageState extends ConsumerState<VendorTiersPage> {
     final activeCount = tiers.where((t) => t.isActive).length;
     final disabledCount = total - activeCount;
 
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            title: 'Configured Tiers',
-            value: '$total',
-            icon: Icons.layers_rounded,
-            color: AppColors.primary,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _StatCard(
-            title: 'Active Tiers',
-            value: '$activeCount',
-            icon: Icons.check_circle_rounded,
-            color: AppColors.success,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _StatCard(
-            title: 'Disabled Tiers',
-            value: '$disabledCount',
-            icon: Icons.pause_circle_rounded,
-            color: AppColors.warning,
-          ),
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 600;
+        final cards = [
+          _StatCard(title: 'Configured Tiers', value: '$total', icon: Icons.layers_rounded, color: AppColors.primary),
+          _StatCard(title: 'Active Tiers', value: '$activeCount', icon: Icons.check_circle_rounded, color: AppColors.success),
+          _StatCard(title: 'Disabled Tiers', value: '$disabledCount', icon: Icons.pause_circle_rounded, color: AppColors.warning),
+        ];
+        if (narrow) {
+          final w = (constraints.maxWidth - 16) / 2;
+          return Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            children: cards.map((c) => SizedBox(width: w, child: c)).toList(),
+          );
+        }
+        return Row(children: [
+          Expanded(child: cards[0]),
+          const SizedBox(width: 16),
+          Expanded(child: cards[1]),
+          const SizedBox(width: 16),
+          Expanded(child: cards[2]),
+        ]);
+      },
     );
   }
 

@@ -441,7 +441,9 @@ class _AddonTable extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: DataTable(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
           headingRowColor:
               WidgetStatePropertyAll(AppColors.background),
           columns: [
@@ -558,6 +560,7 @@ class _AddonTable extends StatelessWidget {
               ),
             ]);
           }).toList(),
+        ),
         ),
       ),
     );

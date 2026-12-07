@@ -93,72 +93,42 @@ class _VendorSettlementPageState extends ConsumerState<VendorSettlementPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── Stats ──────────────────────────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                child: _StatCard(
-                  label: 'Total Pending Settlement',
-                  value: '₹${_moneyFmt.format(totalPending)}',
-                  icon: Icons.pending_actions_rounded,
-                  color: AppColors.warning,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _StatCard(
-                  label: 'Vendors Awaiting Payment',
-                  value: awaitingCount.toString(),
-                  icon: Icons.store_rounded,
-                  color: AppColors.error,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: monthStatsAsync.when(
-                  loading: () => const _StatCard(
-                    label: 'Settled This Month',
-                    value: '…',
-                    icon: Icons.payments_rounded,
-                    color: AppColors.success,
-                  ),
-                  error: (_, __) => const _StatCard(
-                    label: 'Settled This Month',
-                    value: '—',
-                    icon: Icons.payments_rounded,
-                    color: AppColors.success,
-                  ),
-                  data: (stats) => _StatCard(
-                    label: 'Settled This Month',
-                    value: '₹${_moneyFmt.format(stats.$1)}',
-                    icon: Icons.payments_rounded,
-                    color: AppColors.success,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: monthStatsAsync.when(
-                  loading: () => const _StatCard(
-                    label: 'Settlements This Month',
-                    value: '…',
-                    icon: Icons.receipt_long_rounded,
-                    color: AppColors.primary,
-                  ),
-                  error: (_, __) => const _StatCard(
-                    label: 'Settlements This Month',
-                    value: '—',
-                    icon: Icons.receipt_long_rounded,
-                    color: AppColors.primary,
-                  ),
-                  data: (stats) => _StatCard(
-                    label: 'Settlements This Month',
-                    value: stats.$2.toString(),
-                    icon: Icons.receipt_long_rounded,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 600;
+              final card3 = monthStatsAsync.when(
+                loading: () => const _StatCard(label: 'Settled This Month', value: '…', icon: Icons.payments_rounded, color: AppColors.success),
+                error: (_, __) => const _StatCard(label: 'Settled This Month', value: '—', icon: Icons.payments_rounded, color: AppColors.success),
+                data: (stats) => _StatCard(label: 'Settled This Month', value: '₹${_moneyFmt.format(stats.$1)}', icon: Icons.payments_rounded, color: AppColors.success),
+              );
+              final card4 = monthStatsAsync.when(
+                loading: () => const _StatCard(label: 'Settlements This Month', value: '…', icon: Icons.receipt_long_rounded, color: AppColors.primary),
+                error: (_, __) => const _StatCard(label: 'Settlements This Month', value: '—', icon: Icons.receipt_long_rounded, color: AppColors.primary),
+                data: (stats) => _StatCard(label: 'Settlements This Month', value: stats.$2.toString(), icon: Icons.receipt_long_rounded, color: AppColors.primary),
+              );
+              if (narrow) {
+                final w = (constraints.maxWidth - 16) / 2;
+                return Wrap(
+                  spacing: 16,
+                  runSpacing: 16,
+                  children: [
+                    SizedBox(width: w, child: _StatCard(label: 'Total Pending Settlement', value: '₹${_moneyFmt.format(totalPending)}', icon: Icons.pending_actions_rounded, color: AppColors.warning)),
+                    SizedBox(width: w, child: _StatCard(label: 'Vendors Awaiting Payment', value: awaitingCount.toString(), icon: Icons.store_rounded, color: AppColors.error)),
+                    SizedBox(width: w, child: card3),
+                    SizedBox(width: w, child: card4),
+                  ],
+                );
+              }
+              return Row(children: [
+                Expanded(child: _StatCard(label: 'Total Pending Settlement', value: '₹${_moneyFmt.format(totalPending)}', icon: Icons.pending_actions_rounded, color: AppColors.warning)),
+                const SizedBox(width: 16),
+                Expanded(child: _StatCard(label: 'Vendors Awaiting Payment', value: awaitingCount.toString(), icon: Icons.store_rounded, color: AppColors.error)),
+                const SizedBox(width: 16),
+                Expanded(child: card3),
+                const SizedBox(width: 16),
+                Expanded(child: card4),
+              ]);
+            },
           ),
           const SizedBox(height: 24),
 

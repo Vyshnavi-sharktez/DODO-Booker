@@ -194,21 +194,41 @@ class _LoyaltyPageState extends State<LoyaltyPage> {
 
               // ── Stats row ────────────────────────────────────────────────────
               if (_stats.isNotEmpty) ...[
-                Row(
-                  children: _stats
-                      .map((s) => Expanded(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.only(right: 12),
-                              child: _StatCard(
-                                label: s['label'] as String,
-                                value: s['value'] as String,
-                                icon: s['icon'] as IconData,
-                                color: s['color'] as Color,
-                              ),
-                            ),
-                          ))
-                      .toList(),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final narrow = constraints.maxWidth < 600;
+                    if (narrow) {
+                      final w = (constraints.maxWidth - 12) / 2;
+                      return Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: _stats.map((s) => SizedBox(
+                          width: w,
+                          child: _StatCard(
+                            label: s['label'] as String,
+                            value: s['value'] as String,
+                            icon: s['icon'] as IconData,
+                            color: s['color'] as Color,
+                          ),
+                        )).toList(),
+                      );
+                    }
+                    return Row(
+                      children: _stats
+                          .map((s) => Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: _StatCard(
+                                    label: s['label'] as String,
+                                    value: s['value'] as String,
+                                    icon: s['icon'] as IconData,
+                                    color: s['color'] as Color,
+                                  ),
+                                ),
+                              ))
+                          .toList(),
+                    );
+                  },
                 ),
                 const SizedBox(height: 24),
               ],

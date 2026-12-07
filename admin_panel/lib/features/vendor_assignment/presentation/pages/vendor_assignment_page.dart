@@ -294,36 +294,33 @@ class _VendorAssignmentPageState
           const SizedBox(height: 16),
 
           // ── Stats row ─────────────────────────────────────────────────────
-          Row(
-            children: [
-              _StatCard(
-                label: 'Unassigned',
-                value: '$unassigned',
-                icon: Icons.assignment_late_rounded,
-                color: const Color(0xFFDD6B20),
-              ),
-              const SizedBox(width: 12),
-              _StatCard(
-                label: 'Assigned',
-                value: '$assigned',
-                icon: Icons.assignment_ind_rounded,
-                color: const Color(0xFF3182CE),
-              ),
-              const SizedBox(width: 12),
-              _StatCard(
-                label: 'In Progress',
-                value: '$inProgress',
-                icon: Icons.pending_actions_rounded,
-                color: AppColors.success,
-              ),
-              const SizedBox(width: 12),
-              _StatCard(
-                label: 'Rejected',
-                value: '$rejected',
-                icon: Icons.cancel_outlined,
-                color: AppColors.error,
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 600;
+              final cards = [
+                _StatCard(label: 'Unassigned', value: '$unassigned', icon: Icons.assignment_late_rounded, color: const Color(0xFFDD6B20)),
+                _StatCard(label: 'Assigned', value: '$assigned', icon: Icons.assignment_ind_rounded, color: const Color(0xFF3182CE)),
+                _StatCard(label: 'In Progress', value: '$inProgress', icon: Icons.pending_actions_rounded, color: AppColors.success),
+                _StatCard(label: 'Rejected', value: '$rejected', icon: Icons.cancel_outlined, color: AppColors.error),
+              ];
+              if (narrow) {
+                final w = (constraints.maxWidth - 12) / 2;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: cards.map((c) => SizedBox(width: w, child: c)).toList(),
+                );
+              }
+              return Row(children: [
+                Expanded(child: cards[0]),
+                const SizedBox(width: 12),
+                Expanded(child: cards[1]),
+                const SizedBox(width: 12),
+                Expanded(child: cards[2]),
+                const SizedBox(width: 12),
+                Expanded(child: cards[3]),
+              ]);
+            },
           ),
           const SizedBox(height: 16),
 
@@ -527,46 +524,44 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 20, color: color),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
               ),
-              child: Icon(icon, size: 20, color: color),
-            ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                Text(
-                  label,
-                  style: TextStyle(
-                      fontSize: 12, color: AppColors.textSecondary),
-                ),
-              ],
-            ),
-          ],
-        ),
+              Text(
+                label,
+                style: TextStyle(
+                    fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

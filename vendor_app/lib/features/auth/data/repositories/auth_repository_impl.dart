@@ -29,52 +29,21 @@ class AuthRepositoryImpl implements IAuthRepository {
       return VendorUserModel.fromDodoTeamRow(row: dodoRow, phone: phone);
     }
 
-    // 3. Block deleted vendors before attempting ensure_vendor_created
-    if (await _datasource.isVendorPhoneDeleted(phone)) {
-      await _datasource.clearSession();
-      throw const AuthException(
-        'Your vendor account has been deleted. Please contact DODO support.',
-        code: 'vendor_deleted',
-      );
-    }
-
-    // 4. For vendors (existing or brand-new): ensure_vendor_created links or creates.
-    //    Raises P0004 if the vendor was deleted by admin.
-    try {
-      await _datasource.ensureVendorCreated(phone);
-    } on PostgrestException catch (e) {
-      debugPrint('[AUTH] ensureVendorCreated blocked: ${e.code} ${e.message}');
-      if (e.code == 'P0004' ||
-          e.message.toLowerCase().contains('deleted')) {
-        await _datasource.clearSession();
-        throw const AuthException(
-          'Your vendor account has been deleted. Please contact DODO support.',
-          code: 'vendor_deleted',
-        );
-      }
-      rethrow;
-    } catch (e) {
-      debugPrint('[AUTH] ensureVendorCreated error: $e');
-      if (e.toString().toLowerCase().contains('deleted')) {
-        await _datasource.clearSession();
-        throw const AuthException(
-          'Your vendor account has been deleted. Please contact DODO support.',
-          code: 'vendor_deleted',
-        );
-      }
-      rethrow;
-    }
+    // 3. For vendors (existing, brand-new, or previously deleted): link or create.
+    //    Previously-deleted vendors get a fresh profile with an empty business name;
+    //    ensure_vendor_created no longer raises P0004 for deleted phones.
+    await _datasource.ensureVendorCreated(phone);
 
     final user = await _resolveExistingUser(phone);
     if (user == null) {
       await _datasource.clearSession();
       throw const AuthException(
-        'Your vendor account is no longer available. Please contact DODO support.',
-        code: 'vendor_deleted',
+        'Unable to create vendor account. Please try again.',
+        code: 'vendor_error',
       );
     }
 
-    // 5. Persist session phone only after vendor account is verified
+    // 4. Persist session phone only after vendor account is verified
     await _datasource.savePhone(phone);
     return user;
   }
@@ -96,8 +65,8 @@ class AuthRepositoryImpl implements IAuthRepository {
   }
 
   // Resolves a phone to an existing VendorUser in vendors or dodo_teams.
-  // Never calls ensureVendorCreated — deleted vendors must not be recreated
-  // during session restore or status checks.
+  // Never calls ensureVendorCreated — session restore and status checks must
+  // not create a new vendor row; a missing row means the session is invalid.
   Future<VendorUser?> _resolveExistingUser(String phone) async {
     final vendorRow = await _datasource.getVendorByPhone(phone);
     if (vendorRow != null) {

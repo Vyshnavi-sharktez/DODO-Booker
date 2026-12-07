@@ -508,10 +508,9 @@ class _InstaHelpTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _TableCard(
-      child: LayoutBuilder(
-        builder: (context, constraints) => SizedBox(
-          width: constraints.maxWidth,
-          child: DataTable(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
             headingRowColor: WidgetStatePropertyAll(AppColors.background),
             dataRowMinHeight: 56,
             dataRowMaxHeight: 72,
@@ -555,7 +554,6 @@ class _InstaHelpTable extends StatelessWidget {
               ]);
             }).toList(),
           ),
-        ),
       ),
     );
   }

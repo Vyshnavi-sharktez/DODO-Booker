@@ -105,6 +105,9 @@ class VendorsNotifier extends StateNotifier<AsyncValue<List<Vendor>>> {
     return result;
   }
 
+  Future<void> notifyVendorToCompleteProfile(String vendorId) =>
+      _repo.notifyVendorToCompleteProfile(vendorId);
+
   Future<void> toggleActive(String id, {required bool currentIsActive}) async {
     final newIsActive = !currentIsActive;
     final newStatus = newIsActive ? 'active' : 'inactive';

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routes/route_names.dart';
+import '../../../../core/utils/profile_completeness.dart';
 import '../../../../core/widgets/empty_state_view.dart';
 import '../../../../core/widgets/error_view.dart';
 
@@ -656,7 +657,14 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     );
   }
 
+  bool _guardProfileComplete(BuildContext context) => guardProfileComplete(
+        context,
+        ref.read(vendorProfileProvider).valueOrNull,
+        actionLabel: 'adding or creating services',
+      );
+
   Future<void> _addService(CatalogService service) async {
+    if (!_guardProfileComplete(context)) return;
     final user = ref.read(currentVendorUserProvider);
     if (user == null) return;
     setState(() => _addingIds.add(service.id));
@@ -695,6 +703,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     List<CatalogService> services,
     Set<String> assignedIds,
   ) async {
+    if (!_guardProfileComplete(context)) return;
     final user = ref.read(currentVendorUserProvider);
     if (user == null || _bulkAddingKeys.contains(bulkKey)) return;
 
@@ -788,34 +797,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       );
       return;
     }
-    final profile = ref.read(vendorProfileProvider).valueOrNull;
-    final incomplete =
-        profile == null || profile.businessName.trim().isEmpty;
-    if (incomplete) {
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Complete Your Profile First'),
-          content: const Text(
-            'Please fill in your business details before creating a service request.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                context.push(RoutePaths.profile);
-              },
-              child: const Text('Go to Profile'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
+    if (!_guardProfileComplete(context)) return;
     // Gate: plan must allow custom services and limit not reached
     if (sub.plan?.isMaxCustomServicesEnabled == false) {
       showDialog<void>(
@@ -918,6 +900,9 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       );
       return;
     }
+
+    // Gate 3: profile must be complete before browsing DODO services
+    if (!_guardProfileComplete(context)) return;
 
     await showDodoServicesSheet(context);
   }
