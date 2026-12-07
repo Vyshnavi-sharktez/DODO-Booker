@@ -107,15 +107,6 @@ class CustomersRepository {
         .eq('id', id);
   }
 
-  Future<bool> hasBookings(String id) async {
-    final data = await _supabase
-        .from('bookings')
-        .select('id')
-        .eq('customer_id', id)
-        .limit(1);
-    return (data as List).isNotEmpty;
-  }
-
   Future<void> deleteCustomer(String id) async {
     await _supabase.rpc('admin_delete_customer', params: {'p_customer_id': id});
   }

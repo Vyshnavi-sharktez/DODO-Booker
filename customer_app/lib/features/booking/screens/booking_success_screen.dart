@@ -202,7 +202,7 @@ class _BookingSuccessScreenState extends State<BookingSuccessScreen>
                                     const SizedBox(width: 12),
                                     Flexible(
                                       child: Text(
-                                        '?${widget.booking.totalAmount.toStringAsFixed(2)}',
+                                        '₹${widget.booking.totalAmount.toStringAsFixed(2)}',
                                         style: tt.labelMedium?.copyWith(
                                           fontWeight: FontWeight.w700,
                                           color: AppColors.success,

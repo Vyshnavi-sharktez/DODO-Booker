@@ -61,15 +61,20 @@ class AuthService {
   // ── Profile ────────────────────────────────────────────────────────────────
 
   /// Reads profile_complete from the customers table for the current session.
+  /// Also checks that full_name is non-empty — customers created via the
+  /// old dev_auth flow may have profile_complete=true but no name saved.
   Future<bool> isProfileComplete() async {
     final phone = await currentPhone();
     if (phone == null) return false;
     final row = await _client
         .from('customers')
-        .select('profile_complete')
+        .select('profile_complete, full_name')
         .eq('phone', phone)
         .maybeSingle();
-    return row?['profile_complete'] as bool? ?? false;
+    if (row == null) return false;
+    final flagComplete = row['profile_complete'] as bool? ?? false;
+    final name = (row['full_name'] as String?)?.trim() ?? '';
+    return flagComplete && name.isNotEmpty;
   }
 
   /// Updates full_name + email in customers; sets profile_complete = true.

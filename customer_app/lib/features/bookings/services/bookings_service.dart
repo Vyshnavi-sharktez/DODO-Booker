@@ -267,6 +267,17 @@ class BookingsService {
   /// records the applicable cancellation fee. Returns the fee charged.
   Future<double> cancelBooking(String bookingId, {String? reason, String? remarks}) async {
     debugPrint('[DODO][Booking] Cancel requested for bookingId=$bookingId');
+    // Re-link auth_user_id before cancelling. Some customers created via the
+    // old dev_auth flow have auth_user_id=null; ensure_customer_linked is a
+    // no-op when already linked, and fixes it silently when not.
+    try {
+      final phone = (await SharedPreferences.getInstance()).getString(_phoneKey);
+      if (phone != null) {
+        await _client.rpc('ensure_customer_linked', params: {'p_phone': phone});
+      }
+    } catch (e) {
+      debugPrint('[DODO][Booking] Warning: could not re-link customer before cancel: $e');
+    }
     final result = await _client.rpc('cancel_booking_with_fee', params: {
       'p_booking_id': bookingId,
       if (reason != null) 'p_reason': reason,

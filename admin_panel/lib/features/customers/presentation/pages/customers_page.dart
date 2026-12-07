@@ -148,63 +148,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
   }
 
   Future<void> _confirmDelete(Customer c) async {
-    bool hasBookings;
-    try {
-      hasBookings = await ref
-          .read(customersRepositoryProvider)
-          .hasBookings(c.id);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not check booking history: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-      return;
-    }
-
     if (!mounted) return;
-
-    if (hasBookings) {
-      final deactivate = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          title: const Text('Cannot Permanently Delete'),
-          content: Text(
-            '"${c.fullName}" has booking history.\n\n'
-            'Permanently deleting this customer would break historical records. '
-            'Would you like to deactivate them instead? '
-            'Deactivated customers are hidden from active listings but all their history is preserved.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              style:
-                  FilledButton.styleFrom(backgroundColor: AppColors.error),
-              child: const Text('Deactivate'),
-            ),
-          ],
-        ),
-      );
-      if (deactivate != true || !mounted) return;
-      if (c.isActive) {
-        await _toggleActive(c);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('"${c.fullName}" is already inactive.')),
-        );
-      }
-      return;
-    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -215,6 +159,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
         content: Text(
           'Are you sure you want to permanently delete "${c.fullName}"?\n\n'
           'This will also remove their addresses, wishlist, and loyalty data. '
+          'Completed booking history will be preserved but unlinked. '
           'This action cannot be undone.',
         ),
         actions: [
@@ -232,6 +177,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
+
     try {
       await ref
           .read(customersNotifierProvider.notifier)
@@ -245,45 +191,35 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
     } catch (e) {
       if (!mounted) return;
       final msg = e.toString();
-      if (msg.contains('BLOCKING_BOOKINGS') || msg.contains('BLOCKING_REFUNDS')) {
-        final reason = msg.contains('BLOCKING_REFUNDS')
-            ? '"${c.fullName}" has refund requests on record.\n\n'
-              'Deleting would break financial records. '
-              'Would you like to deactivate them instead?'
-            : '"${c.fullName}" has booking history.\n\n'
-              'Deleting would break historical records. '
-              'Would you like to deactivate them instead?';
-        final deactivate = await showDialog<bool>(
+      final String? blockReason;
+      if (msg.contains('ACTIVE_BOOKINGS')) {
+        blockReason =
+            '"${c.fullName}" has active bookings (pending, assigned, or in progress).\n\n'
+            'Complete or cancel all active bookings before deleting this customer.';
+      } else if (msg.contains('ACTIVE_REFUNDS')) {
+        blockReason =
+            '"${c.fullName}" has open refund requests that have not been resolved.\n\n'
+            'Approve, reject, or close all pending refunds before deleting this customer.';
+      } else {
+        blockReason = null;
+      }
+
+      if (blockReason != null) {
+        await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12)),
-            title: const Text('Cannot Permanently Delete'),
-            content: Text(reason),
+            title: const Text('Cannot Delete Customer'),
+            content: Text(blockReason!),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancel'),
-              ),
               FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.error),
-                child: const Text('Deactivate'),
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
               ),
             ],
           ),
         );
-        if (deactivate == true && mounted) {
-          if (c.isActive) {
-            await _toggleActive(c);
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text('"${c.fullName}" is already inactive.')),
-            );
-          }
-        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
