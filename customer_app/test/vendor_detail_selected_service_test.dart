@@ -131,7 +131,7 @@ List<Override> _baseOverrides({
           .overrideWith((ref) => Future.value(const [])),
       vcsAmcPlansProvider(s.id)
           .overrideWith((ref) => Future.value(const [])),
-      vcsAvailabilityProvider((serviceId: s.id, lat: null, lng: null))
+      vcsAvailabilityProvider((serviceId: s.id, vendorId: null, lat: null, lng: null))
           .overrideWith((ref) => Future.value((status: 'active', message: null))),
     ],
   ];

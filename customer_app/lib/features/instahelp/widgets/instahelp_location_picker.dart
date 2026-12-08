@@ -118,7 +118,7 @@ class _LocationPickerContentState extends State<_LocationPickerContent> {
             height: MediaQuery.of(ctx).size.height * 0.75,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(16),
-              child: const MapPickerScreen(),
+              child: const MapPickerDialog(),
             ),
           ),
         ),
@@ -134,7 +134,7 @@ class _LocationPickerContentState extends State<_LocationPickerContent> {
           child: ClipRRect(
             borderRadius:
                 const BorderRadius.vertical(top: Radius.circular(20)),
-            child: const MapPickerScreen(),
+            child: const MapPickerDialog(),
           ),
         ),
       );

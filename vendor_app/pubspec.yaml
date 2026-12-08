@@ -2,7 +2,7 @@ name: vendor_app
 description: "DODO Booker - Vendor Application"
 publish_to: 'none'
 
-version: 1.0.6+10
+version: 1.0.5+9
 
 environment:
   sdk: ^3.11.5
