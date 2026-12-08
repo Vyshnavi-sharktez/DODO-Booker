@@ -382,6 +382,23 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       return;
     }
 
+    // ── VCS serving-area pre-check ───────────────────────────────────────────
+    // Runs before the payment dialog so the customer never enters the payment
+    // flow for a vendor that doesn't serve their selected address.
+    try {
+      await CheckoutService().validateVcsServingAreas(
+        items: items,
+        address: _selectedAddress!,
+      );
+    } on Exception catch (e) {
+      if (!mounted) return;
+      await _showValidationDialog(
+        'Not Available in Your Area',
+        e.toString().replaceFirst('Exception: ', ''),
+      );
+      return;
+    }
+
     // ── Server-side coupon applicability check ───────────────────────────────
     if (_selectedCoupon != null) {
       try {

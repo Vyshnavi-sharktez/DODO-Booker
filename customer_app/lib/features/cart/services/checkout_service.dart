@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -14,6 +15,19 @@ class CheckoutService {
   static const _phoneKey = 'dodo_auth_phone';
   final _client = Supabase.instance.client;
   final _couponService = CouponService();
+
+  static double _haversineKm(
+      double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLng = (lng2 - lng1) * math.pi / 180.0;
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
 
   Future<String> _getCustomerId() async {
     final phone = (await SharedPreferences.getInstance()).getString(_phoneKey);
@@ -94,6 +108,9 @@ class CheckoutService {
         }
       }
     }
+
+    // ── VCS vendor serving-area enforcement ──────────────────────────────────
+    await validateVcsServingAreas(items: items, address: address);
 
     // ── Catalog service active-status enforcement ────────────────────────────
     // Use check_node_availability RPC (no coords) so path-scoped pauses on
@@ -619,6 +636,74 @@ class CheckoutService {
       amcPlanName: amcItem?.amcPlanName,
       amcRecurrenceInterval: amcItem?.amcRecurrenceInterval,
     );
+  }
+
+  // ── VCS serving-area validation ───────────────────────────────────────────────
+
+  /// Validates every VCS vendor in [items] against their configured serving areas.
+  /// Throws a descriptive [Exception] if any vendor doesn't serve [address].
+  /// No-op when no VCS items or vendor has no area assignments (serves everywhere).
+  Future<void> validateVcsServingAreas({
+    required List<CartItem> items,
+    required AddressModel address,
+  }) async {
+    final vcsItems =
+        items.where((i) => i.isCustomService && i.vendorId != null).toList();
+    if (vcsItems.isEmpty) return;
+
+    final checked = <String>{};
+    for (final item in vcsItems) {
+      final vid = item.vendorId!;
+      if (checked.contains(vid)) continue;
+      checked.add(vid);
+
+      final assignments = await _client
+          .from('vendor_serving_area_assignments')
+          .select('serving_area_id')
+          .eq('vendor_id', vid);
+      final areaIds = (assignments as List)
+          .map((r) =>
+              (r as Map<String, dynamic>)['serving_area_id'] as String?)
+          .whereType<String>()
+          .toList();
+
+      if (areaIds.isEmpty) continue;
+
+      final areaRows = await _client
+          .from('service_availability_areas')
+          .select('latitude, longitude, radius_km')
+          .inFilter('id', areaIds)
+          .eq('is_active', true);
+      final areas = (areaRows as List).cast<Map<String, dynamic>>();
+
+      if (areas.isEmpty) continue;
+
+      final name = item.vendorName ?? 'This vendor';
+
+      if (address.latitude == null || address.longitude == null) {
+        throw Exception(
+          '"$name" has area restrictions. '
+          'Please select an address saved via the map pin to continue.',
+        );
+      }
+
+      final inArea = areas.any((a) {
+        final aLat = (a['latitude'] as num?)?.toDouble();
+        final aLng = (a['longitude'] as num?)?.toDouble();
+        final rKm = (a['radius_km'] as num?)?.toDouble();
+        if (aLat == null || aLng == null || rKm == null) return false;
+        return _haversineKm(
+                address.latitude!, address.longitude!, aLat, aLng) <=
+            rKm;
+      });
+
+      if (!inArea) {
+        throw Exception(
+          '"$name" does not service your selected area. '
+          'Please choose a different address or vendor.',
+        );
+      }
+    }
   }
 
   // ── AMC contract utilities ────────────────────────────────────────────────────

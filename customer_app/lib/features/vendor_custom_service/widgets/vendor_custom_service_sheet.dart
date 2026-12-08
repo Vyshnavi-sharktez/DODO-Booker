@@ -21,10 +21,11 @@ import '../../category/services/category_providers.dart';
 import '../../reviews/services/review_providers.dart';
 import '../../service/widgets/faq_section.dart';
 import '../../service/widgets/service_addon_section.dart';
+import '../../home/services/home_providers.dart';
 import '../../vendor_catalog/providers/vcs_providers.dart';
 import '../models/vendor_custom_service_model.dart';
 
-typedef _VcsAvailKey = ({String serviceId, double? lat, double? lng});
+typedef _VcsAvailKey = ({String serviceId, String? vendorId, double? lat, double? lng});
 
 double _haversineKm(double lat1, double lng1, double lat2, double lng2) {
   const r = 6371.0;
@@ -45,7 +46,7 @@ final vcsAvailabilityProvider = FutureProvider.autoDispose
   try {
     final row = await Supabase.instance.client
         .from('vendor_service_requests')
-        .select('availability_status, request_data')
+        .select('availability_status, request_data, vendor_id')
         .eq('id', params.serviceId)
         .maybeSingle();
     if (row == null) return (status: 'active', message: null);
@@ -80,6 +81,51 @@ final vcsAvailabilityProvider = FutureProvider.autoDispose
             return (
               status: 'unavailable',
               message: 'This service is not available in your area.'
+            );
+          }
+        }
+      }
+    }
+
+    // Check vendor serving area assignments.
+    // vendorId comes directly from the provider key (passed from the model),
+    // not from the VSR row — avoids a null if the row join is incomplete.
+    // Logic: vendor with no active assignments serves everywhere (opt-in);
+    //        vendor with assignments → customer must be inside at least one.
+    final vendorId = params.vendorId;
+    if (vendorId != null && params.lat != null && params.lng != null) {
+      // Step 1: get the area IDs this vendor is assigned to.
+      final assignmentRows = await Supabase.instance.client
+          .from('vendor_serving_area_assignments')
+          .select('serving_area_id')
+          .eq('vendor_id', vendorId);
+      final areaIds = (assignmentRows as List)
+          .map((r) => (r as Map<String, dynamic>)['serving_area_id'] as String?)
+          .whereType<String>()
+          .toList();
+
+      if (areaIds.isNotEmpty) {
+        // Step 2: fetch the actual coordinates for those areas.
+        final areaRows = await Supabase.instance.client
+            .from('service_availability_areas')
+            .select('latitude, longitude, radius_km')
+            .inFilter('id', areaIds)
+            .eq('is_active', true);
+        final areas = (areaRows as List).cast<Map<String, dynamic>>();
+
+        // If every assigned area is inactive → treat as no restriction.
+        if (areas.isNotEmpty) {
+          final inArea = areas.any((a) {
+            final aLat = (a['latitude'] as num?)?.toDouble();
+            final aLng = (a['longitude'] as num?)?.toDouble();
+            final rKm = (a['radius_km'] as num?)?.toDouble();
+            if (aLat == null || aLng == null || rKm == null) return false;
+            return _haversineKm(params.lat!, params.lng!, aLat, aLng) <= rKm;
+          });
+          if (!inArea) {
+            return (
+              status: 'unavailable',
+              message: 'This vendor does not service your area.',
             );
           }
         }
@@ -263,11 +309,16 @@ class _VendorCustomServiceScreenState
     final defaultAddress =
         addresses.where((a) => a.isDefault).firstOrNull ??
         (addresses.isNotEmpty ? addresses.first : null);
+    // Use GPS-detected location as fallback when the saved address has no coordinates.
+    final userLocation = ref.watch(selectedLocationProvider);
+    final checkLat = defaultAddress?.latitude ?? userLocation?.lat;
+    final checkLng = defaultAddress?.longitude ?? userLocation?.lng;
     final availAsync = ref.watch(
       vcsAvailabilityProvider((
         serviceId: service.id,
-        lat: defaultAddress?.latitude,
-        lng: defaultAddress?.longitude,
+        vendorId: service.vendorId,
+        lat: checkLat,
+        lng: checkLng,
       )),
     );
     final avail = availAsync.valueOrNull;

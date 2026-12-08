@@ -118,8 +118,10 @@ class _LocationPickerSheetState extends State<LocationPickerSheet> {
   }
 
   Future<void> _openMap() async {
-    final result = await Navigator.of(context).push<MapPickerResult>(
-      MaterialPageRoute(builder: (_) => const MapPickerScreen()),
+    final result = await showDialog<MapPickerResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const MapPickerDialog(),
     );
     if (result != null && mounted) {
       final label = result.line1 ?? result.city ?? 'Selected location';

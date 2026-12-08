@@ -15,6 +15,10 @@ class CommissionSettingsPage extends ConsumerStatefulWidget {
 
 class _CommissionSettingsPageState
     extends ConsumerState<CommissionSettingsPage> {
+  // ── Tab ───────────────────────────────────────────────────────────────────────
+  int _tab = 0; // 0 = DODO Catalog, 1 = Vendor Catalog (VCS)
+
+  // ── DODO Catalog state ────────────────────────────────────────────────────────
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -23,23 +27,35 @@ class _CommissionSettingsPageState
   String _commissionType = 'percentage';
   final _valueCtrl = TextEditingController();
 
+  // ── VCS state ─────────────────────────────────────────────────────────────────
+  bool _vcsLoading = true;
+  bool _vcsSaving = false;
+  String? _vcsError;
+
+  bool _vcsIsEnabled = false;
+  String _vcsCommissionType = 'percentage';
+  final _vcsValueCtrl = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     _load();
+    _loadVcs();
   }
 
   @override
   void dispose() {
     _valueCtrl.dispose();
+    _vcsValueCtrl.dispose();
     super.dispose();
   }
+
+  // ── DODO load / save ──────────────────────────────────────────────────────────
 
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final rule =
-          await ref.read(commissionRepositoryProvider).fetchGlobal();
+      final rule = await ref.read(commissionRepositoryProvider).fetchGlobal();
       if (mounted) _apply(rule);
     } catch (e) {
       if (mounted) setState(() => _error = 'Failed to load settings: $e');
@@ -51,9 +67,8 @@ class _CommissionSettingsPageState
     _isEnabled = rule?.isEnabled ?? true;
     _commissionType = rule?.commissionType ?? 'percentage';
     final v = rule?.commissionValue ?? 10.0;
-    _valueCtrl.text = v == v.truncateToDouble()
-        ? v.toInt().toString()
-        : v.toString();
+    _valueCtrl.text =
+        v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
   }
 
   Future<void> _save() async {
@@ -66,7 +81,6 @@ class _CommissionSettingsPageState
       setState(() => _error = 'Percentage cannot exceed 100.');
       return;
     }
-
     setState(() {
       _saving = true;
       _error = null;
@@ -81,7 +95,7 @@ class _CommissionSettingsPageState
       if (mounted) {
         ref.invalidate(globalCommissionProvider);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Platform Commission settings saved.'),
+          content: Text('DODO Catalog commission settings saved.'),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ));
@@ -93,12 +107,68 @@ class _CommissionSettingsPageState
     }
   }
 
+  // ── VCS load / save ───────────────────────────────────────────────────────────
+
+  Future<void> _loadVcs() async {
+    setState(() => _vcsLoading = true);
+    try {
+      final rule =
+          await ref.read(commissionRepositoryProvider).fetchVcsGlobal();
+      if (mounted) _applyVcs(rule);
+    } catch (e) {
+      if (mounted) setState(() => _vcsError = 'Failed to load VCS settings: $e');
+    }
+    if (mounted) setState(() => _vcsLoading = false);
+  }
+
+  void _applyVcs(CommissionRule? rule) {
+    _vcsIsEnabled = rule?.isEnabled ?? false;
+    _vcsCommissionType = rule?.commissionType ?? 'percentage';
+    final v = rule?.commissionValue ?? 0.0;
+    _vcsValueCtrl.text =
+        v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
+  }
+
+  Future<void> _saveVcs() async {
+    final value = double.tryParse(_vcsValueCtrl.text.trim());
+    if (value == null || value < 0) {
+      setState(() => _vcsError = 'Enter a valid non-negative number.');
+      return;
+    }
+    if (_vcsCommissionType == 'percentage' && value > 100) {
+      setState(() => _vcsError = 'Percentage cannot exceed 100.');
+      return;
+    }
+    setState(() {
+      _vcsSaving = true;
+      _vcsError = null;
+    });
+    try {
+      await ref.read(commissionRepositoryProvider).upsertRule(
+            ruleType: 'vcs_global',
+            commissionType: _vcsCommissionType,
+            commissionValue: value,
+            isEnabled: _vcsIsEnabled,
+          );
+      if (mounted) {
+        ref.invalidate(vcsGlobalCommissionProvider);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('VCS commission settings saved.'),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    } catch (e) {
+      if (mounted) setState(() => _vcsError = 'Save failed: $e');
+    } finally {
+      if (mounted) setState(() => _vcsSaving = false);
+    }
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SingleChildScrollView(
@@ -118,166 +188,367 @@ class _CommissionSettingsPageState
               ),
               const SizedBox(height: 4),
               const Text(
-                'Configure the default platform commission applied to vendor earnings.',
+                'Configure platform commission for DODO Catalog and Vendor Catalog Services independently.',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 20),
 
-              _InfoBanner(children: [
-                _BulletRow(
-                    text: 'Global commission applies to all vendors by default.'),
-                const SizedBox(height: 4),
-                _BulletRow(
-                    text: 'Per-vendor overrides take priority over this global setting.'),
-                const SizedBox(height: 4),
-                _BulletRow(
-                    text: 'Per-category overrides are used when no vendor override exists.'),
-                const SizedBox(height: 4),
-                _BulletRow(
-                    text: 'Platform Commission is shown in the settlement dialog and deducted from vendor payouts.'),
-              ]),
+              _CommissionTabSwitcher(
+                selectedIndex: _tab,
+                onChanged: (i) => setState(() => _tab = i),
+              ),
               const SizedBox(height: 24),
 
-              // Status
-              _Card(
-                title: 'Status',
-                child: Row(
-                  children: [
-                    Icon(
-                      _isEnabled
-                          ? Icons.percent_rounded
-                          : Icons.money_off_rounded,
-                      color: _isEnabled
-                          ? AppColors.success
-                          : AppColors.textSecondary,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _isEnabled
-                                ? 'Platform Commission Enabled'
-                                : 'Platform Commission Disabled',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            _isEnabled
-                                ? 'Platform commission will be deducted from vendor payouts.'
-                                : 'No commission will be charged. Vendors receive 100% of earnings.',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: _isEnabled,
-                      onChanged: (v) => setState(() => _isEnabled = v),
-                      activeColor: AppColors.success,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Commission Type
-              _Card(
-                title: 'Platform Commission Type',
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _TypeButton(
-                        label: 'Percentage (%)',
-                        icon: Icons.percent_rounded,
-                        selected: _commissionType == 'percentage',
-                        onTap: () =>
-                            setState(() => _commissionType = 'percentage'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _TypeButton(
-                        label: 'Fixed Amount (₹)',
-                        icon: Icons.currency_rupee_rounded,
-                        selected: _commissionType == 'fixed',
-                        onTap: () =>
-                            setState(() => _commissionType = 'fixed'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Commission Value
-              _Card(
-                title: 'Platform Commission Value',
-                child: TextFormField(
-                  controller: _valueCtrl,
-                  decoration: InputDecoration(
-                    hintText: _commissionType == 'percentage' ? 'e.g. 10' : 'e.g. 50',
-                    suffixText: _commissionType == 'percentage' ? '%' : '₹',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                  ),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(
-                        RegExp(r'^\d*\.?\d{0,4}')),
-                  ],
-                ),
-              ),
-
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                _ErrorBanner(message: _error!),
-              ],
-
-              const SizedBox(height: 24),
-
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _saving ? null : _save,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    backgroundColor: AppColors.primary,
-                  ),
-                  child: _saving
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text(
-                          'Save Platform Commission Settings',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                ),
-              ),
+              if (_tab == 0) _buildDodoSection() else _buildVcsSection(),
             ],
           ),
         ),
       ),
     );
   }
+
+  // ── DODO section ──────────────────────────────────────────────────────────────
+
+  Widget _buildDodoSection() {
+    if (_loading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(40),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _InfoBanner(children: [
+          _BulletRow(
+              text: 'Global commission applies to all vendors by default.'),
+          const SizedBox(height: 4),
+          _BulletRow(
+              text: 'Per-vendor overrides take priority over this global setting.'),
+          const SizedBox(height: 4),
+          _BulletRow(
+              text: 'Per-category overrides are used when no vendor override exists.'),
+          const SizedBox(height: 4),
+          _BulletRow(
+              text: 'Platform Commission is deducted from vendor payouts at settlement.'),
+        ]),
+        const SizedBox(height: 24),
+
+        _Card(
+          title: 'Status',
+          child: _StatusRow(
+            isEnabled: _isEnabled,
+            onChanged: (v) => setState(() => _isEnabled = v),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        _Card(
+          title: 'Platform Commission Type',
+          child: Row(
+            children: [
+              Expanded(
+                child: _TypeButton(
+                  label: 'Percentage (%)',
+                  icon: Icons.percent_rounded,
+                  selected: _commissionType == 'percentage',
+                  onTap: () => setState(() => _commissionType = 'percentage'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _TypeButton(
+                  label: 'Fixed Amount (₹)',
+                  icon: Icons.currency_rupee_rounded,
+                  selected: _commissionType == 'fixed',
+                  onTap: () => setState(() => _commissionType = 'fixed'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        _Card(
+          title: 'Platform Commission Value',
+          child: TextFormField(
+            controller: _valueCtrl,
+            decoration: InputDecoration(
+              hintText:
+                  _commissionType == 'percentage' ? 'e.g. 10' : 'e.g. 50',
+              suffixText: _commissionType == 'percentage' ? '%' : '₹',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,4}')),
+            ],
+          ),
+        ),
+
+        if (_error != null) ...[
+          const SizedBox(height: 16),
+          _ErrorBanner(message: _error!),
+        ],
+
+        const SizedBox(height: 24),
+
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              backgroundColor: AppColors.primary,
+            ),
+            child: _saving
+                ? const SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  )
+                : const Text(
+                    'Save DODO Catalog Commission Settings',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── VCS section ───────────────────────────────────────────────────────────────
+
+  Widget _buildVcsSection() {
+    if (_vcsLoading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(40),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _InfoBanner(children: [
+          _BulletRow(
+              text: 'Applies only to bookings made through Vendor Catalog Services (VCS).'),
+          const SizedBox(height: 4),
+          _BulletRow(
+              text: 'Completely independent of DODO Catalog commission — changes here never affect DODO orders.'),
+          const SizedBox(height: 4),
+          _BulletRow(
+              text: 'Leaving this disabled means zero commission on all VCS orders.'),
+          const SizedBox(height: 4),
+          _BulletRow(
+              text: 'Per-vendor and per-category overrides still take priority when configured.'),
+        ]),
+        const SizedBox(height: 24),
+
+        _Card(
+          title: 'Status',
+          child: _StatusRow(
+            isEnabled: _vcsIsEnabled,
+            onChanged: (v) => setState(() => _vcsIsEnabled = v),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        _Card(
+          title: 'Platform Commission Type',
+          child: Row(
+            children: [
+              Expanded(
+                child: _TypeButton(
+                  label: 'Percentage (%)',
+                  icon: Icons.percent_rounded,
+                  selected: _vcsCommissionType == 'percentage',
+                  onTap: () =>
+                      setState(() => _vcsCommissionType = 'percentage'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _TypeButton(
+                  label: 'Fixed Amount (₹)',
+                  icon: Icons.currency_rupee_rounded,
+                  selected: _vcsCommissionType == 'fixed',
+                  onTap: () => setState(() => _vcsCommissionType = 'fixed'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        _Card(
+          title: 'Platform Commission Value',
+          child: TextFormField(
+            controller: _vcsValueCtrl,
+            decoration: InputDecoration(
+              hintText:
+                  _vcsCommissionType == 'percentage' ? 'e.g. 10' : 'e.g. 50',
+              suffixText: _vcsCommissionType == 'percentage' ? '%' : '₹',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,4}')),
+            ],
+          ),
+        ),
+
+        if (_vcsError != null) ...[
+          const SizedBox(height: 16),
+          _ErrorBanner(message: _vcsError!),
+        ],
+
+        const SizedBox(height: 24),
+
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: _vcsSaving ? null : _saveVcs,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              backgroundColor: AppColors.primary,
+            ),
+            child: _vcsSaving
+                ? const SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  )
+                : const Text(
+                    'Save VCS Commission Settings',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 // ── Sub-widgets ────────────────────────────────────────────────────────────────
+
+class _CommissionTabSwitcher extends StatelessWidget {
+  const _CommissionTabSwitcher({
+    required this.selectedIndex,
+    required this.onChanged,
+  });
+  final int selectedIndex;
+  final void Function(int) onChanged;
+
+  static const _labels = ['DODO Catalog', 'Vendor Catalog (VCS)'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: List.generate(_labels.length, (i) {
+          final selected = selectedIndex == i;
+          return Expanded(
+            child: GestureDetector(
+              onTap: () => onChanged(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.primary : Colors.transparent,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Text(
+                  _labels[i],
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+}
+
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({required this.isEnabled, required this.onChanged});
+  final bool isEnabled;
+  final void Function(bool) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(
+          isEnabled ? Icons.percent_rounded : Icons.money_off_rounded,
+          color: isEnabled ? AppColors.success : AppColors.textSecondary,
+          size: 20,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isEnabled
+                    ? 'Platform Commission Enabled'
+                    : 'Platform Commission Disabled',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                isEnabled
+                    ? 'Platform commission will be deducted from vendor payouts.'
+                    : 'No commission will be charged. Vendors receive 100% of earnings.',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Switch(
+          value: isEnabled,
+          onChanged: onChanged,
+          activeColor: AppColors.success,
+        ),
+      ],
+    );
+  }
+}
 
 class _Card extends StatelessWidget {
   final String title;
@@ -355,11 +626,8 @@ class _TypeButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight:
-                      selected ? FontWeight.w700 : FontWeight.w400,
-                  color: selected
-                      ? AppColors.primary
-                      : AppColors.textSecondary,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                  color: selected ? AppColors.primary : AppColors.textSecondary,
                 ),
               ),
             ),

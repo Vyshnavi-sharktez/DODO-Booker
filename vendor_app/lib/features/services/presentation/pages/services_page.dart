@@ -242,6 +242,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
 
     final catalogAsync = ref.watch(catalogServicesProvider);
     final vendorAsync = ref.watch(vendorServicesProvider);
+    final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
     final requestsAsync = ref.watch(myServiceRequestsProvider);
     // nodeName → parentName map for root-category walking.
     // Falls back to {} while loading; the grouped list shows a spinner until
@@ -279,7 +280,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
         children: [
           _MainTabBar(
             selected: _mainTab,
-            commissionedCount: vendorAsync.valueOrNull?.length ?? 0,
+            commissionedCount: catalogActive ? (vendorAsync.valueOrNull?.length ?? 0) : 0,
             myServicesCount: customCount,
             onSelect: (i) => setState(() {
               _mainTab = i;
@@ -289,7 +290,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
           if (_mainTab == 0)
             _WideToolbar(
               tab: _tab,
-              myCount: vendorAsync.valueOrNull?.length ?? 0,
+              myCount: catalogActive ? (vendorAsync.valueOrNull?.length ?? 0) : 0,
               allCount: catalogAsync.valueOrNull?.length ?? 0,
               requestCount: 0,
               searchCtrl: _searchCtrl,
@@ -389,7 +390,9 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
                         searchQuery: _searchCtrl.text.trim(),
                       )
                     : _MyServicesWide(
-                        vendorAsync: vendorAsync,
+                        vendorAsync: catalogActive
+                            ? vendorAsync
+                            : const AsyncData(<AssignedService>[]),
                         onSwitchToAll: () => setState(() { _tab = 0; }),
                         expandedMyParents: _expandedMyParents,
                         onToggleMyParent: (sid) => setState(() =>
@@ -454,6 +457,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
   Widget _buildNarrow() {
     final requestsAsync = ref.watch(myServiceRequestsProvider);
     final vendorAsync = ref.watch(vendorServicesProvider);
+    final narrowCatalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
     final narrowVendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
     final narrowPendingQuestionsCount = narrowVendorId.isEmpty
         ? 0
@@ -483,7 +487,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       children: [
         _MainTabBar(
           selected: _mainTab,
-          commissionedCount: vendorAsync.valueOrNull?.length ?? 0,
+          commissionedCount: narrowCatalogActive ? (vendorAsync.valueOrNull?.length ?? 0) : 0,
           myServicesCount: narrowCustomCount,
           onSelect: (i) => setState(() {
             _mainTab = i;
@@ -2782,7 +2786,11 @@ class _MyServicesNarrow extends ConsumerStatefulWidget {
 class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
   @override
   Widget build(BuildContext context) {
-    final servicesAsync = ref.watch(vendorServicesProvider);
+    final _rawServicesAsync = ref.watch(vendorServicesProvider);
+    final _narrowCatalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    final servicesAsync = _narrowCatalogActive
+        ? _rawServicesAsync
+        : const AsyncData<List<AssignedService>>([]);
     final allRequests = ref.watch(myServiceRequestsProvider).valueOrNull ?? [];
     final vendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
     final subEnabled = ref.watch(subscriptionEnabledProvider);

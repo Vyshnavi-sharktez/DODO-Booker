@@ -38,30 +38,38 @@ class VendorSettlementRepository {
     required List<Map<String, dynamic>> items,
     required Map<String, Map<String, dynamic>?> scopedConfigs,
     required Map<String, dynamic>? fallbackRule,
+    Map<String, dynamic>? vcsFallbackRule,
   }) {
     var scoped = 0.0;
-    var unscopedTotal = 0.0;
+    var unscopedDodoTotal = 0.0;
+    var unscopedVcsTotal = 0.0;
 
     for (final item in items) {
       final serviceId = item['service_id'] as String? ?? '';
       final parentNodeId = item['catalog_parent_node_id'] as String?;
       final customServiceId = item['custom_service_id'] as String?;
       final totalPrice = (item['total_price'] as num?)?.toDouble() ?? 0.0;
-      final configKey = (serviceId.isEmpty && customServiceId != null)
+      final isVcs = serviceId.isEmpty && customServiceId != null;
+      final configKey = isVcs
           ? 'custom:$customServiceId'
           : '$serviceId:$parentNodeId';
       final config = scopedConfigs[configKey];
 
       if (config != null) {
         scoped += _applyRate(config, totalPrice);
+      } else if (isVcs) {
+        unscopedVcsTotal += totalPrice;
       } else {
-        unscopedTotal += totalPrice;
+        unscopedDodoTotal += totalPrice;
       }
     }
 
     var fallback = 0.0;
-    if (unscopedTotal > 0 && fallbackRule != null) {
-      fallback = _applyRate(fallbackRule, unscopedTotal);
+    if (unscopedDodoTotal > 0 && fallbackRule != null) {
+      fallback += _applyRate(fallbackRule, unscopedDodoTotal);
+    }
+    if (unscopedVcsTotal > 0 && vcsFallbackRule != null) {
+      fallback += _applyRate(vcsFallbackRule, unscopedVcsTotal);
     }
 
     return scoped + fallback;
@@ -73,6 +81,7 @@ class VendorSettlementRepository {
     required List<Map<String, dynamic>> items,
     required Map<String, Map<String, dynamic>?> scopedConfigs,
     required Map<String, dynamic>? fallbackRule,
+    Map<String, dynamic>? vcsFallbackRule,
   }) {
     var total = 0.0;
     final ruleKeys = <String>{};
@@ -86,7 +95,8 @@ class VendorSettlementRepository {
       final price = (item['total_price'] as num?)?.toDouble() ?? 0.0;
       if (price <= 0) continue;
 
-      final configKey = (serviceId.isEmpty && customServiceId != null)
+      final isVcs = serviceId.isEmpty && customServiceId != null;
+      final configKey = isVcs
           ? 'custom:$customServiceId'
           : '$serviceId:$parentNodeId';
       final config = scopedConfigs[configKey];
@@ -94,12 +104,15 @@ class VendorSettlementRepository {
         hasScopedItems = true;
         total += _applyRate(config, price);
         ruleKeys.add('${config['commission_type']}:${config['commission_value']}');
-      } else if (fallbackRule != null) {
-        hasUnscopedWithFallback = true;
-        total += _applyRate(fallbackRule, price);
-        ruleKeys.add(
-          'fallback:${fallbackRule['commission_type']}:${fallbackRule['commission_value']}',
-        );
+      } else {
+        final effectiveFallback = isVcs ? vcsFallbackRule : fallbackRule;
+        if (effectiveFallback != null) {
+          hasUnscopedWithFallback = true;
+          total += _applyRate(effectiveFallback, price);
+          ruleKeys.add(
+            'fallback:${effectiveFallback['commission_type']}:${effectiveFallback['commission_value']}',
+          );
+        }
       }
     }
 
@@ -203,10 +216,12 @@ class VendorSettlementRepository {
     Map<String, Map<String, dynamic>> vendorRules,
     Map<String, Map<String, dynamic>> categoryRules,
     Map<String, dynamic>? globalRule,
+    Map<String, dynamic>? vcsGlobalRule,
   }) _indexRules(List<Map<String, dynamic>> rows) {
     final vendorRules = <String, Map<String, dynamic>>{};
     final categoryRules = <String, Map<String, dynamic>>{};
     Map<String, dynamic>? globalRule;
+    Map<String, dynamic>? vcsGlobalRule;
     for (final row in rows) {
       final type = row['rule_type'] as String? ?? '';
       final targetId = row['target_id'] as String?;
@@ -216,12 +231,15 @@ class VendorSettlementRepository {
         categoryRules[targetId] = row;
       } else if (type == 'global') {
         globalRule = row;
+      } else if (type == 'vcs_global') {
+        vcsGlobalRule = row;
       }
     }
     return (
       vendorRules: vendorRules,
       categoryRules: categoryRules,
       globalRule: globalRule,
+      vcsGlobalRule: vcsGlobalRule,
     );
   }
 
@@ -314,6 +332,7 @@ class VendorSettlementRepository {
       rulesIndex.categoryRules,
       rulesIndex.globalRule,
     );
+    final vcsFallbackRule = rulesIndex.vcsGlobalRule;
     final scopedConfigs = <String, Map<String, dynamic>?>{};
     await _batchResolveScopedCommission(uniquePairs, scopedConfigs);
     final reducedPct = await reducedPctFuture;
@@ -373,6 +392,7 @@ class VendorSettlementRepository {
           items: items,
           scopedConfigs: scopedConfigs,
           fallbackRule: fallbackRule,
+          vcsFallbackRule: vcsFallbackRule,
         );
         commissionAmount = _applyReducedCommission(result.commission, reducedPct);
         // Vendor receives the pre-tax service amount minus commission.
@@ -474,6 +494,7 @@ class VendorSettlementRepository {
     }
 
     final rulesIndex = _indexRules(allRulesRaw.cast<Map<String, dynamic>>());
+    final vcsGlobalRule = rulesIndex.vcsGlobalRule;
 
     final bookingsByVendor = <String, List<Map<String, dynamic>>>{};
     final deletedVendorNames = <String, String>{};
@@ -578,6 +599,7 @@ class VendorSettlementRepository {
               items: bookingItems,
               scopedConfigs: scopedConfigs,
               fallbackRule: fallbackRule,
+              vcsFallbackRule: vcsGlobalRule,
             ),
             reducedPct,
           );
@@ -674,6 +696,7 @@ class VendorSettlementRepository {
       rulesIndex.categoryRules,
       rulesIndex.globalRule,
     );
+    final vcsFallbackRule2 = rulesIndex.vcsGlobalRule;
 
     final uniquePairs = <String, (String?, String?, String?)>{};
     final itemsByBooking = <String, List<Map<String, dynamic>>>{};
@@ -715,6 +738,7 @@ class VendorSettlementRepository {
             items: bookingItems,
             scopedConfigs: scopedConfigs,
             fallbackRule: fallbackRule,
+            vcsFallbackRule: vcsFallbackRule2,
           ),
           reducedPct2,
         );

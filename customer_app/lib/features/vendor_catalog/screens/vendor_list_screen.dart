@@ -8,7 +8,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/search/search_scope.dart';
 import '../../../core/widgets/app_header.dart';
+import '../../../core/widgets/location_picker_sheet.dart';
 import '../../cart/providers/cart_provider.dart';
+import '../../home/services/home_providers.dart';
 import '../../profile/utils/profile_launcher.dart';
 import '../models/vcs_vendor_model.dart';
 import '../providers/vcs_hierarchical_filter.dart';
@@ -227,6 +229,13 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
         ref.watch(vcsHierarchicalFilterDataProvider(widget.categoryId));
     final filterData = filterDataAsync.asData?.value;
     final vcsCategories = ref.watch(vcsCategoriesProvider).asData?.value;
+    final userLocation = ref.watch(selectedLocationProvider);
+
+    // Gate: require a location before showing vendors.
+    if (userLocation == null) {
+      return _LocationGate(categoryName: widget.categoryName);
+    }
+
     final resolvedCategoryName = (widget.categoryName.trim().isNotEmpty &&
             widget.categoryName.trim().toLowerCase() != 'vendors')
         ? widget.categoryName.trim()
@@ -1617,4 +1626,84 @@ class _BorderedRangeThumbShape extends RangeSliderThumbShape {
   }
 }
 
+// ── Location gate shown when selectedLocationProvider is null ─────────────────
+
+class _LocationGate extends ConsumerWidget {
+  const _LocationGate({required this.categoryName});
+  final String categoryName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isWide = MediaQuery.sizeOf(context).width >= 768;
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: isWide
+          ? AppHeader(
+              onLogoTap: () => context.go('/'),
+              onProfileTap: () => openProfile(context),
+            )
+          : AppBar(
+              backgroundColor: AppColors.background,
+              elevation: 0,
+              leading: const BackButton(color: AppColors.textPrimary),
+            ),
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.location_on_outlined,
+                    size: 56, color: AppColors.textHint),
+                const SizedBox(height: 16),
+                Text(
+                  'Set your location',
+                  style: GoogleFonts.inter(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'We need your location to show vendors available in your area.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: AppColors.textSecondary,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final picked =
+                        await LocationPickerSheet.show(context);
+                    if (picked == null || !context.mounted) return;
+                    await ref
+                        .read(selectedLocationProvider.notifier)
+                        .setLocation(picked);
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: const Text('Set Location'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 28, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(100)),
+                    textStyle: GoogleFonts.inter(
+                        fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 

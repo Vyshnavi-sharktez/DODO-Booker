@@ -158,6 +158,25 @@ class VendorServingAreasRepository {
     return map;
   }
 
+  /// Returns `{vendor_id → [area_name, ...]}` for every assignment row.
+  /// Single query — use this in list views to avoid N+1.
+  Future<Map<String, List<String>>> fetchAllVendorAreaNames() async {
+    final rows = await _client
+        .from('vendor_serving_area_assignments')
+        .select('vendor_id, service_availability_areas!serving_area_id(name)');
+    final map = <String, List<String>>{};
+    for (final r in rows as List<dynamic>) {
+      final m = r as Map<String, dynamic>;
+      final vendorId = m['vendor_id'] as String;
+      final areaName = (m['service_availability_areas']
+          as Map<String, dynamic>?)?['name'] as String? ?? '';
+      if (areaName.isNotEmpty) {
+        (map[vendorId] ??= []).add(areaName);
+      }
+    }
+    return map;
+  }
+
   /// Returns full VendorServingArea objects assigned to a vendor via a join.
   Future<List<VendorServingArea>> fetchAssignedAreasForVendor(
       String vendorId) async {

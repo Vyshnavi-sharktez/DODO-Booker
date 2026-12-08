@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../models/addon_model.dart';
 import '../../../models/service_attribute_model.dart';
+import '../../home/services/home_providers.dart';
 import '../../vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../models/vcs_category_model.dart';
 import '../models/vcs_vendor_model.dart';
@@ -134,6 +135,7 @@ final vcsCategoriesProvider =
 
 final vcsVendorsProvider = StreamProvider.family<List<VcsVendorModel>, String>(
   (ref, categoryId) {
+    final location = ref.watch(selectedLocationProvider);
     final client = Supabase.instance.client;
     final controller = StreamController<List<VcsVendorModel>>();
 
@@ -141,7 +143,11 @@ final vcsVendorsProvider = StreamProvider.family<List<VcsVendorModel>, String>(
       try {
         final data = await client.rpc(
           'get_vcs_vendors',
-          params: {'p_category_id': categoryId},
+          params: {
+            'p_category_id': categoryId,
+            if (location != null) 'p_lat': location.lat,
+            if (location != null) 'p_lng': location.lng,
+          },
         );
         final seenIds = <String>{};
         if (!controller.isClosed) {
@@ -192,6 +198,7 @@ final vcsVendorsProvider = StreamProvider.family<List<VcsVendorModel>, String>(
 
 final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
   (ref) {
+    final location = ref.watch(selectedLocationProvider);
     final client = Supabase.instance.client;
     final controller = StreamController<List<VcsVendorModel>>();
 
@@ -201,7 +208,11 @@ final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
         try {
           final directData = await client.rpc(
             'get_vcs_vendors',
-            params: {'p_category_id': null},
+            params: {
+              'p_category_id': null,
+              if (location != null) 'p_lat': location.lat,
+              if (location != null) 'p_lng': location.lng,
+            },
           );
           final directList = (directData as List)
               .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))
@@ -229,7 +240,11 @@ final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
           categories.map((cat) async {
             final data = await client.rpc(
               'get_vcs_vendors',
-              params: {'p_category_id': cat.id},
+              params: {
+                'p_category_id': cat.id,
+                if (location != null) 'p_lat': location.lat,
+                if (location != null) 'p_lng': location.lng,
+              },
             );
             return (data as List)
                 .map((e) => VcsVendorModel.fromMap(e as Map<String, dynamic>))

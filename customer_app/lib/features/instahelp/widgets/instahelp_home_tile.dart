@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/widgets/location_picker_sheet.dart';
 import '../../auth/utils/auth_modal_gate.dart';
+import '../../home/services/home_providers.dart';
 import '../screens/instahelp_vendor_list_screen.dart';
-import 'instahelp_location_picker.dart';
 
 class InstaHelpHomeTile extends ConsumerWidget {
   const InstaHelpHomeTile({super.key});
@@ -30,13 +31,20 @@ Future<void> _openFlow(BuildContext context, WidgetRef ref, int initialTab) asyn
   final authed = await requireAuth(context, ref);
   if (!authed || !context.mounted) return;
 
-  final location = await InstaHelpLocationPicker.show(context);
-  if (location == null || !context.mounted) return;
+  // Use the already-set location if available; otherwise ask the user to set one.
+  var location = ref.read(selectedLocationProvider);
+  if (location == null) {
+    final picked = await LocationPickerSheet.show(context);
+    if (picked == null || !context.mounted) return;
+    await ref.read(selectedLocationProvider.notifier).setLocation(picked);
+    location = picked;
+  }
 
+  if (!context.mounted) return;
   Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => InstaHelpVendorListScreen(
-        lat: location.lat,
+        lat: location!.lat,
         lng: location.lng,
         initialTab: initialTab,
       ),
