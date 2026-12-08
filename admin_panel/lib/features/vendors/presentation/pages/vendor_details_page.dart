@@ -2446,7 +2446,13 @@ class _ServingAreasTabState extends ConsumerState<_ServingAreasTab> {
             _initialised = true;
           }
 
-          final activeAreas = allAreas.where((a) => a.isActive).toList();
+          final activeAreas = allAreas.where((a) => a.isActive).toList()
+            ..sort((a, b) {
+              final aAssigned = _selected.contains(a.id);
+              final bAssigned = _selected.contains(b.id);
+              if (aAssigned == bAssigned) return a.name.compareTo(b.name);
+              return aAssigned ? -1 : 1;
+            });
           final inactiveAreas = allAreas.where((a) => !a.isActive).toList();
 
           final changed = _selected.length != assignedIds.length ||

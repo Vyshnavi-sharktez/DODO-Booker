@@ -230,13 +230,12 @@ class _AddressFormModalState extends ConsumerState<AddressFormModal> {
   }
 
   Future<void> _pickOnMap() async {
-    final result = await Navigator.of(context).push<MapPickerResult>(
-      MaterialPageRoute(
-        builder: (_) => MapPickerScreen(
-          initialLatitude: _latitude,
-          initialLongitude: _longitude,
-        ),
-        fullscreenDialog: true,
+    final result = await showDialog<MapPickerResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => MapPickerDialog(
+        initialLatitude: _latitude,
+        initialLongitude: _longitude,
       ),
     );
     if (result == null || !mounted) return;

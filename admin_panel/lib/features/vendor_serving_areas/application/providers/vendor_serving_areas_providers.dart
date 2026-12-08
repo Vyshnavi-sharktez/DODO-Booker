@@ -45,6 +45,14 @@ final allVendorAreaAssignmentsProvider =
       .fetchAllAssignments();
 });
 
+/// `{vendor_id → [area_name, ...]}` for every assignment — single query for list views.
+final allVendorAreaNamesProvider =
+    FutureProvider.autoDispose<Map<String, List<String>>>((ref) {
+  return ref
+      .watch(vendorServingAreasRepositoryProvider)
+      .fetchAllVendorAreaNames();
+});
+
 /// Full VendorServingArea objects assigned to a given vendor.
 final vendorAssignedAreasProvider =
     FutureProvider.autoDispose.family<List<VendorServingArea>, String>(

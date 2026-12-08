@@ -15,6 +15,15 @@ class CommissionRepository {
     return data == null ? null : CommissionRule.fromMap(data);
   }
 
+  Future<CommissionRule?> fetchVcsGlobal() async {
+    final data = await _supabase
+        .from('commission_rules')
+        .select()
+        .eq('rule_type', 'vcs_global')
+        .maybeSingle();
+    return data == null ? null : CommissionRule.fromMap(data);
+  }
+
   Future<CommissionRule?> fetchForCategory(String categoryId) async {
     final data = await _supabase
         .from('commission_rules')
@@ -104,6 +113,7 @@ class CommissionRepository {
   }) async {
     final existing = switch (ruleType) {
       'global' => await fetchGlobal(),
+      'vcs_global' => await fetchVcsGlobal(),
       'category' => targetId != null ? await fetchForCategory(targetId) : null,
       _ => targetId != null ? await fetchForVendor(targetId) : null,
     };

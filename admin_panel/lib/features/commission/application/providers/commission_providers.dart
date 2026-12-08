@@ -11,6 +11,10 @@ final globalCommissionProvider = FutureProvider<CommissionRule?>((ref) {
   return ref.watch(commissionRepositoryProvider).fetchGlobal();
 });
 
+final vcsGlobalCommissionProvider = FutureProvider<CommissionRule?>((ref) {
+  return ref.watch(commissionRepositoryProvider).fetchVcsGlobal();
+});
+
 final categoryCommissionProvider =
     FutureProvider.family<CommissionRule?, String>((ref, categoryId) {
   return ref.watch(commissionRepositoryProvider).fetchForCategory(categoryId);

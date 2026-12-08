@@ -13,6 +13,7 @@ import '../widgets/vendor_form_dialog.dart';
 import '../../../bulk_upload/data/modules/vendor_bulk_module.dart';
 import '../../../bulk_upload/presentation/bulk_upload_dialog.dart';
 import '../../../../core/widgets/pagination_bar.dart';
+import '../../../vendor_serving_areas/application/providers/vendor_serving_areas_providers.dart';
 
 // ── Profile completeness (matches vendor app required fields) ─────────────────
 
@@ -689,6 +690,7 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                   );
                 }
                 final paged = filtered.skip((_page - 1) * _pageSize).take(_pageSize).toList();
+                final areaNames = ref.watch(allVendorAreaNamesProvider).valueOrNull ?? {};
                 return Column(
                   children: [
                     Expanded(
@@ -696,6 +698,7 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                         searchQuery: _searchQuery,
                         vendors: paged,
                         totalCount: all.length,
+                        vendorAreaNames: areaNames,
                         onDelete: _confirmDelete,
                         onToggle: _toggle,
                         onViewDetails: (v) =>
@@ -726,6 +729,7 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
 class _VendorsTable extends StatelessWidget {
   final List<Vendor> vendors;
   final int totalCount;
+  final Map<String, List<String>> vendorAreaNames;
   final void Function(Vendor) onDelete;
   final void Function(Vendor) onToggle;
   final void Function(Vendor) onViewDetails;
@@ -736,6 +740,7 @@ class _VendorsTable extends StatelessWidget {
   const _VendorsTable({
     required this.vendors,
     required this.totalCount,
+    required this.vendorAreaNames,
     required this.onDelete,
     required this.onToggle,
     required this.onViewDetails,
@@ -781,7 +786,7 @@ class _VendorsTable extends StatelessWidget {
                                 _HeaderCell('Name', flex: 3),
                                 _HeaderCell('Phone', flex: 2),
                                 _HeaderCell('Tier', flex: 2),
-                                _HeaderCell('City', flex: 2),
+                                _HeaderCell('Serving Areas', flex: 3),
                                 _HeaderCell('Status', flex: 2),
                                 _HeaderCell('Rating', flex: 1),
                                 _HeaderCell('Created', flex: 2),
@@ -801,6 +806,7 @@ class _VendorsTable extends StatelessWidget {
                                 final v = vendors[i];
                                 return _VendorRow(
                                   vendor: v,
+                                  areaNames: vendorAreaNames[v.id] ?? [],
                                   onDelete: () => onDelete(v),
                                   onToggle: () => onToggle(v),
                                   onViewDetails: () => onViewDetails(v),
@@ -865,6 +871,7 @@ class _HeaderCell extends StatelessWidget {
 
 class _VendorRow extends StatelessWidget {
   final Vendor vendor;
+  final List<String> areaNames;
   final VoidCallback onDelete;
   final VoidCallback onToggle;
   final VoidCallback onViewDetails;
@@ -874,6 +881,7 @@ class _VendorRow extends StatelessWidget {
 
   const _VendorRow({
     required this.vendor,
+    required this.areaNames,
     required this.onDelete,
     required this.onToggle,
     required this.onViewDetails,
@@ -985,24 +993,66 @@ class _VendorRow extends StatelessWidget {
             child: _VendorTierPill(tier: vendor.vendorTier),
           ),
 
-          // City
+          // Serving Areas
           Expanded(
-            flex: 2,
-            child: Row(
-              children: [
-                Icon(Icons.location_on_rounded,
-                    size: 13, color: AppColors.textSecondary),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    vendor.city,
-                    style: TextStyle(
-                        fontSize: 13, color: AppColors.textPrimary),
-                    overflow: TextOverflow.ellipsis,
+            flex: 3,
+            child: areaNames.isEmpty
+                ? Row(
+                    children: [
+                      Icon(Icons.location_off_rounded,
+                          size: 13, color: AppColors.textSecondary),
+                      const SizedBox(width: 4),
+                      Text(
+                        'None assigned',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  )
+                : Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      for (final name in areaNames.take(3))
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.25)),
+                          ),
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      if (areaNames.length > 3)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.background,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Text(
+                            '+${areaNames.length - 3}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-              ],
-            ),
           ),
 
           // Account status + availability
