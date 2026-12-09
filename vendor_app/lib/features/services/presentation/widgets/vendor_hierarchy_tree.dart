@@ -698,6 +698,12 @@ class _VendorHierarchyTreeState extends ConsumerState<VendorHierarchyTree> {
         ref.watch(catalogTreeForVendorProvider).valueOrNull ?? const [];
     final catalogById = {for (final n in catalogNodes) n.id: n};
 
+    final subEnabled = ref.watch(subscriptionEnabledProvider);
+    final activeSub = ref.watch(mySubscriptionProvider).valueOrNull;
+    final categoryLimit = subEnabled ? activeSub?.plan?.maxCustomServices : null;
+    final rootCount = ref.watch(vendorRootNodeCountProvider(widget.vendorId));
+    final atCategoryLimit = categoryLimit != null && rootCount >= categoryLimit;
+
     return nodesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(
@@ -775,8 +781,8 @@ class _VendorHierarchyTreeState extends ConsumerState<VendorHierarchyTree> {
           right: 16,
           bottom: 16,
           child: FloatingActionButton.extended(
-            onPressed: () => _addRootCategory(nodes),
-            backgroundColor: AppColors.primary,
+            onPressed: atCategoryLimit ? null : () => _addRootCategory(nodes),
+            backgroundColor: atCategoryLimit ? AppColors.textHint : AppColors.primary,
             foregroundColor: Colors.white,
             elevation: 2,
             icon: const Icon(Icons.add_rounded, size: 20),

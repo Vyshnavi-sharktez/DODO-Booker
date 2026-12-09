@@ -7,7 +7,7 @@ class AdminFcmService {
   static final _messaging = FirebaseMessaging.instance;
 
   // Replace this with the VAPID key from Firebase Console → Project Settings → Cloud Messaging → Web Push certificates.
-  static const _vapidKey = 'BAkda1qS0VYMnk8IsLiBBrhQ4Ilhn13hUyvRSXZkobKz6UWfzIU-DzW5s-02EgFQwX1q-4M3uDW8vvJjMuesFCY';
+  static const _vapidKey = 'BHFsmzrTFuIv-DPl1wm97b0ajnHhSGvzrtm67JbCdcFAd-zZUoqc5g5ajCkcwZgdJ9KgxdURaiClL27Xu_sjCRg';
 
   static final _foregroundController =
       StreamController<RemoteMessage>.broadcast();

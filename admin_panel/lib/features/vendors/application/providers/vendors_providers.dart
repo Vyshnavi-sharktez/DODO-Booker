@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../auth/application/providers/auth_provider.dart';
 import '../../data/vendors_repository.dart';
 import '../../domain/models/vendor.dart';
@@ -9,13 +10,34 @@ final vendorsRepositoryProvider = Provider<VendorsRepository>((ref) {
 
 class VendorsNotifier extends StateNotifier<AsyncValue<List<Vendor>>> {
   final VendorsRepository _repo;
+  final SupabaseClient _supabase;
+  RealtimeChannel? _channel;
 
-  VendorsNotifier(this._repo) : super(const AsyncValue.loading()) {
+  VendorsNotifier(this._repo, this._supabase) : super(const AsyncValue.loading()) {
     _load();
+    _subscribe();
+  }
+
+  void _subscribe() {
+    _channel = _supabase
+        .channel('admin_vendors')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendors',
+          callback: (_) => _load(),
+        )
+        .subscribe();
+  }
+
+  @override
+  void dispose() {
+    _channel?.unsubscribe();
+    super.dispose();
   }
 
   Future<void> _load() async {
-    state = const AsyncValue.loading();
+    if (!state.hasValue) state = const AsyncValue.loading();
     state = await AsyncValue.guard(_repo.fetchVendors);
   }
 
@@ -132,5 +154,8 @@ class VendorsNotifier extends StateNotifier<AsyncValue<List<Vendor>>> {
 
 final vendorsNotifierProvider =
     StateNotifierProvider<VendorsNotifier, AsyncValue<List<Vendor>>>((ref) {
-  return VendorsNotifier(ref.watch(vendorsRepositoryProvider));
+  return VendorsNotifier(
+    ref.watch(vendorsRepositoryProvider),
+    ref.watch(supabaseClientProvider),
+  );
 });

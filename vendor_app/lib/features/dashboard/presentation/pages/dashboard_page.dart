@@ -15,6 +15,8 @@ import '../../../bookings/presentation/widgets/booking_status_badge.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
 import '../../../profile/domain/models/vendor_profile.dart';
 import '../../../profile/presentation/providers/profile_provider.dart';
+import '../../../serving_areas/presentation/providers/serving_areas_provider.dart';
+import '../../../serving_areas/presentation/widgets/serving_areas_selector.dart';
 import '../../domain/models/dashboard_stats.dart';
 import '../providers/dashboard_provider.dart';
 import '../widgets/stats_card.dart';
@@ -83,6 +85,15 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ],
         ),
       ),
+    );
+  }
+
+  void _showServingAreasSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _ServingAreasSheet(),
     );
   }
 
@@ -227,6 +238,41 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                       ),
                       const SizedBox(height: 28),
 
+                      // ── Quick Actions ────────────────────────────────────────
+                      const _SectionHeader('Quick Actions'),
+                      const SizedBox(height: 12),
+                      GridView.count(
+                        crossAxisCount: isWide ? 4 : 2,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: isWide ? 2.8 : 2.4,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: [
+                          _QuickAction(
+                            label: 'Manage Services',
+                            icon: Icons.home_repair_service_outlined,
+                            onTap: () => context.push(RoutePaths.services),
+                          ),
+                          _QuickAction(
+                            label: 'View Bookings',
+                            icon: Icons.book_online_outlined,
+                            onTap: () => context.push(RoutePaths.bookings),
+                          ),
+                          _QuickAction(
+                            label: 'Edit Profile',
+                            icon: Icons.person_outline_rounded,
+                            onTap: () => context.push(RoutePaths.profile),
+                          ),
+                          _QuickAction(
+                            label: 'Serving Areas',
+                            icon: Icons.location_on_outlined,
+                            onTap: () => _showServingAreasSheet(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 28),
+
                       // ── Earnings ─────────────────────────────────────────────
                       const _SectionHeader('Earnings'),
                       const SizedBox(height: 12),
@@ -298,42 +344,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                       stats.recentBookings.isEmpty
                           ? const _EmptyRecent()
                           : _RecentActivity(bookings: stats.recentBookings),
-                      const SizedBox(height: 28),
-
-                      // ── Quick Actions ────────────────────────────────────────
-                      const _SectionHeader('Quick Actions'),
-                      const SizedBox(height: 12),
-                      GridView.count(
-                        crossAxisCount: isWide ? 4 : 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: isWide ? 2.8 : 2.4,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          _QuickAction(
-                            label: 'Manage Services',
-                            icon: Icons.home_repair_service_outlined,
-                            onTap: () => context.push(RoutePaths.services),
-                          ),
-                          _QuickAction(
-                            label: 'View Bookings',
-                            icon: Icons.book_online_outlined,
-                            onTap: () => context.push(RoutePaths.bookings),
-                          ),
-                          _QuickAction(
-                            label: 'Edit Profile',
-                            icon: Icons.person_outline_rounded,
-                            onTap: () => context.push(RoutePaths.profile),
-                          ),
-                          _QuickAction(
-                            label: 'Notifications',
-                            icon: Icons.notifications_outlined,
-                            onTap: () =>
-                                context.push(RoutePaths.notifications),
-                          ),
-                        ],
-                      ),
                       const SizedBox(height: 28),
 
                       // ── Contact Us ───────────────────────────────────────────
@@ -1387,6 +1397,147 @@ class _ProfileIncompleteBanner extends StatelessWidget {
             ),
             child: const Text('Complete',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Serving Areas bottom sheet ────────────────────────────────────────────────
+
+class _ServingAreasSheet extends ConsumerStatefulWidget {
+  const _ServingAreasSheet();
+
+  @override
+  ConsumerState<_ServingAreasSheet> createState() => _ServingAreasSheetState();
+}
+
+class _ServingAreasSheetState extends ConsumerState<_ServingAreasSheet> {
+  Set<String>? _selected;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final profile = ref.read(vendorProfileProvider).valueOrNull;
+      if (profile == null || !mounted) return;
+      final ids = await ref.read(vendorAssignedAreaIdsProvider(profile.id).future);
+      if (mounted) setState(() => _selected = ids.toSet());
+    });
+  }
+
+  void _toggle(String id) {
+    if (_selected == null) return;
+    setState(() {
+      if (_selected!.contains(id)) {
+        _selected!.remove(id);
+      } else {
+        _selected!.add(id);
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    final profile = ref.read(vendorProfileProvider).valueOrNull;
+    if (profile == null || _selected == null) return;
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(servingAreasDatasourceProvider)
+          .syncAssignments(profile.id, _selected!.toList());
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to save: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.of(context).size.height * 0.78;
+    return Container(
+      height: height,
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        children: [
+          // Drag handle
+          Container(
+            margin: const EdgeInsets.only(top: 12, bottom: 4),
+            width: 36,
+            height: 4,
+            decoration: BoxDecoration(
+              color: AppColors.border,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          // Header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+            child: Row(
+              children: [
+                const Icon(Icons.location_on_rounded,
+                    size: 20, color: AppColors.primary),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Serving Areas',
+                    style: TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          // List
+          Expanded(
+            child: _selected == null
+                ? const Center(child: CircularProgressIndicator())
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: ServingAreasSelector(
+                      selected: _selected!,
+                      onToggle: _toggle,
+                    ),
+                  ),
+          ),
+          // Save button
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+                16, 8, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+            child: FilledButton(
+              onPressed: (_saving || _selected == null) ? null : _save,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: _saving
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Save Changes',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
           ),
         ],
       ),

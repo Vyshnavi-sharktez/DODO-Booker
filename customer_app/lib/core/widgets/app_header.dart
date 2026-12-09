@@ -320,7 +320,7 @@ class _LocationChipState extends ConsumerState<_LocationChip> {
             PickedLocation(
               lat: addr.latitude ?? 0,
               lng: addr.longitude ?? 0,
-              label: addr.fullAddress,
+              label: addr.label,
             ),
           );
     }

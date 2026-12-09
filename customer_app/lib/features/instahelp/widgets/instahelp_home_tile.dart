@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/constants/app_colors.dart';
-import '../../../core/widgets/location_picker_sheet.dart';
+import '../../../core/widgets/app_modal_dialog.dart';
+import '../../../core/widgets/location_picker_sheet.dart' show PickedLocation;
+import '../../../models/address_model.dart';
 import '../../auth/utils/auth_modal_gate.dart';
+import '../../booking/modals/address_modal.dart';
 import '../../home/services/home_providers.dart';
 import '../screens/instahelp_vendor_list_screen.dart';
 
@@ -25,27 +28,35 @@ const _kBg2 = Color(0xFFFFF0C2);
 const _kBadgeBg = Color(0xFFFFF3CD);
 const _kBadgeText = Color(0xFFD98A0A);
 
-// ── Shared: open address picker then push vendor list ─────────────────────────
+// ── Shared: push vendor list using location already set in header ─────────────
 
 Future<void> _openFlow(BuildContext context, WidgetRef ref, int initialTab) async {
   final authed = await requireAuth(context, ref);
   if (!authed || !context.mounted) return;
 
-  // Use the already-set location if available; otherwise ask the user to set one.
-  var location = ref.read(selectedLocationProvider);
-  if (location == null) {
-    final picked = await LocationPickerSheet.show(context);
-    if (picked == null || !context.mounted) return;
+  PickedLocation? loc = ref.read(selectedLocationProvider);
+  if (loc == null) {
+    if (!context.mounted) return;
+    final addr = await AppModalDialog.show<AddressModel>(
+      context: context,
+      child: const AddressModal(),
+    );
+    if (addr == null || !context.mounted) return;
+    final picked = PickedLocation(
+      lat: addr.latitude ?? 0,
+      lng: addr.longitude ?? 0,
+      label: addr.label,
+    );
     await ref.read(selectedLocationProvider.notifier).setLocation(picked);
-    location = picked;
+    loc = picked;
   }
 
   if (!context.mounted) return;
   Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => InstaHelpVendorListScreen(
-        lat: location!.lat,
-        lng: location.lng,
+        lat: loc!.lat,
+        lng: loc.lng,
         initialTab: initialTab,
       ),
     ),

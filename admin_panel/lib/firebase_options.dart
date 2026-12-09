@@ -10,12 +10,12 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyCZ2ad3pqaYjhs5hTDttn6mwX8yuxBBwlE',
-    appId: '1:793067837126:web:05f0b1b51874e2a99f29c7',
-    messagingSenderId: '793067837126',
-    projectId: 'dodo-booker-10507',
-    storageBucket: 'dodo-booker-10507.firebasestorage.app',
-    authDomain: 'dodo-booker-10507.firebaseapp.com',
-    measurementId: 'G-TG4RNFPXQY',
+    apiKey: 'AIzaSyCGxhLmjSHncmcEvMp-2szW6W6uXtnuTXM',
+    appId: '1:795213604872:web:d9979cdcfc3652019649bd',
+    messagingSenderId: '795213604872',
+    projectId: 'dodonov23-a5791',
+    authDomain: 'dodonov23-a5791.firebaseapp.com',
+    storageBucket: 'dodonov23-a5791.appspot.com',
+    measurementId: 'G-16TCLQS2WP',
   );
 }

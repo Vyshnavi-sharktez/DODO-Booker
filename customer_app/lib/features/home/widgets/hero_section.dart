@@ -6,7 +6,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/nominatim_service.dart';
-import '../../../core/widgets/location_picker_sheet.dart';
+import '../../../core/widgets/app_modal_dialog.dart';
+import '../../../core/widgets/location_picker_sheet.dart' show PickedLocation;
+import '../../../models/address_model.dart';
+import '../../booking/modals/address_modal.dart';
 import '../../service_availability/services/serviceability_service.dart';
 import '../services/home_providers.dart';
 
@@ -132,7 +135,13 @@ class _HeroSectionState extends ConsumerState<HeroSection>
 
   Future<void> _openLocationPicker() async {
     if (_checkState.isLoading) return;
-    final result = await LocationPickerSheet.show(context);
+    final addr = await AppModalDialog.show<AddressModel>(
+      context: context,
+      child: const AddressModal(),
+    );
+    final result = addr == null
+        ? null
+        : PickedLocation(lat: addr.latitude ?? 0, lng: addr.longitude ?? 0, label: addr.label);
     if (result != null && mounted) {
       ref.read(selectedLocationProvider.notifier).setLocation(result);
       setState(() {

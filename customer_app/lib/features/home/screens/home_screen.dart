@@ -116,6 +116,7 @@ class HomeScreen extends ConsumerWidget {
       key: const PageStorageKey<String>('home_web'),
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
+        const SliverToBoxAdapter(child: _AutoLocationDetector()),
         if (sections == null)
           const SliverToBoxAdapter(child: SizedBox(height: 200)),
 
@@ -453,6 +454,57 @@ class _MobileHomeGreetingState extends ConsumerState<_MobileHomeGreeting> {
       ),
     );
   }
+}
+
+// ── Web auto location detector (zero-size, runs once on home load) ────────────
+
+class _AutoLocationDetector extends ConsumerStatefulWidget {
+  const _AutoLocationDetector();
+
+  @override
+  ConsumerState<_AutoLocationDetector> createState() =>
+      _AutoLocationDetectorState();
+}
+
+class _AutoLocationDetectorState extends ConsumerState<_AutoLocationDetector> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(selectedLocationProvider) == null) {
+        _detect();
+      }
+    });
+  }
+
+  Future<void> _detect() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) return;
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high),
+      ).timeout(const Duration(seconds: 10));
+      String label = 'My Location';
+      try {
+        final addr =
+            await NominatimService().reverseGeocode(pos.latitude, pos.longitude);
+        label = addr.formattedLabel ?? 'My Location';
+      } catch (_) {}
+      if (mounted && ref.read(selectedLocationProvider) == null) {
+        await ref.read(selectedLocationProvider.notifier).setLocation(
+              PickedLocation(lat: pos.latitude, lng: pos.longitude, label: label),
+            );
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 // ── Mobile search pill ────────────────────────────────────────────────────────

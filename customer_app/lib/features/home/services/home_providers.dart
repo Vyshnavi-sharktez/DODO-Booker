@@ -70,6 +70,7 @@ final mobileServicesUnlockedProvider = StateProvider<bool>((ref) => false);
 const _kSelectedLocLatKey = 'dodo_selected_loc_lat';
 const _kSelectedLocLngKey = 'dodo_selected_loc_lng';
 const _kSelectedLocLabelKey = 'dodo_selected_loc_label';
+const _kSelectedLocRadiusKey = 'dodo_selected_loc_radius_km';
 
 /// Holds and persists the user's selected/detected location across restarts.
 class SelectedLocationNotifier extends StateNotifier<PickedLocation?> {
@@ -80,7 +81,9 @@ class SelectedLocationNotifier extends StateNotifier<PickedLocation?> {
     final lng = prefs.getDouble(_kSelectedLocLngKey);
     final label = prefs.getString(_kSelectedLocLabelKey);
     if (lat != null && lng != null && label != null && label.isNotEmpty) {
-      return PickedLocation(lat: lat, lng: lng, label: label);
+      // radiusKm may be absent in older installs; default to 0.0 (point-in-circle).
+      final radiusKm = prefs.getDouble(_kSelectedLocRadiusKey) ?? 0.0;
+      return PickedLocation(lat: lat, lng: lng, label: label, radiusKm: radiusKm);
     }
     return null;
   }
@@ -91,6 +94,7 @@ class SelectedLocationNotifier extends StateNotifier<PickedLocation?> {
     await prefs.setDouble(_kSelectedLocLatKey, loc.lat);
     await prefs.setDouble(_kSelectedLocLngKey, loc.lng);
     await prefs.setString(_kSelectedLocLabelKey, loc.label);
+    await prefs.setDouble(_kSelectedLocRadiusKey, loc.radiusKm);
   }
 
   Future<void> clear() async {
@@ -99,6 +103,7 @@ class SelectedLocationNotifier extends StateNotifier<PickedLocation?> {
     await prefs.remove(_kSelectedLocLatKey);
     await prefs.remove(_kSelectedLocLngKey);
     await prefs.remove(_kSelectedLocLabelKey);
+    await prefs.remove(_kSelectedLocRadiusKey);
   }
 }
 

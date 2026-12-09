@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -21,7 +22,7 @@ class _OtpPageState extends ConsumerState<OtpPage> {
   final _formKey = GlobalKey<FormState>();
   final _otpController = TextEditingController();
   late final String _phone;
-  int _resendSeconds = 30;
+  int _resendSeconds = 60;
   Timer? _resendTimer;
 
   @override
@@ -30,10 +31,23 @@ class _OtpPageState extends ConsumerState<OtpPage> {
     final state = ref.read(authControllerProvider);
     _phone = state is AuthOtpSent ? state.phone : '';
     _startResendTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryPasteFromClipboard());
+  }
+
+  Future<void> _tryPasteFromClipboard() async {
+    if (!mounted) return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = (data?.text ?? '').trim();
+      if (text.length == 6 && RegExp(r'^\d{6}$').hasMatch(text)) {
+        _otpController.text = text;
+        _handleVerify();
+      }
+    } catch (_) {}
   }
 
   void _startResendTimer() {
-    _resendSeconds = 30;
+    _resendSeconds = 60;
     _resendTimer?.cancel();
     _resendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) {
@@ -251,7 +265,7 @@ class _OtpPageState extends ConsumerState<OtpPage> {
                                         ),
                                         children: [
                                           const TextSpan(
-                                              text: 'Resend OTP in '),
+                                              text: 'OTP expires in '),
                                           TextSpan(
                                             text: '${_resendSeconds}s',
                                             style: const TextStyle(
@@ -267,10 +281,10 @@ class _OtpPageState extends ConsumerState<OtpPage> {
                                           MainAxisAlignment.center,
                                       children: [
                                         const Text(
-                                          "Didn't receive the code?",
+                                          'OTP expired. ',
                                           style: TextStyle(
                                             fontSize: 13,
-                                            color: AppColors.textSecondary,
+                                            color: AppColors.error,
                                           ),
                                         ),
                                         TextButton(
