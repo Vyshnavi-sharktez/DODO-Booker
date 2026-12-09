@@ -8,7 +8,10 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/search/search_scope.dart';
 import '../../../core/widgets/app_header.dart';
-import '../../../core/widgets/location_picker_sheet.dart';
+import '../../../core/widgets/app_modal_dialog.dart';
+import '../../../core/widgets/location_picker_sheet.dart' show PickedLocation;
+import '../../../models/address_model.dart';
+import '../../booking/modals/address_modal.dart';
 import '../../cart/providers/cart_provider.dart';
 import '../../home/services/home_providers.dart';
 import '../../profile/utils/profile_launcher.dart';
@@ -1626,14 +1629,42 @@ class _BorderedRangeThumbShape extends RangeSliderThumbShape {
   }
 }
 
-// ── Location gate shown when selectedLocationProvider is null ─────────────────
+// ── Location gate: immediately opens picker dialog, no full-page content ──────
 
-class _LocationGate extends ConsumerWidget {
+class _LocationGate extends ConsumerStatefulWidget {
   const _LocationGate({required this.categoryName});
   final String categoryName;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_LocationGate> createState() => _LocationGateState();
+}
+
+class _LocationGateState extends ConsumerState<_LocationGate> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPicker());
+  }
+
+  Future<void> _openPicker() async {
+    if (!mounted) return;
+    final addr = await AppModalDialog.show<AddressModel>(
+      context: context,
+      child: const AddressModal(),
+    );
+    if (!mounted) return;
+    final picked = addr == null
+        ? null
+        : PickedLocation(lat: addr.latitude ?? 0, lng: addr.longitude ?? 0, label: addr.label);
+    if (picked != null) {
+      await ref.read(selectedLocationProvider.notifier).setLocation(picked);
+    } else if (context.canPop()) {
+      context.pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 768;
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -1647,62 +1678,6 @@ class _LocationGate extends ConsumerWidget {
               elevation: 0,
               leading: const BackButton(color: AppColors.textPrimary),
             ),
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.location_on_outlined,
-                    size: 56, color: AppColors.textHint),
-                const SizedBox(height: 16),
-                Text(
-                  'Set your location',
-                  style: GoogleFonts.inter(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'We need your location to show vendors available in your area.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(
-                    fontSize: 14,
-                    color: AppColors.textSecondary,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    final picked =
-                        await LocationPickerSheet.show(context);
-                    if (picked == null || !context.mounted) return;
-                    await ref
-                        .read(selectedLocationProvider.notifier)
-                        .setLocation(picked);
-                  },
-                  icon: const Icon(Icons.my_location_rounded, size: 18),
-                  label: const Text('Set Location'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 28, vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(100)),
-                    textStyle: GoogleFonts.inter(
-                        fontSize: 15, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_modal_dialog.dart';
 import '../../../models/address_model.dart';
+import '../modals/address_add_modal.dart';
 import '../modals/address_form_modal.dart';
 import '../services/address_providers.dart';
 
@@ -69,10 +70,7 @@ class AddressScreen extends ConsumerWidget {
   }
 
   Future<void> _openAddForm(BuildContext context, WidgetRef ref) async {
-    await AppModalDialog.show<AddressModel>(
-      context: context,
-      child: const AddressFormModal(),
-    );
+    await AddressAddModal.show(context);
   }
 
   Future<void> _openEditForm(

@@ -269,45 +269,85 @@ class _ModalBody extends ConsumerWidget {
 // Shown at the top of the cart when the customer has carts from other root
 // categories. Tapping a chip switches that cart to active.
 
-class _SavedCartsStrip extends ConsumerWidget {
+class _SavedCartsStrip extends ConsumerStatefulWidget {
   const _SavedCartsStrip();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SavedCartsStrip> createState() => _SavedCartsStripState();
+}
+
+class _SavedCartsStripState extends ConsumerState<_SavedCartsStrip> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
     final savedCarts = ref.watch(savedCartsProvider);
     if (savedCarts.isEmpty) return const SizedBox.shrink();
 
-    final tt = Theme.of(context).textTheme;
     return Container(
-      color: AppColors.surface,
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 1)),
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            'Saved carts',
-            style: tt.labelSmall?.copyWith(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final entry in savedCarts.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _SavedCartChip(
-                      cartKey: entry.key,
-                      items: entry.value,
+          // ── Accordion header ──────────────────────────────────────────────
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Row(
+                children: [
+                  const Icon(Icons.bookmark, size: 20, color: AppColors.textPrimary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Saved Carts (${savedCarts.length})',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Quickly access your saved cart',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.keyboard_arrow_down_rounded,
+                        size: 22, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // ── Accordion body ────────────────────────────────────────────────
+          AnimatedCrossFade(
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in savedCarts.entries)
+                  _SavedCartChip(cartKey: entry.key, items: entry.value),
+                const SizedBox(height: 8),
               ],
             ),
+            crossFadeState:
+                _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 200),
           ),
         ],
       ),
@@ -332,30 +372,104 @@ class _SavedCartChip extends ConsumerWidget {
     final nodeAsync =
         isVcs ? null : ref.watch(catalogNodeProvider(cartKey)).valueOrNull;
     final totalQty = items.fold<int>(0, (s, i) => s + i.quantity);
-    final String label;
+    final subtotal = items.fold<double>(0, (s, i) => s + i.unitPrice * i.quantity);
+
+    final String cartName;
     if (isVcs) {
-      final display = items.first.serviceName.split(' ').first;
-      label = '$display ($totalQty ${totalQty == 1 ? 'item' : 'items'})';
+      cartName = '${items.first.vendorName ?? items.first.serviceName.split(' ').first} Cart';
     } else {
-      final name = nodeAsync?.name;
-      label = name != null
-          ? '$name ($totalQty ${totalQty == 1 ? 'item' : 'items'})'
-          : '${items.first.serviceName.split(' ').first} ($totalQty)';
+      final name = nodeAsync?.name ?? items.first.serviceName.split(' ').first;
+      cartName = '$name Cart';
     }
 
-    return ActionChip(
-      avatar: const Icon(Icons.shopping_cart_outlined, size: 14),
-      label: Text(label),
-      onPressed: () => ref.read(cartProvider.notifier).switchToCart(cartKey),
-      backgroundColor: AppColors.primaryLight,
-      side: const BorderSide(color: AppColors.primary, width: 0.8),
-      labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: AppColors.primary,
-            fontWeight: FontWeight.w600,
-          ),
-      visualDensity: VisualDensity.compact,
+    final String? thumbUrl = items.first.imageUrl;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border, width: 1),
+        ),
+        child: Row(
+          children: [
+            // Thumbnail
+            ClipRRect(
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(11),
+                bottomLeft: Radius.circular(11),
+              ),
+              child: thumbUrl != null
+                  ? Image.network(thumbUrl,
+                      width: 72, height: 72, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _thumbFallback())
+                  : _thumbFallback(),
+            ),
+            const SizedBox(width: 12),
+            // Info
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    cartName,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$totalQty ${totalQty == 1 ? 'item' : 'items'} • ₹${subtotal.toInt()}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            // Restore button
+            OutlinedButton.icon(
+              onPressed: () => ref.read(cartProvider.notifier).switchToCart(cartKey),
+              icon: const Icon(Icons.restore_rounded, size: 14),
+              label: const Text('Restore'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.textPrimary,
+                side: const BorderSide(color: AppColors.border, width: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+            ),
+            const SizedBox(width: 4),
+            GestureDetector(
+              onTap: () => ref.read(savedCartsProvider.notifier).removeCart(cartKey),
+              child: const Padding(
+                padding: EdgeInsets.all(6),
+                child: Icon(Icons.close_rounded, size: 16, color: AppColors.textHint),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+      ),
     );
   }
+
+  Widget _thumbFallback() => Container(
+        width: 72,
+        height: 72,
+        color: AppColors.primaryLight,
+        child: const Icon(Icons.shopping_bag_outlined, size: 28, color: AppColors.primary),
+      );
 }
 
 // ── Empty state ───────────────────────────────────────────────────────────────

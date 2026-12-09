@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_fonts/google_fonts.dart';
+
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/nominatim_service.dart';
 import '../../../core/widgets/app_modal_dialog.dart';
 import '../../../models/address_model.dart';
-import '../../../features/address/modals/address_form_modal.dart';
-import '../services/booking_providers.dart';
-import '../widgets/address_card.dart';
 
-/// Address selection modal used in the booking flow.
-/// Pops with the selected [AddressModel] or null.
+/// Location search modal used in the booking flow.
+/// Returns a temporary [AddressModel] built from GPS or Nominatim search.
+/// Nothing is written to the addresses table.
 class AddressModal extends ConsumerStatefulWidget {
   const AddressModal({super.key});
 
@@ -17,210 +21,241 @@ class AddressModal extends ConsumerStatefulWidget {
 }
 
 class _AddressModalState extends ConsumerState<AddressModal> {
-  AddressModel? _selected;
+  final _searchCtrl = TextEditingController();
+  final _focus = FocusNode();
+  List<NominatimSearchResult> _results = [];
+  bool _searching = false;
+  bool _fetchingGps = false;
+  Timer? _debounce;
 
-  Future<void> _addNewAddress() async {
-    final newAddress = await AppModalDialog.show<AddressModel>(
-      context: context,
-      child: const AddressFormModal(),
-    );
-    if (!mounted || newAddress == null) return;
-    // Auto-select the newly added address.
-    setState(() => _selected = newAddress);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _focus.requestFocus());
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String query) {
+    _debounce?.cancel();
+    if (query.trim().isEmpty) {
+      setState(() {
+        _results = [];
+        _searching = false;
+      });
+      return;
+    }
+    setState(() => _searching = true);
+    _debounce = Timer(const Duration(milliseconds: 400), () async {
+      final results = await NominatimService().search(query);
+      if (mounted) setState(() {
+        _results = results;
+        _searching = false;
+      });
+    });
+  }
+
+  Future<void> _useCurrentLocation() async {
+    if (_fetchingGps) return;
+    setState(() => _fetchingGps = true);
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        if (mounted) setState(() => _fetchingGps = false);
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high),
+      ).timeout(const Duration(seconds: 10));
+
+      NominatimAddress? addr;
+      try {
+        addr = await NominatimService()
+            .reverseGeocode(pos.latitude, pos.longitude);
+      } catch (_) {}
+
+      if (mounted) {
+        Navigator.of(context).pop(AddressModel(
+          id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
+          label: addr?.formattedLabel ?? 'My Location',
+          line1: addr?.line1 ?? 'Current Location',
+          city: addr?.city ?? '',
+          state: addr?.state ?? '',
+          pincode: addr?.pincode ?? '',
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+        ));
+      }
+    } catch (_) {
+      if (mounted) setState(() => _fetchingGps = false);
+    }
+  }
+
+  void _selectResult(NominatimSearchResult result) {
+    final parts = result.displayName.split(',');
+    final line1 =
+        parts.isNotEmpty ? parts[0].trim() : result.displayName;
+    Navigator.of(context).pop(AddressModel(
+      id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
+      label: result.shortLabel,
+      line1: line1,
+      city: result.city ?? (parts.length > 1 ? parts[1].trim() : ''),
+      state: parts.length > 2 ? parts[2].trim() : '',
+      pincode: '',
+      latitude: result.lat,
+      longitude: result.lon,
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
-    final asyncAddresses = ref.watch(addressesProvider);
+    final cs = Theme.of(context).colorScheme;
 
     return AppModalDialog(
       title: 'Select Address',
       subtitle: const Text('Where should we come?'),
+      contentPadding: EdgeInsets.zero,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 4),
-          asyncAddresses.when(
-            loading: () => const _AddressSkeleton(),
-            error: (e, _) => _AddressError(
-              onRetry: () =>
-                  ref.read(addressNotifierProvider.notifier).load(),
-            ),
-            data: (addresses) => addresses.isEmpty
-                ? _NoAddressState(onAdd: _addNewAddress)
-                : _AddressList(
-                    addresses: addresses,
-                    selected: _selected ??
-                        addresses.firstWhere(
-                          (a) => a.isDefault,
-                          orElse: () => addresses.first,
+          // ── Search field ──────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: TextField(
+              controller: _searchCtrl,
+              focusNode: _focus,
+              onChanged: _onSearchChanged,
+              style: GoogleFonts.inter(fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Search for your location/society/apartment',
+                hintStyle: GoogleFonts.inter(
+                    fontSize: 13, color: AppColors.textHint),
+                prefixIcon: const Icon(Icons.search_rounded,
+                    size: 20, color: AppColors.textSecondary),
+                suffixIcon: _searching
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 1.5),
                         ),
-                    onSelect: (addr) => setState(() => _selected = addr),
-                  ),
+                      )
+                    : null,
+                filled: true,
+                fillColor: cs.surfaceContainerHighest.withAlpha(80),
+                contentPadding:
+                    const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none),
+                focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide:
+                        BorderSide(color: cs.primary, width: 1.5)),
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
 
-          // "Add New Address" button — always shown when list is non-empty
-          asyncAddresses.maybeWhen(
-            data: (addresses) => addresses.isNotEmpty
-                ? OutlinedButton.icon(
-                    onPressed: _addNewAddress,
-                    icon: const Icon(Icons.add_location_alt_rounded),
-                    label: const Text('Add New Address'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
-                      side: const BorderSide(
-                          color: AppColors.primary, width: 1.5),
+          const SizedBox(height: 4),
+
+          // ── Use current location ──────────────────────────────────────
+          InkWell(
+            onTap: _fetchingGps ? null : _useCurrentLocation,
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              child: Row(
+                children: [
+                  _fetchingGps
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              color: AppColors.textPrimary),
+                        )
+                      : const Icon(Icons.my_location_rounded,
+                          size: 20, color: AppColors.textPrimary),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Use current location',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
                     ),
-                  )
-                : const SizedBox.shrink(),
-            orElse: () => const SizedBox.shrink(),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Confirm button — disabled when no address is selected
-          FilledButton(
-            onPressed: asyncAddresses.maybeWhen(
-              data: (addresses) {
-                final effective = _selected ??
-                    (addresses.isNotEmpty
-                        ? addresses.firstWhere(
-                            (a) => a.isDefault,
-                            orElse: () => addresses.first,
-                          )
-                        : null);
-                return effective != null
-                    ? () => Navigator.of(context).pop(effective)
-                    : null;
-              },
-              orElse: () => null,
-            ),
-            style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52)),
-            child: const Text(
-              'Confirm Address',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
 
-// ── Address list ──────────────────────────────────────────────────────────────
+          const Divider(height: 1),
 
-class _AddressList extends StatelessWidget {
-  final List<AddressModel> addresses;
-  final AddressModel selected;
-  final ValueChanged<AddressModel> onSelect;
-
-  const _AddressList({
-    required this.addresses,
-    required this.selected,
-    required this.onSelect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: addresses
-          .map((a) => AddressCard(
-                address: a,
-                isSelected: selected.id == a.id,
-                onTap: () => onSelect(a),
-              ))
-          .toList(),
-    );
-  }
-}
-
-// ── No address state (force-add before booking) ───────────────────────────────
-
-class _NoAddressState extends StatelessWidget {
-  final VoidCallback onAdd;
-  const _NoAddressState({required this.onAdd});
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.location_off_rounded,
-            size: 42,
-            color: AppColors.textHint,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'No saved addresses',
-            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Add an address to continue booking.',
-            style: tt.bodySmall?.copyWith(color: AppColors.textSecondary),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add_location_alt_rounded, size: 18),
-            label: const Text('Add Address'),
-            style: FilledButton.styleFrom(minimumSize: const Size(160, 44)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Loading skeleton ──────────────────────────────────────────────────────────
-
-class _AddressSkeleton extends StatelessWidget {
-  const _AddressSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: List.generate(
-        3,
-        (_) => Container(
-          height: 90,
-          margin: const EdgeInsets.only(bottom: 10),
-          decoration: BoxDecoration(
-            color: AppColors.shimmerBase,
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Error state ───────────────────────────────────────────────────────────────
-
-class _AddressError extends StatelessWidget {
-  final VoidCallback onRetry;
-  const _AddressError({required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 40, color: AppColors.error),
-          const SizedBox(height: 10),
-          const Text('Could not load addresses'),
-          const SizedBox(height: 12),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          // ── Search results ────────────────────────────────────────────
+          if (_results.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: _results.length,
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, indent: 56),
+                itemBuilder: (_, i) {
+                  final r = _results[i];
+                  return ListTile(
+                    leading: const Icon(Icons.location_on_outlined,
+                        size: 20, color: AppColors.textSecondary),
+                    title: Text(
+                      r.shortLabel,
+                      style: GoogleFonts.inter(
+                          fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      r.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                          fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    onTap: () => _selectResult(r),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  );
+                },
+              ),
+            )
+          else if (!_searching && _searchCtrl.text.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text(
+                  'No results found',
+                  style: GoogleFonts.inter(
+                      fontSize: 13, color: AppColors.textSecondary),
+                ),
+              ),
+            )
+          else
+            const SizedBox(height: 8),
         ],
       ),
     );

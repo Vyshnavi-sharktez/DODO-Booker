@@ -25,28 +25,39 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
   final _ctrls = List.generate(6, (_) => TextEditingController());
   final _nodes = List.generate(6, (_) => FocusNode());
   Timer? _timer;
-  int _secondsLeft = 30;
+  int _secondsLeft = 60;
   bool _isLoading = false;
   String? _error;
 
   String get _otp => _ctrls.map((c) => c.text).join();
   bool get _otpComplete => _otp.length == 6;
 
-  String get _maskedPhone {
-    final digits = widget.phone.replaceAll(RegExp(r'^\+91'), '');
-    if (digits.length >= 10) {
-      return '+91 -----${digits.substring(digits.length - 5)}';
-    }
-    return widget.phone;
-  }
 
   @override
   void initState() {
     super.initState();
     _startTimer();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _nodes[0].requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final pasted = await _tryPasteFromClipboard();
+      if (!pasted && mounted) _nodes[0].requestFocus();
     });
+  }
+
+  Future<bool> _tryPasteFromClipboard() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = (data?.text ?? '').trim();
+      if (text.length == 6 && RegExp(r'^\d{6}$').hasMatch(text)) {
+        for (int i = 0; i < 6; i++) {
+          _ctrls[i].text = text[i];
+        }
+        setState(() {});
+        _verify();
+        return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   @override
@@ -63,7 +74,7 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
 
   void _startTimer() {
     _timer?.cancel();
-    setState(() => _secondsLeft = 30);
+    setState(() => _secondsLeft = 60);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) {
         _timer?.cancel();
@@ -139,7 +150,7 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
 
     return AppModalDialog(
       title: 'Enter OTP',
-      subtitle: Text('Sent to $_maskedPhone'),
+      subtitle: const Text('Enter the 6-digit OTP sent to your mobile'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -165,19 +176,19 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
             ),
           ],
           const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                "Didn't receive it? ",
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              if (_secondsLeft > 0)
+          if (_secondsLeft > 0)
+            Text(
+              'OTP expires in ${_secondsLeft}s',
+              style: tt.bodySmall?.copyWith(color: cs.onSurface.withAlpha(120)),
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
                 Text(
-                  'Resend in ${_secondsLeft}s',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurface.withAlpha(120)),
-                )
-              else
+                  'OTP expired. ',
+                  style: tt.bodySmall?.copyWith(color: AppColors.error),
+                ),
                 Clickable(
                   onTap: _resend,
                   child: Text(
@@ -188,8 +199,8 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
                     ),
                   ),
                 ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 20),
           FilledButton(
             onPressed: (_otpComplete && !_isLoading) ? _verify : null,
@@ -277,11 +288,12 @@ class _OtpBox extends StatelessWidget {
           focusNode: focusNode,
           textAlign: TextAlign.center,
           keyboardType: TextInputType.number,
+          obscureText: false,
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(1),
           ],
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
           decoration: InputDecoration(
             counterText: '',
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),

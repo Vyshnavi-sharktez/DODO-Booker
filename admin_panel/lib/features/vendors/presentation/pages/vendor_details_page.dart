@@ -1674,7 +1674,7 @@ class _ServicesTab extends ConsumerWidget {
         platformAsync.valueOrNull ?? const [];
     final List<VendorServiceRequest> vcs = vcsAsync.valueOrNull ?? const [];
 
-    if (platformAsync.isLoading && vcsAsync.isLoading) {
+    if (platformAsync.isLoading || vcsAsync.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
 

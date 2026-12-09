@@ -943,7 +943,13 @@ class _VendorDetailScreenState extends ConsumerState<VendorDetailScreen> {
                         if (chipNames.isNotEmpty)
                           SliverToBoxAdapter(
                             child: _VcsChipRow(
-                              chips: chipNames,
+                              chips: activeChipName == null
+                                  ? chipNames
+                                  : [
+                                      activeChipName,
+                                      ...chipNames.where((c) =>
+                                          _normCat(c) != _normCat(activeChipName!)),
+                                    ],
                               activeChip: activeChipName,
                               onSelect: (chip) {
                                 if (isAtRoot) {

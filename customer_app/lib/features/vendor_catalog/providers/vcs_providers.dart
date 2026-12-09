@@ -69,12 +69,20 @@ final vcsCatalogTreeProvider = FutureProvider<Map<String, VcsTreeNode>>(
 
 final vcsCategoriesProvider =
     StreamProvider<List<VcsCategoryModel>>((ref) {
+  final location = ref.watch(selectedLocationProvider);
   final client = Supabase.instance.client;
   final controller = StreamController<List<VcsCategoryModel>>();
 
   Future<void> fetch() async {
     try {
-      final data = await client.rpc('get_vcs_categories');
+      final data = await client.rpc(
+        'get_vcs_categories',
+        params: {
+          if (location != null) 'p_lat': location.lat,
+          if (location != null) 'p_lng': location.lng,
+          if (location != null) 'p_radius_km': location.radiusKm,
+        },
+      );
       if (!controller.isClosed) {
         controller.add((data as List)
             .map((e) => VcsCategoryModel.fromMap(e as Map<String, dynamic>))
@@ -121,6 +129,18 @@ final vcsCategoriesProvider =
         table: 'catalog_nodes',
         callback: (_) => fetch(),
       )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'vendor_serving_area_assignments',
+        callback: (_) => fetch(),
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'service_availability_areas',
+        callback: (_) => fetch(),
+      )
       .subscribe();
 
   ref.onDispose(() {
@@ -147,6 +167,7 @@ final vcsVendorsProvider = StreamProvider.family<List<VcsVendorModel>, String>(
             'p_category_id': categoryId,
             if (location != null) 'p_lat': location.lat,
             if (location != null) 'p_lng': location.lng,
+            if (location != null) 'p_radius_km': location.radiusKm,
           },
         );
         final seenIds = <String>{};
@@ -183,6 +204,18 @@ final vcsVendorsProvider = StreamProvider.family<List<VcsVendorModel>, String>(
           table: 'vendor_categories',
           callback: (_) => fetch(),
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_serving_area_assignments',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'service_availability_areas',
+          callback: (_) => fetch(),
+        )
         .subscribe();
 
     ref.onDispose(() {
@@ -212,6 +245,7 @@ final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
               'p_category_id': null,
               if (location != null) 'p_lat': location.lat,
               if (location != null) 'p_lng': location.lng,
+              if (location != null) 'p_radius_km': location.radiusKm,
             },
           );
           final directList = (directData as List)
@@ -244,6 +278,7 @@ final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
                 'p_category_id': cat.id,
                 if (location != null) 'p_lat': location.lat,
                 if (location != null) 'p_lng': location.lng,
+                if (location != null) 'p_radius_km': location.radiusKm,
               },
             );
             return (data as List)
@@ -311,6 +346,18 @@ final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'vendor_categories',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'vendor_serving_area_assignments',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'service_availability_areas',
           callback: (_) => fetch(),
         )
         .subscribe();

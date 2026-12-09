@@ -231,16 +231,15 @@ Deno.serve(async (req: Request) => {
     return new Response("Internal error", { status: 500 });
   }
 
-  // ── 6. Load FCM service account — env var preferred, vault fallback ──────────
-  // The env var (FCM_SERVICE_ACCOUNT_JSON_B64) continues to work unchanged.
-  // If absent, the vault secret set via the Admin Panel is used instead.
-  let serviceAccountB64 = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON_B64");
-  if (!serviceAccountB64) {
-    const { data: vaultSa } = await supabase.rpc("get_fcm_vault_secret_value", {
-      p_name: "fcm_service_account_b64",
-    });
-    serviceAccountB64 = (vaultSa as string | null) ?? undefined;
-  }
+  // ── 6. Load FCM service account — vault preferred, env var fallback ──────────
+  // Vault is the source of truth when configured via the Admin Panel.
+  // The env var (FCM_SERVICE_ACCOUNT_JSON_B64) is a fallback for deployments
+  // that have not yet configured the vault secret.
+  const { data: vaultSa } = await supabase.rpc("get_fcm_vault_secret_value", {
+    p_name: "fcm_service_account_b64",
+  });
+  let serviceAccountB64: string | undefined =
+    (vaultSa as string | null) ?? Deno.env.get("FCM_SERVICE_ACCOUNT_JSON_B64") ?? undefined;
 
   if (!serviceAccountB64) {
     console.error("FCM service account not configured in vault or FCM_SERVICE_ACCOUNT_JSON_B64 env var");
