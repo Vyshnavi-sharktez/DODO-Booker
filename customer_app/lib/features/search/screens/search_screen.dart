@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../features/catalog/providers/catalog_providers.dart';
 import '../../../features/catalog/utils/catalog_launcher.dart';
+import '../../../features/home/services/home_providers.dart';
 import '../../../features/vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../../../routes/app_router.dart';
 
@@ -91,6 +92,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     try {
       final db = Supabase.instance.client;
       final catalogActive = ref.read(catalogActiveProvider).valueOrNull ?? true;
+      final location = ref.read(selectedLocationProvider);
 
       final results = await Future.wait<dynamic>([
         if (catalogActive)
@@ -103,7 +105,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               .limit(25)
         else
           Future.value(<dynamic>[]),
-        VendorCustomServiceModel.search(query),
+        VendorCustomServiceModel.search(
+          query,
+          lat: location?.lat,
+          lng: location?.lng,
+          radiusKm: location?.radiusKm,
+        ),
       ]);
       if (!mounted) return;
       setState(() {

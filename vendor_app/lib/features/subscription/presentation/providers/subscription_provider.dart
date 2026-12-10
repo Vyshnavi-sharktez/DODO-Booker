@@ -48,7 +48,3 @@ final subscriptionEnabledProvider = Provider.autoDispose<bool>((ref) {
   return settings?['subscription_enabled'] == 'true';
 });
 
-final isExpiringSoonProvider = Provider.autoDispose<bool>((ref) {
-  final sub = ref.watch(mySubscriptionProvider).valueOrNull;
-  return sub?.isExpiringSoon ?? false;
-});

@@ -242,7 +242,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
 
     final catalogAsync = ref.watch(catalogServicesProvider);
     final vendorAsync = ref.watch(vendorServicesProvider);
-    final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? false;
     final requestsAsync = ref.watch(myServiceRequestsProvider);
     // nodeName → parentName map for root-category walking.
     // Falls back to {} while loading; the grouped list shows a spinner until
@@ -466,7 +466,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
   Widget _buildNarrow() {
     final requestsAsync = ref.watch(myServiceRequestsProvider);
     final vendorAsync = ref.watch(vendorServicesProvider);
-    final narrowCatalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    final narrowCatalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? false;
     final narrowVendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
     final narrowSubEnabled = ref.watch(subscriptionEnabledProvider);
     final narrowActiveSub = ref.watch(mySubscriptionProvider).valueOrNull;

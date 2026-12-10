@@ -17,6 +17,7 @@ class PlanFormDialog extends StatefulWidget {
     double? subscriptionFee,
     required Map<String, dynamic> permissions,
     required bool isActive,
+    required bool isFree,
   }) onSave;
 
   @override
@@ -32,6 +33,7 @@ class _PlanFormDialogState extends State<PlanFormDialog> {
   late final TextEditingController _subFeeCtrl;
   late String _billingCycle;
   late bool _isActive;
+  late bool _isFree;
   bool _saving = false;
   // One entry per feature — toggle features use bool, percent/quantity features
   // use a TextEditingController. Maps are keyed by SubscriptionFeature.key.
@@ -52,6 +54,7 @@ class _PlanFormDialogState extends State<PlanFormDialog> {
         text: p?.subscriptionFee != null ? p!.subscriptionFee!.toStringAsFixed(2) : '');
     _billingCycle = p?.billingCycle ?? 'monthly';
     _isActive = p?.isActive ?? true;
+    _isFree = p?.isFree ?? false;
     for (final feature in kSubscriptionFeatures) {
       if (feature.type == SubscriptionFeatureType.toggle) {
         _toggleValues[feature.key] =
@@ -152,6 +155,7 @@ class _PlanFormDialogState extends State<PlanFormDialog> {
             : double.parse(_subFeeCtrl.text.trim()),
         permissions: perms,
         isActive: _isActive,
+        isFree: _isFree,
       );
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
@@ -290,6 +294,40 @@ class _PlanFormDialogState extends State<PlanFormDialog> {
                             }),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Free Plan toggle
+                  Container(
+                    decoration: BoxDecoration(
+                      color: _isFree
+                          ? AppColors.success.withValues(alpha: 0.06)
+                          : AppColors.background,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _isFree
+                            ? AppColors.success.withValues(alpha: 0.4)
+                            : AppColors.border,
+                      ),
+                    ),
+                    child: SwitchListTile(
+                      dense: true,
+                      title: const Text(
+                        'Free Plan',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary),
+                      ),
+                      subtitle: const Text(
+                        'Vendor subscribes at ₹0 — no payment screen is shown',
+                        style: TextStyle(
+                            fontSize: 11, color: AppColors.textSecondary),
+                      ),
+                      value: _isFree,
+                      onChanged: (v) => setState(() => _isFree = v),
+                      activeColor: AppColors.success,
+                    ),
                   ),
                   const SizedBox(height: 20),
 

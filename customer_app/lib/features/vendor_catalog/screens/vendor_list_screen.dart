@@ -1308,54 +1308,138 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!hasFilters) return const _NoVendorsCard();
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              hasFilters ? Icons.search_off_rounded : Icons.storefront_outlined,
-              size: 52,
-              color: AppColors.textHint,
-            ),
+            Icon(Icons.search_off_rounded, size: 52, color: AppColors.textHint),
             const SizedBox(height: 14),
             Text(
-              hasFilters ? 'No vendors match your filters' : 'No vendors found',
+              'No vendors match your filters',
               style: GoogleFonts.inter(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
               ),
             ),
-            if (hasFilters) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Try adjusting your filters',
+            const SizedBox(height: 6),
+            Text(
+              'Try adjusting your filters',
+              style: GoogleFonts.inter(
+                  fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: onClear,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                minimumSize: const Size(0, 40),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+              child: Text(
+                'Clear Filters',
                 style: GoogleFonts.inter(
-                    fontSize: 13, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 18),
-              FilledButton(
-                onPressed: onClear,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  minimumSize: const Size(0, 40),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
-                child: Text(
-                  'Clear Filters',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoVendorsCard extends StatelessWidget {
+  const _NoVendorsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF9F2),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFEDE5D6)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFFEDD5),
+                shape: BoxShape.circle,
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const Icon(
+                    Icons.storefront_rounded,
+                    size: 38,
+                    color: Color(0xFFE8A020),
                   ),
-                ),
+                  Positioned(
+                    bottom: 10,
+                    right: 10,
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFF6B6B),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.location_off_rounded,
+                        size: 13,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'No vendors nearby yet!',
+              style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1A1714),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Sorry, no vendors are currently\nserving in your selected area.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFF8A8278),
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'We\'re expanding soon — stay tuned!',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: const Color(0xFFE8A020),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ],
         ),
       ),

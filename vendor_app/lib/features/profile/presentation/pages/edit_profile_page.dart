@@ -27,6 +27,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   late final TextEditingController _ownerNameCtrl;
   late final TextEditingController _emailCtrl;
   late final TextEditingController _addressCtrl;
+  late final TextEditingController _cityCtrl;
 
   double? _latitude;
   double? _longitude;
@@ -63,6 +64,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         TextEditingController(text: widget.profile.ownerName ?? '');
     _emailCtrl = TextEditingController(text: widget.profile.email ?? '');
     _addressCtrl = TextEditingController(text: widget.profile.address ?? '');
+    _cityCtrl = TextEditingController(text: widget.profile.city ?? '');
     _latitude = widget.profile.latitude;
     _longitude = widget.profile.longitude;
     _city = widget.profile.city;
@@ -74,6 +76,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     _ownerNameCtrl.dispose();
     _emailCtrl.dispose();
     _addressCtrl.dispose();
+    _cityCtrl.dispose();
     super.dispose();
   }
 
@@ -127,6 +130,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         _latitude = pos.latitude;
         _longitude = pos.longitude;
         _city = resolvedCity ?? _city;
+        if (resolvedCity != null) _cityCtrl.text = resolvedCity;
         _locationError = null;
       });
     } on TimeoutException {
@@ -169,6 +173,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         _latitude = _mapCenter.latitude;
         _longitude = _mapCenter.longitude;
         _city = addr.city ?? _city;
+        if (addr.city != null) _cityCtrl.text = addr.city!;
         _locationError = null;
         if (parts.isNotEmpty) _addressCtrl.text = parts.join(', ');
         _showMapPicker = false;
@@ -221,7 +226,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         'owner_name': _ownerNameCtrl.text.trim(),
         'email': _emailCtrl.text.trim(),
         'address': _addressCtrl.text.trim(),
-        'city': _city ?? '',
+        'city': _cityCtrl.text.trim(),
         'updated_at': DateTime.now().toIso8601String(),
         'latitude': ?_latitude,
         'longitude': ?_longitude,
@@ -395,6 +400,15 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                     ),
                   ],
                   const SizedBox(height: 12),
+                  _buildField(
+                    controller: _cityCtrl,
+                    label: 'City',
+                    icon: Icons.location_city_outlined,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'City is required'
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
                   _buildField(
                     controller: _addressCtrl,
                     label: 'Business Address',

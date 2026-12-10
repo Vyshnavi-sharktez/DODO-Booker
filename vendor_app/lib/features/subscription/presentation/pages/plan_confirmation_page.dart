@@ -27,17 +27,11 @@ class _PlanConfirmationPageState
 
   SubscriptionPlan get plan => widget.plan;
 
-  double get _joiningFee => plan.joiningFee ?? 0;
-  double get _subscriptionFee => plan.subscriptionFee ?? 0;
+  double get _joiningFee => plan.isFree ? 0 : (plan.joiningFee ?? 0);
+  double get _subscriptionFee => plan.isFree ? 0 : (plan.subscriptionFee ?? 0);
   double get _total => _joiningFee + _subscriptionFee;
 
   Future<void> _proceed() async {
-    final profile = ref.read(vendorProfileProvider).valueOrNull;
-    if (!guardProfileComplete(context, profile,
-        actionLabel: 'making a payment')) {
-      return;
-    }
-
     final vendor = ref.read(currentVendorUserProvider);
     if (vendor == null) return;
 
@@ -47,6 +41,23 @@ class _PlanConfirmationPageState
     });
 
     try {
+      if (plan.isFree) {
+        await ref
+            .read(subscriptionRepositoryProvider)
+            .activateFreeSubscription(vendorId: vendor.id, plan: plan);
+        if (!mounted) return;
+        ref.invalidate(mySubscriptionProvider);
+        ref.invalidate(myCatalogSubscriptionsProvider);
+        _showSuccessDialog();
+        return;
+      }
+
+      final profile = ref.read(vendorProfileProvider).valueOrNull;
+      if (!guardProfileComplete(context, profile,
+          actionLabel: 'making a payment')) {
+        return;
+      }
+
       final info = await ref
           .read(subscriptionRepositoryProvider)
           .purchasePlan(vendorId: vendor.id, plan: plan);
@@ -61,6 +72,24 @@ class _PlanConfirmationPageState
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _showSuccessDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => _SubscriptionSuccessDialog(
+        planName: plan.name,
+        onAddServices: () {
+          Navigator.of(dialogCtx).pop();
+          context.go(RoutePaths.services);
+        },
+        onLater: () {
+          Navigator.of(dialogCtx).pop();
+          context.go(RoutePaths.subscription);
+        },
+      ),
+    );
   }
 
   @override
@@ -137,9 +166,17 @@ class _PlanConfirmationPageState
                               AlwaysStoppedAnimation<Color>(Colors.white),
                         ),
                       )
-                    : const Icon(Icons.payment_rounded, size: 20),
+                    : Icon(
+                        plan.isFree
+                            ? Icons.check_circle_rounded
+                            : Icons.payment_rounded,
+                        size: 20),
                 label: Text(
-                  _loading ? 'Creating order…' : 'Continue to Payment',
+                  _loading
+                      ? (plan.isFree ? 'Activating…' : 'Creating order…')
+                      : (plan.isFree
+                          ? 'Register Subscription'
+                          : 'Continue to Payment'),
                   style: const TextStyle(
                       fontSize: 15, fontWeight: FontWeight.w700),
                 ),
@@ -148,7 +185,9 @@ class _PlanConfirmationPageState
             const SizedBox(height: 12),
             Center(
               child: Text(
-                'You will be asked to complete payment on the next screen.',
+                plan.isFree
+                    ? 'This plan is free — your subscription activates immediately.'
+                    : 'You will be asked to complete payment on the next screen.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontSize: 11, color: AppColors.textHint),
@@ -328,6 +367,81 @@ IconData _featureIcon(String key) => switch (key) {
       SubscriptionFeatureKeys.allowCustomPrice => Icons.price_change_rounded,
       _ => Icons.check_circle_outlined,
     };
+
+class _SubscriptionSuccessDialog extends StatelessWidget {
+  const _SubscriptionSuccessDialog({
+    required this.planName,
+    required this.onAddServices,
+    required this.onLater,
+  });
+  final String planName;
+  final VoidCallback onAddServices;
+  final VoidCallback onLater;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(28, 32, 28, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.check_circle_rounded,
+                  size: 48, color: AppColors.success),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Subscription Activated!',
+              style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'You have successfully subscribed to $planName.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 13, color: AppColors.textSecondary, height: 1.5),
+            ),
+            const SizedBox(height: 28),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: onAddServices,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                label: const Text('Add Services Now',
+                    style:
+                        TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: onLater,
+              child: const Text('Maybe Later',
+                  style: TextStyle(
+                      color: AppColors.textSecondary, fontSize: 14)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _BenefitsList extends StatelessWidget {
   const _BenefitsList({required this.plan});

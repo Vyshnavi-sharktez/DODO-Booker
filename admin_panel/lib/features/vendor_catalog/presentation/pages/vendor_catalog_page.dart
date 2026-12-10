@@ -565,11 +565,22 @@ class _VendorServiceCenterPanelState
     );
   }
 
-  void _openAvailableServicesSheet() {
-    showAdminDodoServicesSheet(
-      context,
-      vendorId: widget.vendorId,
-      onChanged: _refreshAll,
+  void _showAvailableServicesSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.9,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        expand: false,
+        builder: (_, __) => AdminDodoServicesPanel(
+          vendorId: widget.vendorId,
+          onChanged: _refreshAll,
+          showCloseButton: true,
+        ),
+      ),
     );
   }
 
@@ -586,7 +597,7 @@ class _VendorServiceCenterPanelState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // ── Top Bar matching Vendor Panel's Services tab bar + Search + Available Services
+        // Top bar
         Container(
           decoration: BoxDecoration(
             color: AppColors.surface,
@@ -608,6 +619,23 @@ class _VendorServiceCenterPanelState
                 ),
               ),
               const Spacer(),
+              OutlinedButton.icon(
+                onPressed: () => _showAvailableServicesSheet(context),
+                icon: const Icon(Icons.library_books_outlined, size: 15),
+                label: const Text('Available Services',
+                    style: TextStyle(fontSize: 13)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.primary),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+              const SizedBox(width: 8),
               SizedBox(
                 width: 200,
                 height: 32,
@@ -623,7 +651,8 @@ class _VendorServiceCenterPanelState
                               _customSearchCtrl.clear();
                               setState(() => _customSearch = '');
                             },
-                            child: const Icon(Icons.close_rounded, size: 15),
+                            child:
+                                const Icon(Icons.close_rounded, size: 15),
                           )
                         : null,
                     isDense: true,
@@ -640,35 +669,17 @@ class _VendorServiceCenterPanelState
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 32,
-                child: OutlinedButton.icon(
-                  onPressed: _openAvailableServicesSheet,
-                  icon: const Icon(Icons.grid_view_rounded, size: 14),
-                  label: const Text('Available Services'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.textPrimary,
-                    side: const BorderSide(color: AppColors.border),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
-                    textStyle: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
             ],
           ),
         ),
 
-        // ── Category limit banner (matches Vendor Panel) ────────────────────
+        // Category limit banner
         _AdminVcsUsageBanner(
           vendorId: widget.vendorId,
           limit: limitAsync.valueOrNull,
         ),
 
-        // ── Hierarchical Tree (matches VendorHierarchyTree in Vendor Panel) ─
+        // Hierarchical Tree
         Expanded(
           child: _AdminVendorHierarchyTree(
             vendorId: widget.vendorId,
@@ -679,7 +690,7 @@ class _VendorServiceCenterPanelState
               initialPathNames: pathNames,
               initialPathIds: pathIds,
             ),
-            onBrowseAvailableServices: _openAvailableServicesSheet,
+            onBrowseAvailableServices: null,
             onAddServiceToCatalogNode: ({
               required sourceCatalogNodeId,
               required vendorNodeId,
@@ -1655,29 +1666,12 @@ class _AdminVendorHierarchyTreeState
     );
     if (ok != true || !mounted) return;
     try {
-      final catIdsToCheck = allSvcs
-          .where((s) => s.vendorCategoryId != null)
-          .map((s) => s.vendorCategoryId!)
-          .toSet();
-      await Future.wait(allSvcs.map((svc) => _client.rpc(
-            'admin_delete_vendor_service_request',
-            params: {
-              'p_request_id': svc.id,
-              'p_vendor_id': widget.vendorId,
-            },
-          )));
-      for (final catId in catIdsToCheck) {
-        try {
-          final remaining = await _countServicesInCategory(catId);
-          if (remaining == 0) {
-            await _client
-                .from('vendor_categories')
-                .delete()
-                .eq('id', catId)
-                .eq('vendor_id', widget.vendorId);
-          }
-        } catch (_) {}
-      }
+      final serviceIds = allSvcs.map((s) => s.id).toList();
+      await _client.rpc('admin_batch_delete_vendor_services', params: {
+        'p_vendor_id': widget.vendorId,
+        'p_service_ids': serviceIds,
+        'p_node_name': node.name,
+      });
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2290,10 +2284,8 @@ class _VendorNodeTileState extends State<_VendorNodeTile> {
                     _CategoryActionMenu(
                       onAddSubCategory: () => widget.onAddChild(node.id),
                       onAddService: () => widget.onAddService(node.id),
-                      onRename:
-                          node.isShared ? null : () => widget.onRename(node),
-                      onDelete:
-                          node.isShared ? null : () => widget.onDelete(node),
+                      onRename: () => widget.onRename(node),
+                      onDelete: () => widget.onDelete(node),
                     ),
                   ],
                 ),
@@ -3478,6 +3470,27 @@ class _EmptySelection extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ── Public entry point for embedding vendor services UI in other pages ─────────
+
+class AdminVendorServicesTab extends StatelessWidget {
+  const AdminVendorServicesTab({
+    super.key,
+    required this.vendorId,
+    required this.vendorName,
+  });
+  final String vendorId;
+  final String vendorName;
+
+  @override
+  Widget build(BuildContext context) {
+    return _VendorServiceCenterPanel(
+      key: ValueKey(vendorId),
+      vendorId: vendorId,
+      vendorName: vendorName,
     );
   }
 }

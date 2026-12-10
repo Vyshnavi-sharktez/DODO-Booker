@@ -237,6 +237,29 @@ class SubscriptionRepository extends BaseRepository {
     );
   }
 
+  /// Directly activates a free subscription without any payment step.
+  /// Inserts the subscription row as 'active' immediately.
+  Future<void> activateFreeSubscription({
+    required String vendorId,
+    required SubscriptionPlan plan,
+  }) async {
+    final now = DateTime.now();
+    final expiry = now.add(Duration(days: plan.durationDays));
+    final extraFields = plan.isCatalogPlan
+        ? {'catalog_node_id': plan.catalogNodeId}
+        : {'plan_id': plan.id};
+
+    await supabase.from('vendor_subscriptions').insert({
+      'vendor_id': vendorId,
+      'status': 'active',
+      'subscription_permissions': plan.permissions,
+      'plan_duration_days': plan.durationDays,
+      'start_date': now.toIso8601String(),
+      'expiry_date': expiry.toIso8601String(),
+      ...extraFields,
+    });
+  }
+
   /// Marks the payment as paid and activates the subscription.
   /// Call this after receiving a successful payment callback.
   Future<void> activateSubscription({

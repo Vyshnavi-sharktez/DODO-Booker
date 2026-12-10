@@ -1003,8 +1003,10 @@ class _VendorRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _StatusBadge(status: vendor.status, isOnline: vendor.isOnline),
-                const SizedBox(height: 4),
-                _OnlineDot(isOnline: vendor.isOnline),
+                if (vendor.isActive) ...[
+                  const SizedBox(height: 4),
+                  _OnlineDot(isOnline: vendor.isOnline),
+                ],
               ],
             ),
           ),

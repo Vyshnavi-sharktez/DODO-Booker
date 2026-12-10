@@ -1211,8 +1211,14 @@ class _VendorHierarchyTreeState extends ConsumerState<VendorHierarchyTree> {
 
   Future<void> _deleteCatNode(_CatNode node) async {
     final allSvcs = _collectCatServices(node);
-    if (allSvcs.isEmpty) return;
     final count = allSvcs.length;
+    final String contentText;
+    if (count == 0) {
+      contentText = 'Delete the empty category "${node.name}"? This cannot be undone.';
+    } else {
+      contentText = 'This will remove $count service${count == 1 ? '' : 's'} from your Custom Services.'
+          '${allSvcs.any((s) => s.isCompleted) ? ' Active services will require admin approval.' : ''}';
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1221,8 +1227,7 @@ class _VendorHierarchyTreeState extends ConsumerState<VendorHierarchyTree> {
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
         content: Text(
-          'This will remove $count service${count == 1 ? '' : 's'} from your Custom Services.'
-          '${allSvcs.any((s) => s.isCompleted) ? ' Active services will require admin approval.' : ''}',
+          contentText,
           style: const TextStyle(fontSize: 13.5),
         ),
         actions: [
@@ -1242,6 +1247,25 @@ class _VendorHierarchyTreeState extends ConsumerState<VendorHierarchyTree> {
     final vendorId = ref.read(currentVendorUserProvider)?.id ?? '';
     if (vendorId.isEmpty) return;
     final ds = ref.read(servicesDatasourceProvider);
+
+    // Empty category — delete the vendor_category row directly by name.
+    if (allSvcs.isEmpty) {
+      final vendorCats = ref.read(myVendorCategoriesProvider).valueOrNull ?? [];
+      final cat = vendorCats
+          .where((c) => c.name.toLowerCase() == node.name.toLowerCase())
+          .firstOrNull;
+      if (cat != null) {
+        try {
+          await ds.deleteVendorCategory(cat.id, vendorId: vendorId);
+        } catch (_) {}
+      }
+      if (mounted) {
+        ref.invalidate(myVendorCategoriesProvider);
+        ref.invalidate(vendorClonedSourceIdsProvider);
+      }
+      return;
+    }
+
     final catIdsToCheck = <String>{};
     final requestedDeletionNames = <String>[];
     for (final svc in allSvcs) {
@@ -1553,6 +1577,7 @@ class _VendorNodeTileState extends State<_VendorNodeTile> {
         : widget.depth * 20.0;
     final isNonRoot = widget.depth > 0;
     final subtreeServices = isNonRoot ? _collectSubtreeServices(node.id) : const <VendorServiceRequestModel>[];
+    final hasDeletionPending = _collectSubtreeServices(node.id).any((s) => s.isPendingDeletion);
     final firstSvc = subtreeServices.firstOrNull;
     final parentSiblings = widget.byParent[node.parentId] ?? const <_VcnNode>[];
     final stackControls = isCompact && isNonRoot && widget.siblingCount > 1;
@@ -1639,6 +1664,8 @@ class _VendorNodeTileState extends State<_VendorNodeTile> {
 
                         if (node.isShared)
                           _HierarchyBadge('Shared', AppColors.textSecondary),
+                        if (hasDeletionPending)
+                          _HierarchyBadge('Deletion Pending', AppColors.error),
 
                         if (isNonRoot && !stackControls) ...[
                           _VendorAvailabilityActionBtn(
@@ -1994,7 +2021,7 @@ class _VendorServiceTileState extends ConsumerState<_VendorServiceTile> {
 
                   // Status badges
                   if (isDeletionPending)
-                    _HierarchyBadge('Deleting', AppColors.error),
+                    _HierarchyBadge('Deletion Pending', AppColors.error),
                   if (isPending)
                     _HierarchyBadge('Pending', const Color(0xFFF59E0B)),
                   if (!isDeletionPending && !isPending && pendingPriceChange != null)
@@ -2226,9 +2253,7 @@ class _CatNodeTileState extends State<_CatNodeTile> {
                               widget.onAddService(node, widget.pathNames),
                           onRename:
                               node.isVendorNode ? () => widget.onRename(node) : null,
-                          onDelete: widget.isRoot
-                              ? null
-                              : () => widget.onDeleteNode(node),
+                          onDelete: () => widget.onDeleteNode(node),
                         ),
                       ],
                     ),
@@ -2385,7 +2410,7 @@ class _CatNodeActionMenu extends StatelessWidget {
             ]),
           ),
         ],
-        if (!isRoot && onDelete != null) ...[
+        if (onDelete != null) ...[
           const PopupMenuDivider(height: 1),
           const PopupMenuItem(
             value: 'delete',

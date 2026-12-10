@@ -69,6 +69,7 @@ class _VendorSubscriptionsPageState
           subscriptionFee,
           required permissions,
           required isActive,
+          required isFree,
         }) async {
           final notifier = ref.read(plansNotifierProvider.notifier);
           if (existing == null) {
@@ -81,6 +82,7 @@ class _VendorSubscriptionsPageState
               subscriptionFee: subscriptionFee,
               permissions: permissions,
               isActive: isActive,
+              isFree: isFree,
             );
           } else {
             await notifier.updatePlan(
@@ -93,6 +95,7 @@ class _VendorSubscriptionsPageState
               subscriptionFee: subscriptionFee,
               permissions: permissions,
               isActive: isActive,
+              isFree: isFree,
               sortOrder: existing.sortOrder,
             );
           }
@@ -542,6 +545,14 @@ class _SubscribersTab extends ConsumerStatefulWidget {
 class _SubscribersTabState extends ConsumerState<_SubscribersTab> {
   int _page = 1;
   static const int _pageSize = 10;
+  final _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(_SubscribersTab oldWidget) {
@@ -607,15 +618,64 @@ class _SubscribersTabState extends ConsumerState<_SubscribersTab> {
           onRetry: () =>
               ref.read(vendorSubscriptionsNotifierProvider.notifier).refresh()),
       data: (subs) {
-        final filtered = widget.statusFilter == null
+        final q = _searchQuery.trim().toLowerCase();
+        var filtered = widget.statusFilter == null
             ? subs
             : subs.where((s) => s.status == widget.statusFilter).toList();
+        if (q.isNotEmpty) {
+          filtered = filtered.where((s) {
+            final name = (s.vendorBusinessName ?? '').toLowerCase();
+            final plan = s.displayPlanName.toLowerCase();
+            return name.contains(q) || plan.contains(q);
+          }).toList();
+        }
         final paged = filtered.skip((_page - 1) * _pageSize).take(_pageSize).toList();
 
         return Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             children: [
+              // Search bar
+              SizedBox(
+                height: 36,
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() {
+                    _searchQuery = v;
+                    _page = 1;
+                  }),
+                  decoration: InputDecoration(
+                    hintText: 'Search by vendor or plan...',
+                    hintStyle: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 17, color: AppColors.textSecondary),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? GestureDetector(
+                            onTap: () => setState(() {
+                              _searchCtrl.clear();
+                              _searchQuery = '';
+                              _page = 1;
+                            }),
+                            child: const Icon(Icons.close_rounded, size: 15, color: AppColors.textSecondary),
+                          )
+                        : null,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: AppColors.primary),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
               // Filter chips
               SizedBox(
                 height: 36,

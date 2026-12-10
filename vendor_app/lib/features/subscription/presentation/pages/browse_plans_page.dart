@@ -236,7 +236,7 @@ class _PlanCardState extends ConsumerState<_PlanCard> {
 
   @override
   Widget build(BuildContext context) {
-    final total = (plan.joiningFee ?? 0) + (plan.subscriptionFee ?? 0);
+    final total = plan.isFree ? 0.0 : (plan.joiningFee ?? 0) + (plan.subscriptionFee ?? 0);
     final fmt = DateFormat('d MMM yyyy');
     final isActive = status == _PlanStatus.active;
 
@@ -285,12 +285,35 @@ class _PlanCardState extends ConsumerState<_PlanCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
-                            plan.name,
-                            style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary),
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            children: [
+                              Text(
+                                plan.name,
+                                style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary),
+                              ),
+                              if (plan.isFree)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.success,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Text(
+                                    'FREE',
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                        letterSpacing: 0.5),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                         if (status != _PlanStatus.available ||
@@ -457,40 +480,62 @@ class _PlanCardState extends ConsumerState<_PlanCard> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.background,
+              color: plan.isFree
+                  ? AppColors.success.withValues(alpha: 0.06)
+                  : AppColors.background,
               borderRadius: BorderRadius.circular(10),
+              border: plan.isFree
+                  ? Border.all(
+                      color: AppColors.success.withValues(alpha: 0.3))
+                  : null,
             ),
-            child: Column(
-              children: [
-                if (plan.joiningFee != null && plan.joiningFee! > 0) ...[
-                  _FeeRow('Joining Fee',
-                      '₹${plan.joiningFee!.toStringAsFixed(2)}'),
-                  const SizedBox(height: 6),
-                ],
-                if (plan.subscriptionFee != null) ...[
-                  _FeeRow('Subscription Fee',
-                      '₹${plan.subscriptionFee!.toStringAsFixed(2)}'),
-                  const SizedBox(height: 6),
-                ],
-                const Divider(height: 1),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Total Payable',
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary)),
-                    Text('₹${total.toStringAsFixed(2)}',
-                        style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primary)),
-                  ],
-                ),
-              ],
-            ),
+            child: plan.isFree
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Total Payable',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary)),
+                      const Text('₹0 — Free',
+                          style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.success)),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      if (plan.joiningFee != null && plan.joiningFee! > 0) ...[
+                        _FeeRow('Joining Fee',
+                            '₹${plan.joiningFee!.toStringAsFixed(2)}'),
+                        const SizedBox(height: 6),
+                      ],
+                      if (plan.subscriptionFee != null) ...[
+                        _FeeRow('Subscription Fee',
+                            '₹${plan.subscriptionFee!.toStringAsFixed(2)}'),
+                        const SizedBox(height: 6),
+                      ],
+                      const Divider(height: 1),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Total Payable',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary)),
+                          Text('₹${total.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primary)),
+                        ],
+                      ),
+                    ],
+                  ),
           ),
           const SizedBox(height: 14),
 
@@ -572,13 +617,16 @@ class _PlanCardState extends ConsumerState<_PlanCard> {
           onPressed: () =>
               context.push(RoutePaths.planConfirmation, extra: plan),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primary,
+            backgroundColor:
+                plan.isFree ? AppColors.success : AppColors.primary,
             padding: const EdgeInsets.symmetric(vertical: 14),
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12)),
           ),
-          child: const Text('Select Plan',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          child: Text(
+            plan.isFree ? 'Get Free Plan' : 'Select Plan',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
         );
     }
   }

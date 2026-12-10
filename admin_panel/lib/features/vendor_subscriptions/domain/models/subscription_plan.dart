@@ -8,6 +8,7 @@ class SubscriptionPlan {
   final double? subscriptionFee;
   final Map<String, dynamic> permissions;
   final bool isActive;
+  final bool isFree;
   final int sortOrder;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -22,6 +23,7 @@ class SubscriptionPlan {
     this.subscriptionFee,
     required this.permissions,
     required this.isActive,
+    this.isFree = false,
     required this.sortOrder,
     this.createdAt,
     this.updatedAt,
@@ -50,6 +52,7 @@ class SubscriptionPlan {
       subscriptionFee: (map['subscription_fee'] as num?)?.toDouble(),
       permissions: (map['permissions'] as Map<String, dynamic>?) ?? {},
       isActive: map['is_active'] as bool? ?? true,
+      isFree: map['is_free'] as bool? ?? false,
       sortOrder: map['sort_order'] as int? ?? 0,
       createdAt: _parseDate(map['created_at']),
       updatedAt: _parseDate(map['updated_at']),
@@ -68,6 +71,7 @@ class SubscriptionPlan {
     double? subscriptionFee,
     Map<String, dynamic>? permissions,
     bool? isActive,
+    bool? isFree,
     int? sortOrder,
   }) {
     return SubscriptionPlan(
@@ -80,6 +84,7 @@ class SubscriptionPlan {
       subscriptionFee: subscriptionFee ?? this.subscriptionFee,
       permissions: permissions ?? this.permissions,
       isActive: isActive ?? this.isActive,
+      isFree: isFree ?? this.isFree,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt,
       updatedAt: updatedAt,

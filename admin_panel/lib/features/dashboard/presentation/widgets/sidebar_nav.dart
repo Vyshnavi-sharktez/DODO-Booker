@@ -182,12 +182,6 @@ const _kNavGroups = <_NavGroup>[
         requiredPermission: 'vendor.read',
       ),
       _NavItem(
-        label: 'Vendor Custom Services',
-        icon: Icons.storefront_rounded,
-        route: '/dashboard/vendor-catalog',
-        requiredPermission: 'vendor.read',
-      ),
-      _NavItem(
         label: 'Vendor InstaHelp',
         icon: Icons.flash_on_rounded,
         route: '/dashboard/vendor-instahelp',

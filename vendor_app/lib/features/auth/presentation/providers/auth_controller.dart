@@ -172,10 +172,6 @@ final authControllerProvider =
   (ref) => AuthController(ref.watch(authRepositoryProvider)),
 );
 
-final authStateProvider = Provider<AuthState>(
-  (ref) => ref.watch(authControllerProvider),
-);
-
 final currentVendorUserProvider = Provider<VendorUser?>(
   (ref) {
     final state = ref.watch(authControllerProvider);

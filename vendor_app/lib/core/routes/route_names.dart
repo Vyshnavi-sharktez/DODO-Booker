@@ -12,7 +12,6 @@ abstract final class RouteNames {
   static const String profile = 'profile';
   static const String editProfile = 'editProfile';
   static const String documents = 'documents';
-  static const String settings = 'settings';
   static const String subscription = 'subscription';
   static const String browsePlans = 'browsePlans';
   static const String planConfirmation = 'planConfirmation';
@@ -39,7 +38,6 @@ abstract final class RoutePaths {
   static const String profile = '/profile';
   static const String editProfile = '/profile/edit';
   static const String documents = '/documents';
-  static const String settings = '/settings';
   static const String subscription = '/subscription';
   static const String browsePlans = '/subscription/plans';
   static const String planConfirmation = '/subscription/confirm';
