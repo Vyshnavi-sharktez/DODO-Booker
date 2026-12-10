@@ -27,6 +27,7 @@ class SubscriptionRepository {
     double? subscriptionFee,
     required Map<String, dynamic> permissions,
     required bool isActive,
+    required bool isFree,
     required int sortOrder,
   }) async {
     final data = await _supabase
@@ -40,6 +41,7 @@ class SubscriptionRepository {
           'subscription_fee': subscriptionFee,
           'permissions': permissions,
           'is_active': isActive,
+          'is_free': isFree,
           'sort_order': sortOrder,
         })
         .select()
@@ -57,6 +59,7 @@ class SubscriptionRepository {
     double? subscriptionFee,
     required Map<String, dynamic> permissions,
     required bool isActive,
+    required bool isFree,
     required int sortOrder,
   }) async {
     final data = await _supabase
@@ -70,6 +73,7 @@ class SubscriptionRepository {
           'subscription_fee': subscriptionFee,
           'permissions': permissions,
           'is_active': isActive,
+          'is_free': isFree,
           'sort_order': sortOrder,
         })
         .eq('id', id)

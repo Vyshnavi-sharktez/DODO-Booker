@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../auth/application/providers/auth_provider.dart';
@@ -431,22 +432,15 @@ class _UserRow extends ConsumerWidget {
           // Phone
           SizedBox(
             width: 130,
-            child: Text(
-              user.phone.isNotEmpty ? user.phone : '—',
-              style: TextStyle(
-                  fontSize: 12, color: AppColors.textSecondary),
-              overflow: TextOverflow.ellipsis,
+            child: _CopyCell(
+              value: user.phone.isNotEmpty ? user.phone : null,
             ),
           ),
 
           // Email
           Expanded(
             flex: 3,
-            child: Text(
-              user.email,
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: _CopyCell(value: user.email.isNotEmpty ? user.email : null),
           ),
 
           // Status
@@ -1312,6 +1306,53 @@ class _FilterChip extends StatelessWidget {
             fontWeight: FontWeight.w600,
             color: selected ? Colors.white : AppColors.textSecondary,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CopyCell extends StatelessWidget {
+  const _CopyCell({this.value});
+  final String? value;
+
+  void _copy(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: value!));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Copied: $value'),
+      duration: const Duration(seconds: 2),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (value == null || value!.isEmpty) {
+      return Text('—',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary));
+    }
+    return InkWell(
+      onTap: () => _copy(context),
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                value!,
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.copy_rounded,
+              size: 11,
+              color: AppColors.textSecondary.withValues(alpha: 0.4),
+            ),
+          ],
         ),
       ),
     );

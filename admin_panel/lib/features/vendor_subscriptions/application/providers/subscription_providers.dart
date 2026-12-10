@@ -34,6 +34,7 @@ class PlansNotifier extends StateNotifier<AsyncValue<List<SubscriptionPlan>>> {
     double? subscriptionFee,
     required Map<String, dynamic> permissions,
     required bool isActive,
+    required bool isFree,
   }) async {
     final sortOrder = await _repo.getNextSortOrder();
     final created = await _repo.createPlan(
@@ -45,6 +46,7 @@ class PlansNotifier extends StateNotifier<AsyncValue<List<SubscriptionPlan>>> {
       subscriptionFee: subscriptionFee,
       permissions: permissions,
       isActive: isActive,
+      isFree: isFree,
       sortOrder: sortOrder,
     );
     final current = state.valueOrNull ?? [];
@@ -61,6 +63,7 @@ class PlansNotifier extends StateNotifier<AsyncValue<List<SubscriptionPlan>>> {
     double? subscriptionFee,
     required Map<String, dynamic> permissions,
     required bool isActive,
+    required bool isFree,
     required int sortOrder,
   }) async {
     final updated = await _repo.updatePlan(
@@ -73,6 +76,7 @@ class PlansNotifier extends StateNotifier<AsyncValue<List<SubscriptionPlan>>> {
       subscriptionFee: subscriptionFee,
       permissions: permissions,
       isActive: isActive,
+      isFree: isFree,
       sortOrder: sortOrder,
     );
     final current = state.valueOrNull;

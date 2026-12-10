@@ -49,7 +49,6 @@ class _SectionBody extends ConsumerWidget {
 
     return catsAsync.maybeWhen(
       data: (cats) {
-        if (cats.isEmpty) return const SizedBox.shrink();
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,16 +58,19 @@ class _SectionBody extends ConsumerWidget {
               child: SectionHeader(title: title ?? 'Vendor Services'),
             ),
             const SizedBox(height: 20),
-            HorizontalCarousel(
-              height: _kCardH + 16,
-              itemCount: cats.length,
-              scrollStep: 3 * (_kCardW + _kGap),
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              itemBuilder: (_, i) => Padding(
-                padding: EdgeInsets.only(right: i < cats.length - 1 ? _kGap : 0),
-                child: _CategoryCard(category: cats[i]),
+            if (cats.isEmpty)
+              _NoVendorsInAreaWidget()
+            else
+              HorizontalCarousel(
+                height: _kCardH + 16,
+                itemCount: cats.length,
+                scrollStep: 3 * (_kCardW + _kGap),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                itemBuilder: (_, i) => Padding(
+                  padding: EdgeInsets.only(right: i < cats.length - 1 ? _kGap : 0),
+                  child: _CategoryCard(category: cats[i]),
+                ),
               ),
-            ),
           ],
         );
       },
@@ -103,8 +105,6 @@ class _MobileVendorServicesSectionState
   Widget build(BuildContext context) {
     return widget.catsAsync.maybeWhen(
       data: (cats) {
-        if (cats.isEmpty) return const SizedBox.shrink();
-
         final hasMore = cats.length > _initialCount;
         final display =
             _expanded ? cats : cats.take(_initialCount).toList();
@@ -124,79 +124,172 @@ class _MobileVendorServicesSectionState
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                children: [
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                    alignment: Alignment.topCenter,
-                    child: GridView.count(
-                      crossAxisCount: 3,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 16,
-                      crossAxisSpacing: 16,
-                      childAspectRatio: 0.72,
-                      children: display
-                          .map((cat) => _MobileCategoryGridItem(category: cat))
-                          .toList(),
+            if (cats.isEmpty)
+              _NoVendorsInAreaWidget()
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  children: [
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeInOut,
+                      alignment: Alignment.topCenter,
+                      child: GridView.count(
+                        crossAxisCount: 3,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        mainAxisSpacing: 16,
+                        crossAxisSpacing: 16,
+                        childAspectRatio: 0.72,
+                        children: display
+                            .map((cat) => _MobileCategoryGridItem(category: cat))
+                            .toList(),
+                      ),
                     ),
-                  ),
-                  if (hasMore) ...[
-                    const SizedBox(height: 16),
-                    Center(
-                      child: GestureDetector(
-                        onTap: () =>
-                            setState(() => _expanded = !_expanded),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF5F0E8),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: const Color(0xFFDED5C4),
-                              width: 1,
+                    if (hasMore) ...[
+                      const SizedBox(height: 16),
+                      Center(
+                        child: GestureDetector(
+                          onTap: () =>
+                              setState(() => _expanded = !_expanded),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF5F0E8),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: const Color(0xFFDED5C4),
+                                width: 1,
+                              ),
                             ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _expanded ? 'Show Less' : 'Show More',
-                                style: GoogleFonts.inter(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _expanded ? 'Show Less' : 'Show More',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              AnimatedRotation(
-                                turns: _expanded ? 0.5 : 0,
-                                duration:
-                                    const Duration(milliseconds: 300),
-                                child: const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 18,
-                                  color: AppColors.textPrimary,
+                                const SizedBox(width: 4),
+                                AnimatedRotation(
+                                  turns: _expanded ? 0.5 : 0,
+                                  duration:
+                                      const Duration(milliseconds: 300),
+                                  child: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                    color: AppColors.textPrimary,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
+                      const SizedBox(height: 4),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
           ],
         );
       },
       orElse: () => const SizedBox.shrink(),
+    );
+  }
+}
+
+// ── Empty state: no vendors in this area ──────────────────────────────────────
+
+class _NoVendorsInAreaWidget extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF9F2),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFEDE5D6), width: 1),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Illustration board
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEDD5),
+                shape: BoxShape.circle,
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const Icon(
+                    Icons.storefront_rounded,
+                    size: 38,
+                    color: Color(0xFFE8A020),
+                  ),
+                  Positioned(
+                    bottom: 10,
+                    right: 10,
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFF6B6B),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.location_off_rounded,
+                        size: 13,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'No vendors nearby yet!',
+              style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1A1714),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Sorry, no vendors are currently\nserving in your selected area.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFF8A8278),
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'We\'re expanding soon — stay tuned!',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: const Color(0xFFE8A020),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

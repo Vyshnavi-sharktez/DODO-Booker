@@ -13,7 +13,6 @@ import '../../domain/usecases/assign_services_usecase.dart';
 import '../../domain/usecases/get_catalog_services_usecase.dart';
 import '../../domain/usecases/get_vendor_services_usecase.dart';
 import '../../domain/usecases/remove_vendor_service_usecase.dart';
-import '../../domain/usecases/toggle_service_usecase.dart';
 
 // ── DI chain ─────────────────────────────────────────────────────────────────
 
@@ -35,10 +34,6 @@ final getCatalogServicesUseCaseProvider = Provider<GetCatalogServicesUseCase>(
 
 final assignServicesUseCaseProvider = Provider<AssignServicesUseCase>(
   (ref) => AssignServicesUseCase(ref.watch(servicesRepositoryProvider)),
-);
-
-final toggleServiceUseCaseProvider = Provider<ToggleServiceUseCase>(
-  (ref) => ToggleServiceUseCase(ref.watch(servicesRepositoryProvider)),
 );
 
 final removeVendorServiceUseCaseProvider = Provider<RemoveVendorServiceUseCase>(
@@ -124,15 +119,6 @@ final vendorTrendingServicesProvider = FutureProvider<List<CatalogService>>(
     return maps.map(CatalogService.fromMap).toList();
   },
 );
-
-/// All bookable DODO catalog services for the "Available DODO Services" sheet.
-/// Bypasses the global catalog toggle — always populated.
-final dodoServicesForCloneProvider =
-    FutureProvider.autoDispose<List<CatalogService>>((ref) async {
-  final maps =
-      await ref.read(servicesDatasourceProvider).fetchDodoServicesForClone();
-  return maps.map(CatalogService.fromMap).toList();
-});
 
 /// Full catalog tree (all active nodes) for vendor hierarchical navigation.
 /// Used by the clone sheet and add-service page to mirror the admin hierarchy.

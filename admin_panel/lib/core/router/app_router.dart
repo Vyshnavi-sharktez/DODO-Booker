@@ -51,7 +51,6 @@ import '../../features/warranties/presentation/pages/warranty_claims_page.dart';
 import '../../features/warranties/presentation/pages/warranty_analytics_page.dart';
 import '../../features/call_monitoring/presentation/pages/call_sessions_page.dart';
 import '../../features/vendor_service_requests/presentation/pages/vendor_service_requests_page.dart';
-import '../../features/vendor_catalog/presentation/pages/vendor_catalog_page.dart';
 import '../../features/refunds/presentation/pages/refund_requests_page.dart';
 import '../../features/support/presentation/pages/support_inbox_page.dart';
 import '../../features/availability_blocks/presentation/pages/availability_blocks_page.dart';
@@ -518,13 +517,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               child: VendorServiceRequestsPage(),
             ),
           ),
-          GoRoute(
-            path: '/dashboard/vendor-catalog',
-            name: 'vendorCatalog',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: VendorCatalogPage(),
-            ),
-          ),
+
           GoRoute(
             path: '/dashboard/vendor-instahelp',
             name: 'vendorInstaHelp',

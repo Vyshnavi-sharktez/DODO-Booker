@@ -450,12 +450,18 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
     switch (scope) {
       case GlobalSearchScope():
         final catalogActive = ref.read(catalogActiveProvider).valueOrNull ?? true;
+        final loc = ref.read(selectedLocationProvider);
         final fetched = await Future.wait<dynamic>([
           if (catalogActive)
             ref.read(catalogServiceProvider).searchNodes(query)
           else
             Future.value(<CatalogNodeModel>[]),
-          VendorCustomServiceModel.search(query),
+          VendorCustomServiceModel.search(
+            query,
+            lat: loc?.lat,
+            lng: loc?.lng,
+            radiusKm: loc?.radiusKm,
+          ),
         ]);
         // Discard if a newer query was already issued.
         if (!mounted || _lastQuery != query) return;

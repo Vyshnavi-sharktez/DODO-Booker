@@ -6,7 +6,6 @@ import '../../data/datasources/profile_remote_datasource.dart';
 import '../../data/repositories/profile_repository_impl.dart';
 import '../../domain/models/vendor_profile.dart';
 import '../../domain/repositories/i_profile_repository.dart';
-import '../../domain/usecases/get_vendor_profile_usecase.dart';
 import '../../domain/usecases/update_vendor_profile_usecase.dart';
 import '../../domain/usecases/upload_profile_photo_usecase.dart';
 
@@ -16,10 +15,6 @@ final profileDatasourceProvider = Provider<ProfileRemoteDatasource>((ref) {
 
 final profileRepositoryProvider = Provider<IProfileRepository>((ref) {
   return ProfileRepositoryImpl(ref.watch(profileDatasourceProvider));
-});
-
-final getVendorProfileUseCaseProvider = Provider<GetVendorProfileUseCase>((ref) {
-  return GetVendorProfileUseCase(ref.watch(profileRepositoryProvider));
 });
 
 final updateVendorProfileUseCaseProvider = Provider<UpdateVendorProfileUseCase>((ref) {

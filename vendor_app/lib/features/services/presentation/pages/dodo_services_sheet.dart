@@ -70,6 +70,10 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
   final Set<String> _bulkCategories = {};
   final Set<String> _cloningIds = {};
   final Set<String> _justClonedIds = {};
+  // Optimistic root-category tracking: root names added in this session but
+  // not yet reflected in myVendorCategoriesProvider. Prevents the race where
+  // multiple rapid "Add" taps on a new root all pass the category-limit check.
+  final Set<String> _pendingNewRoots = {};
 
   /// Breadcrumb stack — empty means we're at root level.
   final _navStack = <({String id, String name})>[];
@@ -113,12 +117,15 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
     final limit = sub?.plan?.maxCustomServices;
     if (limit != null) {
       final cats = ref.read(myVendorCategoriesProvider).valueOrNull ?? [];
+      final rootKey = vendorCatName.toLowerCase();
+      // Treat a root that's already in-progress (optimistic) as joined.
       final alreadyJoined =
-          cats.any((c) => c.name.toLowerCase() == vendorCatName.toLowerCase());
+          cats.any((c) => c.name.toLowerCase() == rootKey) ||
+          _pendingNewRoots.contains(rootKey);
       if (!alreadyJoined) {
         // Count all root categories: DODO clone roots (vendor_categories) +
-        // custom tree roots (vendor_catalog_nodes with parent_id == null).
-        final cats = ref.read(myVendorCategoriesProvider).valueOrNull ?? [];
+        // custom tree roots (vendor_catalog_nodes with parent_id == null) +
+        // optimistic in-progress roots from this session.
         final ownNodes =
             ref.read(vendorOwnNodesProvider(user.id)).valueOrNull ?? [];
         final allServices =
@@ -132,7 +139,8 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
             .toSet();
         final usedRoots =
             cats.where((c) => !c.isPlaceholder && activeCatIds.contains(c.id)).length +
-            ownNodes.where((n) => n.parentId == null && !n.isShared).length;
+            ownNodes.where((n) => n.parentId == null && !n.isShared).length +
+            _pendingNewRoots.length;
         if (usedRoots >= limit) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -144,6 +152,8 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
           }
           return;
         }
+        // Optimistically claim this root slot so concurrent taps are blocked.
+        setState(() => _pendingNewRoots.add(rootKey));
       }
     }
 
@@ -262,6 +272,8 @@ class _DodoServicesSheetState extends ConsumerState<_DodoServicesSheet> {
           } else {
             _cloningIds.remove(busyKey);
           }
+          // Release the optimistic slot on failure.
+          _pendingNewRoots.remove(vendorCatName.toLowerCase());
         });
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Could not add services. Please try again.'),

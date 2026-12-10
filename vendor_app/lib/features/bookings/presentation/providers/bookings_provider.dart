@@ -76,12 +76,6 @@ final bookingImagesDatasourceProvider = Provider<BookingImagesDatasource>(
   (ref) => BookingImagesDatasource(ref.watch(supabaseClientProvider)),
 );
 
-final bookingImagesProvider =
-    FutureProvider.autoDispose.family<List<BookingImage>, String>(
-  (ref, bookingId) =>
-      ref.read(bookingImagesDatasourceProvider).fetchImages(bookingId),
-);
-
 final reworkEvidenceImagesProvider =
     FutureProvider.autoDispose.family<List<String>, String>(
   (ref, bookingId) =>

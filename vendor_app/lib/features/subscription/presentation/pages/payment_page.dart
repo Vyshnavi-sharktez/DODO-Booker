@@ -198,6 +198,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
 
   void _retry() => context.go(RoutePaths.browsePlans);
   void _done() => context.go(RoutePaths.subscription);
+  void _addServices() => context.go(RoutePaths.services);
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
@@ -217,6 +218,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         _PaymentStatus.processing => const _ProcessingView(),
         _PaymentStatus.success => _SuccessView(
             info: info,
+            onAddServices: _addServices,
             onDone: _done,
           ),
         _PaymentStatus.failed => _FailedView(
@@ -350,8 +352,13 @@ class _ProcessingView extends StatelessWidget {
 // ── Success ────────────────────────────────────────────────────────────────────
 
 class _SuccessView extends StatelessWidget {
-  const _SuccessView({required this.info, required this.onDone});
+  const _SuccessView({
+    required this.info,
+    required this.onAddServices,
+    required this.onDone,
+  });
   final PendingPaymentInfo info;
+  final VoidCallback onAddServices;
   final VoidCallback onDone;
 
   @override
@@ -373,14 +380,14 @@ class _SuccessView extends StatelessWidget {
                   size: 52, color: AppColors.success),
             ),
             const SizedBox(height: 24),
-            const Text('Payment Successful!',
+            const Text('Subscription Activated!',
                 style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary)),
             const SizedBox(height: 10),
             Text(
-              'Your ${info.planName} subscription is now active.',
+              'You have successfully subscribed to ${info.planName}.',
               textAlign: TextAlign.center,
               style: const TextStyle(
                   fontSize: 14, color: AppColors.textSecondary, height: 1.5),
@@ -388,18 +395,26 @@ class _SuccessView extends StatelessWidget {
             const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
-              child: FilledButton(
-                onPressed: onDone,
+              child: FilledButton.icon(
+                onPressed: onAddServices,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                 ),
-                child: const Text('Go to My Subscription',
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                label: const Text('Add Services Now',
                     style:
                         TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ),
+            ),
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: onDone,
+              child: const Text('Maybe Later',
+                  style: TextStyle(
+                      color: AppColors.textSecondary, fontSize: 14)),
             ),
           ],
         ),

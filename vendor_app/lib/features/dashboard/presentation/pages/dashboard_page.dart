@@ -183,7 +183,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         physics: const NeverScrollableScrollPhysics(),
                         children: [
                           _QuickAction(
-                            label: 'Manage Services',
+                            label: 'Services',
                             icon: Icons.home_repair_service_outlined,
                             onTap: () => context.push(RoutePaths.services),
                           ),

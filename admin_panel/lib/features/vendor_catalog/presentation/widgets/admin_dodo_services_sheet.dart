@@ -176,39 +176,27 @@ Future<bool> checkAndConfirmVendorSubscriptionLimit(
   return true;
 }
 
-Future<void> showAdminDodoServicesSheet(
-  BuildContext context, {
-  required String vendorId,
-  required VoidCallback onChanged,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => _AdminDodoServicesSheet(
-      vendorId: vendorId,
-      onChanged: onChanged,
-    ),
-  );
-}
-
-class _AdminDodoServicesSheet extends StatefulWidget {
-  const _AdminDodoServicesSheet({
+class AdminDodoServicesPanel extends StatefulWidget {
+  const AdminDodoServicesPanel({
+    super.key,
     required this.vendorId,
     required this.onChanged,
+    this.showCloseButton = false,
   });
 
   final String vendorId;
   final VoidCallback onChanged;
+  final bool showCloseButton;
 
   @override
-  State<_AdminDodoServicesSheet> createState() =>
-      _AdminDodoServicesSheetState();
+  State<AdminDodoServicesPanel> createState() =>
+      _AdminDodoServicesPanelState();
 }
 
-class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
+class _AdminDodoServicesPanelState extends State<AdminDodoServicesPanel> {
   final _client = Supabase.instance.client;
   final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   String _query = '';
   final Set<String> _bulkCategories = {};
   final Set<String> _cloningIds = {};
@@ -293,6 +281,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
       _realtimeChannel = null;
     }
     _searchCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -613,43 +602,49 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
       ..._justClonedIds,
     };
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.9,
-      minChildSize: 0.5,
-      maxChildSize: 0.95,
-      builder: (ctx, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
-          color: AppColors.background,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 4),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFFD0CBBF),
-                borderRadius: BorderRadius.circular(2),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        border: widget.showCloseButton
+            ? null
+            : const Border(right: BorderSide(color: AppColors.border)),
+        borderRadius: widget.showCloseButton
+            ? const BorderRadius.vertical(top: Radius.circular(20))
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.showCloseButton)
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 4),
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD0CBBF),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(20, 10, 16, 10),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Available Services',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Row(
+              children: [
+                if (!widget.showCloseButton) ...[
+                  const Text(
+                    'Available Services',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
                     ),
                   ),
-                  SizedBox(
-                    width: 240,
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: SizedBox(
                     height: 36,
                     child: TextField(
                       controller: _searchCtrl,
@@ -684,6 +679,8 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
                       ),
                     ),
                   ),
+                ),
+                if (widget.showCloseButton) ...[
                   const SizedBox(width: 10),
                   IconButton(
                     icon: const Icon(Icons.close_rounded, size: 20),
@@ -692,21 +689,21 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
                     constraints: const BoxConstraints(),
                   ),
                 ],
-              ),
+              ],
             ),
-            const Divider(height: 1, color: AppColors.border),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                      ? Center(
-                          child: Text('Error loading services: $_error',
-                              style: const TextStyle(color: AppColors.error)),
-                        )
-                      : _buildBody(_allNodes, clonedIds, scrollCtrl),
-            ),
-          ],
-        ),
+          ),
+          const Divider(height: 1, color: AppColors.border),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? Center(
+                        child: Text('Error loading services: $_error',
+                            style: const TextStyle(color: AppColors.error)),
+                      )
+                    : _buildBody(_allNodes, clonedIds),
+          ),
+        ],
       ),
     );
   }
@@ -727,7 +724,6 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
   Widget _buildBody(
     List<AdminCatalogNode> allNodes,
     Set<String> clonedIds,
-    ScrollController scrollCtrl,
   ) {
     final nodeMap = {for (final n in allNodes) n.id: n};
     final childrenMap = <String?, List<AdminCatalogNode>>{};
@@ -736,15 +732,14 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     }
 
     if (_query.trim().isNotEmpty) {
-      return _buildSearchBody(allNodes, clonedIds, scrollCtrl);
+      return _buildSearchBody(allNodes, clonedIds);
     }
-    return _buildTreeBody(nodeMap, childrenMap, clonedIds, scrollCtrl);
+    return _buildTreeBody(nodeMap, childrenMap, clonedIds);
   }
 
   Widget _buildSearchBody(
     List<AdminCatalogNode> allNodes,
     Set<String> clonedIds,
-    ScrollController scrollCtrl,
   ) {
     final q = _query.trim().toLowerCase();
     final results = allNodes
@@ -764,7 +759,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     final nodeMap = {for (final n in allNodes) n.id: n};
 
     return ListView.separated(
-      controller: scrollCtrl,
+      controller: _scrollCtrl,
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: results.length,
       separatorBuilder: (_, _) => const Divider(
@@ -796,7 +791,6 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
     Map<String, AdminCatalogNode> nodeMap,
     Map<String?, List<AdminCatalogNode>> childrenMap,
     Set<String> clonedIds,
-    ScrollController scrollCtrl,
   ) {
     final children = childrenMap[_currentParentId] ?? [];
     if (children.isEmpty) {
@@ -831,7 +825,7 @@ class _AdminDodoServicesSheetState extends State<_AdminDodoServicesSheet> {
         if (_navStack.isNotEmpty) _buildBreadcrumb(),
         Expanded(
           child: ListView.builder(
-            controller: scrollCtrl,
+            controller: _scrollCtrl,
             padding: const EdgeInsets.only(top: 12, bottom: 24),
             itemCount: totalItems,
             itemBuilder: (_, i) {
@@ -1206,6 +1200,7 @@ class _CloneButton extends StatelessWidget {
     );
   }
 }
+
 
 class _AddAllButton extends StatelessWidget {
   const _AddAllButton(

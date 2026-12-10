@@ -188,11 +188,21 @@ class VendorCustomServiceModel {
   }
 
   /// Searches active vendor custom services by name/description.
-  /// Returns DODO catalog results separately — caller concatenates.
-  static Future<List<VendorCustomServiceModel>> search(String query) async {
+  /// When lat/lng are provided, only vendors serving that area are returned.
+  static Future<List<VendorCustomServiceModel>> search(
+    String query, {
+    double? lat,
+    double? lng,
+    double? radiusKm,
+  }) async {
     try {
       final data = await Supabase.instance.client
-          .rpc('search_vendor_custom_services', params: {'p_query': query});
+          .rpc('search_vendor_custom_services', params: {
+        'p_query': query,
+        if (lat != null) 'p_lat': lat,
+        if (lng != null) 'p_lng': lng,
+        if (radiusKm != null) 'p_radius_km': radiusKm,
+      });
       return (data as List)
           .map((e) => VendorCustomServiceModel.fromMap(e as Map<String, dynamic>))
           .toList();
