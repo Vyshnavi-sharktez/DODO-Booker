@@ -4,6 +4,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../application/providers/payment_config_providers.dart';
 import '../widgets/gateway_config_card.dart';
 import '../widgets/upi_dodo_config_card.dart';
+import '../widgets/vcs_orders_config_card.dart';
 
 // ── Gateway registry ──────────────────────────────────────────────────────────
 // To add a new gateway (e.g. Stripe): append one GatewayDefinition here.
@@ -77,6 +78,8 @@ class _PaymentConfigBody extends StatelessWidget {
         children: [
           _buildPageHeader(),
           const SizedBox(height: 24),
+          const VcsOrdersConfigCard(),
+          const SizedBox(height: 20),
           const UpiDodoConfigCard(),
           const SizedBox(height: 20),
           LayoutBuilder(

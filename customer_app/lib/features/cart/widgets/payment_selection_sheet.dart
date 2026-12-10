@@ -9,6 +9,7 @@ class PaymentSelectionSheet extends StatefulWidget {
     super.key,
     this.isAmc = false,
     this.codAllowed = true,
+    this.onlineAllowed = true,
     this.vendorId,
   });
 
@@ -16,6 +17,9 @@ class PaymentSelectionSheet extends StatefulWidget {
 
   /// When false the Cash option is hidden entirely (vendor wallet insufficient).
   final bool codAllowed;
+
+  /// When false the Pay Online option is hidden (VCS online payment disabled).
+  final bool onlineAllowed;
 
   /// Optional vendor ID to watch in Realtime so COD availability updates
   /// instantly while the sheet is open if the vendor tops up their wallet.
@@ -34,7 +38,13 @@ class _PaymentSelectionSheetState extends State<PaymentSelectionSheet> {
   void initState() {
     super.initState();
     _codAllowed = widget.codAllowed;
-    _selected = (widget.isAmc || !_codAllowed) ? 'online' : 'cash';
+    // If online is disabled for VCS, default to cash; otherwise prefer online
+    // when cod is blocked or booking is AMC.
+    _selected = (!widget.onlineAllowed)
+        ? 'cash'
+        : (widget.isAmc || !_codAllowed)
+            ? 'online'
+            : 'cash';
     if (widget.vendorId != null) {
       _subscribeWalletRealtime(widget.vendorId!);
       _refreshCodAllowed(widget.vendorId!);
@@ -98,7 +108,7 @@ class _PaymentSelectionSheetState extends State<PaymentSelectionSheet> {
         setState(() {
           final wasAllowed = _codAllowed;
           _codAllowed = allowed;
-          if (!_codAllowed && _selected == 'cash') {
+          if (!_codAllowed && _selected == 'cash' && widget.onlineAllowed) {
             _selected = 'online';
           } else if (_codAllowed && !wasAllowed && !widget.isAmc) {
             _selected = 'cash';
@@ -158,15 +168,16 @@ class _PaymentSelectionSheetState extends State<PaymentSelectionSheet> {
               disabledReason: widget.isAmc ? 'Not available for AMC bookings.' : null,
               onTap: widget.isAmc ? null : () => setState(() => _selected = 'cash'),
             ),
-            const SizedBox(height: 12),
+            if (widget.onlineAllowed) const SizedBox(height: 12),
           ],
-          _PaymentOption(
-            selected: _selected == 'online',
-            icon: Icons.credit_card_outlined,
-            title: 'Pay Online',
-            subtitle: 'Card, UPI, Net Banking.',
-            onTap: () => setState(() => _selected = 'online'),
-          ),
+          if (widget.onlineAllowed)
+            _PaymentOption(
+              selected: _selected == 'online',
+              icon: Icons.credit_card_outlined,
+              title: 'Pay Online',
+              subtitle: 'Card, UPI, Net Banking.',
+              onTap: () => setState(() => _selected = 'online'),
+            ),
           const SizedBox(height: 28),
           SizedBox(
             width: double.infinity,

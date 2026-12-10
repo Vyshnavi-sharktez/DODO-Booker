@@ -11,9 +11,9 @@ class GpsAuditRepository {
         .from('gps_cancellation_audits')
         .select('''
           *,
-          bookings:booking_id (booking_number),
-          customers:customer_id (full_name, phone),
-          vendors:vendor_id (business_name, phone)
+          bookings(booking_number),
+          customers(full_name, phone),
+          vendors(business_name, phone)
         ''')
         .order('audited_at', ascending: false);
 

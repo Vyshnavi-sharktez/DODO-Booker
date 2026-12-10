@@ -316,6 +316,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   Future<String?> _selectPaymentMethod({
     bool isAmc = false,
     bool codAllowed = true,
+    bool onlineAllowed = true,
     String? vendorId,
   }) {
     return showModalBottomSheet<String>(
@@ -325,6 +326,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       builder: (_) => PaymentSelectionSheet(
         isAmc: isAmc,
         codAllowed: codAllowed,
+        onlineAllowed: onlineAllowed,
         vendorId: vendorId,
       ),
     );
@@ -496,9 +498,25 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       codAllowed = true;
     }
 
+    // For VCS bookings, check whether online payment is enabled on this platform.
+    bool onlineAllowed = true;
+    final hasVcsItems = items.any((i) => i.isCustomService && i.vcsPricingType != null);
+    if (hasVcsItems) {
+      try {
+        final row = await Supabase.instance.client
+            .from('settings')
+            .select('setting_value')
+            .eq('setting_key', 'vcs_online_payment_enabled')
+            .maybeSingle();
+        if (!mounted) return;
+        onlineAllowed = (row?['setting_value'] as String? ?? 'true') != 'false';
+      } catch (_) {}
+    }
+
     final paymentMethod = await _selectPaymentMethod(
       isAmc: items.any((i) => i.isAmc),
       codAllowed: codAllowed,
+      onlineAllowed: onlineAllowed,
       vendorId: effectiveVendorIdForCod,
     );
     debugPrint('[DODO][Razorpay][TRACE] payment selected: paymentMethod=$paymentMethod');

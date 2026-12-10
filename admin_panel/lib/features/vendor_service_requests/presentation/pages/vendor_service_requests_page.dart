@@ -156,7 +156,7 @@ class _VendorServiceRequestsPageState
                             final c = all
                                 .where((r) =>
                                     !r.isInstaHelp &&
-                                    !r.isDodoCloneBulkPending &&
+                                    !r.isDodoClone &&
                                     (r.isPending || r.isPendingDeletion))
                                 .length;
                             if (c == 0) return null;
@@ -255,7 +255,7 @@ class _RequestsTabState extends ConsumerState<_RequestsTab>
     var list = all
         .where((r) => widget.isInstaHelp
             ? r.isInstaHelp
-            : (!r.isInstaHelp && !r.isDodoCloneBulkPending))
+            : (!r.isInstaHelp && !r.isDodoClone))
         .toList();
     if (_filter != 'all') {
       list = list
@@ -311,7 +311,7 @@ class _RequestsTabState extends ConsumerState<_RequestsTab>
               final subset = all
                   .where((r) => widget.isInstaHelp
                       ? r.isInstaHelp
-                      : (!r.isInstaHelp && !r.isDodoCloneBulkPending))
+                      : (!r.isInstaHelp && !r.isDodoClone))
                   .toList();
               return {
                 'all': subset.length,

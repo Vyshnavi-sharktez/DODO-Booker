@@ -421,7 +421,7 @@ class _VendorFormDialogState extends State<VendorFormDialog> {
                                 if (v == null || v.trim().isEmpty) {
                                   return 'Required';
                                 }
-                                if (!RegExp(r'^[^@]+@[^@]+\.[^@]+')
+                                if (!RegExp(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
                                     .hasMatch(v.trim())) {
                                   return 'Invalid email';
                                 }

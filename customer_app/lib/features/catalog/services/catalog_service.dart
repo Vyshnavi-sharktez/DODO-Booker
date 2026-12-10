@@ -322,6 +322,25 @@ class CatalogService {
     }
   }
 
+  /// Returns the set of catalog node IDs (leaves + ancestors) that have at
+  /// least one active+online vendor serving [lat]/[lng].
+  /// Returns an empty set when no coverage data is found (not null).
+  Future<Set<String>> fetchCoveredNodeIds(
+      double lat, double lng, double radiusKm) async {
+    if (!_ready) return {};
+    try {
+      final data = await _db.rpc('get_covered_catalog_node_ids', params: {
+        'p_lat': lat,
+        'p_lng': lng,
+        'p_radius_km': radiusKm,
+      });
+      return (data as List).map((r) => r['node_id'] as String).toSet();
+    } catch (e) {
+      debugPrint('[CatalogService] fetchCoveredNodeIds error: $e');
+      return {};
+    }
+  }
+
   /// Checks the effective availability of [nodeId] accessed via [parentId].
   /// Uses check_node_availability RPC which walks the catalog ancestry path.
   /// Returns (status: 'active'|'unavailable'|'hidden', message: text|null).

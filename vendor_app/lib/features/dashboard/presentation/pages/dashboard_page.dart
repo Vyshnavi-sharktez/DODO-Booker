@@ -171,6 +171,41 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                       const _OnlineStatusToggle(),
                       const SizedBox(height: 24),
 
+                      // ── Quick Actions ────────────────────────────────────────
+                      const _SectionHeader('Quick Actions'),
+                      const SizedBox(height: 12),
+                      GridView.count(
+                        crossAxisCount: isWide ? 4 : 2,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: isWide ? 2.8 : 2.4,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: [
+                          _QuickAction(
+                            label: 'Manage Services',
+                            icon: Icons.home_repair_service_outlined,
+                            onTap: () => context.push(RoutePaths.services),
+                          ),
+                          _QuickAction(
+                            label: 'View Bookings',
+                            icon: Icons.book_online_outlined,
+                            onTap: () => context.push(RoutePaths.bookings),
+                          ),
+                          _QuickAction(
+                            label: 'Serving Areas',
+                            icon: Icons.location_on_outlined,
+                            onTap: () => _showServingAreasSheet(),
+                          ),
+                          _QuickAction(
+                            label: 'Subscription',
+                            icon: Icons.workspace_premium_outlined,
+                            onTap: () => context.push(RoutePaths.subscription),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 28),
+
                       // ── Overview stats ───────────────────────────────────────
                       const _SectionHeader('Overview'),
                       const SizedBox(height: 12),
@@ -233,41 +268,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                               RouteNames.bookings,
                               queryParameters: {'tab': '5'},
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 28),
-
-                      // ── Quick Actions ────────────────────────────────────────
-                      const _SectionHeader('Quick Actions'),
-                      const SizedBox(height: 12),
-                      GridView.count(
-                        crossAxisCount: isWide ? 4 : 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: isWide ? 2.8 : 2.4,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          _QuickAction(
-                            label: 'Manage Services',
-                            icon: Icons.home_repair_service_outlined,
-                            onTap: () => context.push(RoutePaths.services),
-                          ),
-                          _QuickAction(
-                            label: 'View Bookings',
-                            icon: Icons.book_online_outlined,
-                            onTap: () => context.push(RoutePaths.bookings),
-                          ),
-                          _QuickAction(
-                            label: 'Edit Profile',
-                            icon: Icons.person_outline_rounded,
-                            onTap: () => context.push(RoutePaths.profile),
-                          ),
-                          _QuickAction(
-                            label: 'Serving Areas',
-                            icon: Icons.location_on_outlined,
-                            onTap: () => _showServingAreasSheet(),
                           ),
                         ],
                       ),
@@ -1464,7 +1464,9 @@ class _ServingAreasSheetState extends ConsumerState<_ServingAreasSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.of(context).size.height * 0.78;
+    final mq = MediaQuery.of(context);
+    final height = (mq.size.height * 0.78 - mq.viewInsets.bottom)
+        .clamp(200.0, mq.size.height * 0.78);
     return Container(
       height: height,
       decoration: const BoxDecoration(
@@ -1521,8 +1523,7 @@ class _ServingAreasSheetState extends ConsumerState<_ServingAreasSheet> {
           ),
           // Save button
           Padding(
-            padding: EdgeInsets.fromLTRB(
-                16, 8, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: FilledButton(
               onPressed: (_saving || _selected == null) ? null : _save,
               style: FilledButton.styleFrom(

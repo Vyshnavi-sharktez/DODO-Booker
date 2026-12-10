@@ -41,7 +41,6 @@ class _OtpPageState extends ConsumerState<OtpPage> {
       final text = (data?.text ?? '').trim();
       if (text.length == 6 && RegExp(r'^\d{6}$').hasMatch(text)) {
         _otpController.text = text;
-        _handleVerify();
       }
     } catch (_) {}
   }

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../models/faq_model.dart';
 import '../models/catalog_node_model.dart';
 import '../services/catalog_service.dart';
+import 'catalog_coverage_provider.dart';
 
 final catalogServiceProvider =
     Provider<CatalogService>((ref) => CatalogService());
@@ -22,6 +23,7 @@ final catalogActiveProvider = StreamProvider<bool>((ref) {
 
 /// All active top-level catalog items (no parent category).
 /// Returns empty immediately when the global catalog toggle is OFF.
+/// Filtered by vendor coverage when the customer has a location selected.
 final rootCatalogNodesProvider =
     StreamProvider<List<CatalogNodeModel>>((ref) async* {
   final active = ref.watch(catalogActiveProvider).valueOrNull ?? true;
@@ -29,7 +31,14 @@ final rootCatalogNodesProvider =
     yield const [];
     return;
   }
-  yield* ref.read(catalogServiceProvider).watchRootNodes();
+  final coveredIds = ref.watch(coveredCatalogNodeIdsProvider).valueOrNull;
+  await for (final nodes in ref.read(catalogServiceProvider).watchRootNodes()) {
+    if (coveredIds == null) {
+      yield nodes;
+    } else {
+      yield nodes.where((n) => coveredIds.contains(n.id)).toList();
+    }
+  }
 });
 
 /// A single catalog node by ID (used for deep-link recovery).
@@ -40,6 +49,7 @@ final catalogNodeProvider =
 
 /// Active direct children of a catalog node.
 /// Returns empty immediately when the global catalog toggle is OFF.
+/// Leaf children with no vendor coverage at the selected location are hidden.
 final catalogNodeChildrenProvider =
     StreamProvider.autoDispose.family<List<CatalogNodeModel>, String>(
         (ref, parentId) async* {
@@ -48,7 +58,15 @@ final catalogNodeChildrenProvider =
     yield const [];
     return;
   }
-  yield* ref.read(catalogServiceProvider).watchChildren(parentId);
+  final coveredIds = ref.watch(coveredCatalogNodeIdsProvider).valueOrNull;
+  await for (final nodes
+      in ref.read(catalogServiceProvider).watchChildren(parentId)) {
+    if (coveredIds == null) {
+      yield nodes;
+    } else {
+      yield nodes.where((n) => coveredIds.contains(n.id)).toList();
+    }
+  }
 });
 
 /// FAQs for a catalog node scoped to a parent context.

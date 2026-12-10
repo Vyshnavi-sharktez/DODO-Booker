@@ -14,7 +14,6 @@ import '../widgets/faq_section.dart';
 import '../widgets/service_attribute_section.dart';
 import '../widgets/service_addon_section.dart';
 import '../../cart/utils/cart_launcher.dart';
-import '../../wishlist/widgets/heart_button.dart';
 import '../../reviews/widgets/service_reviews_section.dart';
 import '../../cart/providers/cart_provider.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -244,10 +243,6 @@ class _ImageHeader extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _GlassCircle(
-                  child: HeartButton(serviceId: service.id, mini: false),
-                ),
-                const SizedBox(width: 6),
                 _GlassCircle(
                   child: IconButton(
                     icon: const Icon(

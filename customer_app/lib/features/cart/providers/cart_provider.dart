@@ -272,7 +272,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
         savedNotifier.saveCart('vcs_$activeVendorId', state);
       }
       if (rootCategoryId == null || !currentSaved.containsKey(rootCategoryId)) {
-        savedNotifier.trimToOne();
+        savedNotifier.trimToLimit((_ref.read(maxCartsSettingProvider).valueOrNull ?? 2) - 1);
       }
       state = (rootCategoryId != null
               ? savedNotifier.takeCart(rootCategoryId)
@@ -296,7 +296,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
         final currentSaved = _ref.read(savedCartsProvider);
         savedNotifier.saveCart(activeRootId, state);
         if (!currentSaved.containsKey(rootCategoryId)) {
-          savedNotifier.trimToOne();
+          savedNotifier.trimToLimit((_ref.read(maxCartsSettingProvider).valueOrNull ?? 2) - 1);
         }
         final restored = savedNotifier.takeCart(rootCategoryId);
         state = restored ?? [];
@@ -425,7 +425,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
       }
       final newKey = 'vcs_${service.vendorId}';
       if (!currentSaved.containsKey(newKey)) {
-        savedNotifier.trimToOne();
+        savedNotifier.trimToLimit((_ref.read(maxCartsSettingProvider).valueOrNull ?? 2) - 1);
       }
       state = savedNotifier.takeCart(newKey) ?? [];
       cartSwitched = true;
@@ -440,7 +440,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
         final currentSaved = _ref.read(savedCartsProvider);
         savedNotifier.saveCart(vcsKey, state);
         if (!currentSaved.containsKey(newKey)) {
-          savedNotifier.trimToOne();
+          savedNotifier.trimToLimit((_ref.read(maxCartsSettingProvider).valueOrNull ?? 2) - 1);
         }
         state = savedNotifier.takeCart(newKey) ?? [];
         cartSwitched = true;
@@ -711,6 +711,46 @@ final cartSubtotalProvider = Provider<double>((ref) {
       ref.watch(cartProvider).fold(0.0, (sum, item) => sum + item.totalPrice);
   final globalTotal = ref.watch(globalAddonsTotalProvider);
   return itemsTotal + globalTotal;
+});
+
+/// Maximum number of carts (active + saved) a customer can hold, live-updated
+/// via Supabase Realtime. Admin configures this under Business Settings.
+final maxCartsSettingProvider = StreamProvider<int>((ref) {
+  final controller = StreamController<int>();
+  final client = Supabase.instance.client;
+
+  Future<void> reload() async {
+    if (controller.isClosed) return;
+    try {
+      final row = await client
+          .from('settings')
+          .select('setting_value')
+          .eq('setting_key', 'max_carts')
+          .maybeSingle();
+      final value = int.tryParse(row?['setting_value'] as String? ?? '') ?? 2;
+      if (!controller.isClosed) controller.add(value);
+    } catch (_) {
+      if (!controller.isClosed) controller.add(2);
+    }
+  }
+
+  reload();
+
+  final channel = client.channel('customer_max_carts')
+    ..onPostgresChanges(
+      event: PostgresChangeEvent.update,
+      schema: 'public',
+      table: 'settings',
+      callback: (_) => reload(),
+    )
+    ..subscribe();
+
+  ref.onDispose(() async {
+    await client.removeChannel(channel);
+    if (!controller.isClosed) controller.close();
+  });
+
+  return controller.stream;
 });
 
 /// Platform-wide minimum order amount, live-updated via Supabase Realtime.

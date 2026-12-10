@@ -53,7 +53,6 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
           _ctrls[i].text = text[i];
         }
         setState(() {});
-        _verify();
         return true;
       }
     } catch (_) {}

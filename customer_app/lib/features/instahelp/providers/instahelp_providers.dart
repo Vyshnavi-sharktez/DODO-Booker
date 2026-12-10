@@ -53,6 +53,12 @@ final instaHelpVendorsProvider = StreamProvider.autoDispose
         table: 'instahelp_modes',
         callback: (_) => fetch(),
       )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'vendors',
+        callback: (_) => fetch(),
+      )
       .subscribe();
 
   ref.onDispose(() {

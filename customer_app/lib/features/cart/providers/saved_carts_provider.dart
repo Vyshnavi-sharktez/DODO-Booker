@@ -83,12 +83,14 @@ class SavedCartsNotifier
     unawaited(_persist());
   }
 
-  /// Removes the oldest saved cart when there are more than one, keeping at
-  /// most one saved cart so the total (1 active + saved) never exceeds 2.
-  void trimToOne() {
-    if (state.length <= 1) return;
-    final next = Map<String, List<CartItem>>.from(state)
-      ..remove(state.keys.first);
+  /// Removes the oldest saved carts until at most [maxSaved] remain.
+  /// Pass `maxCarts - 1` where maxCarts is the admin-configured total limit.
+  void trimToLimit(int maxSaved) {
+    if (state.length <= maxSaved) return;
+    final next = Map<String, List<CartItem>>.from(state);
+    while (next.length > maxSaved) {
+      next.remove(next.keys.first);
+    }
     state = next;
     unawaited(_persist());
   }

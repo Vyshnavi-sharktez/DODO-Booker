@@ -141,6 +141,12 @@ final vcsCategoriesProvider =
         table: 'service_availability_areas',
         callback: (_) => fetch(),
       )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'vendors',
+        callback: (_) => fetch(),
+      )
       .subscribe();
 
   ref.onDispose(() {
@@ -214,6 +220,12 @@ final vcsVendorsProvider = StreamProvider.family<List<VcsVendorModel>, String>(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'service_availability_areas',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'vendors',
           callback: (_) => fetch(),
         )
         .subscribe();
@@ -358,6 +370,12 @@ final allVcsVendorsProvider = StreamProvider<List<VcsVendorModel>>(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'service_availability_areas',
+          callback: (_) => fetch(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'vendors',
           callback: (_) => fetch(),
         )
         .subscribe();

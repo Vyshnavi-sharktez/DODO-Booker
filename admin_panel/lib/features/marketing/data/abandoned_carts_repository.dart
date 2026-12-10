@@ -122,6 +122,15 @@ class AbandonedCartsRepository {
     return result;
   }
 
+  /// Deletes all cart items for the given customer.
+  Future<void> deleteCart(String customerId) async {
+    await _supabase
+        .from('cart_items')
+        .delete()
+        .eq('customer_id', customerId);
+    debugPrint('[DODO][AbandonedCarts] Cart deleted for customer=$customerId');
+  }
+
   /// Sends a cart-reminder notification to the customer.
   Future<void> sendCartReminder(
     String customerId,

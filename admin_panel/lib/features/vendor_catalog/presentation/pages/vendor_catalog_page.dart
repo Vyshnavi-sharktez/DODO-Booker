@@ -1170,7 +1170,7 @@ class _AdminVendorHierarchyTreeState
     );
     if (ok != true || !mounted) return;
     try {
-      await _client.rpc('delete_vendor_service_request', params: {
+      await _client.rpc('admin_delete_vendor_service_request', params: {
         'p_request_id': svc.id,
         'p_vendor_id': widget.vendorId,
       });
@@ -1654,28 +1654,39 @@ class _AdminVendorHierarchyTreeState
       ),
     );
     if (ok != true || !mounted) return;
-    final catIdsToCheck = <String>{};
-    for (final svc in allSvcs) {
-      if (!mounted) return;
-      await _client.rpc('delete_vendor_service_request', params: {
-        'p_request_id': svc.id,
-        'p_vendor_id': widget.vendorId,
-      });
-      if (svc.vendorCategoryId != null) {
-        catIdsToCheck.add(svc.vendorCategoryId!);
+    try {
+      final catIdsToCheck = allSvcs
+          .where((s) => s.vendorCategoryId != null)
+          .map((s) => s.vendorCategoryId!)
+          .toSet();
+      await Future.wait(allSvcs.map((svc) => _client.rpc(
+            'admin_delete_vendor_service_request',
+            params: {
+              'p_request_id': svc.id,
+              'p_vendor_id': widget.vendorId,
+            },
+          )));
+      for (final catId in catIdsToCheck) {
+        try {
+          final remaining = await _countServicesInCategory(catId);
+          if (remaining == 0) {
+            await _client
+                .from('vendor_categories')
+                .delete()
+                .eq('id', catId)
+                .eq('vendor_id', widget.vendorId);
+          }
+        } catch (_) {}
       }
-    }
-    for (final catId in catIdsToCheck) {
-      try {
-        final remaining = await _countServicesInCategory(catId);
-        if (remaining == 0) {
-          await _client
-              .from('vendor_categories')
-              .delete()
-              .eq('id', catId)
-              .eq('vendor_id', widget.vendorId);
-        }
-      } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text('Error deleting services: $e'),
+              backgroundColor: AppColors.error),
+        );
+      }
+      return;
     }
     if (mounted) widget.onRefreshAll();
   }

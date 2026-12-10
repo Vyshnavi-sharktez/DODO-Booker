@@ -259,7 +259,7 @@ class VendorSettlementRepository {
     final bookingsData = await _supabase
         .from('bookings')
         .select('id, subtotal, discount_amount, total_amount, service_charge_amount, created_at')
-        .or('vendor_id.eq.$vendorId,deleted_vendor_id.eq.$vendorId')
+        .eq('vendor_id', vendorId)
         .eq('status', 'completed')
         .inFilter('payment_method', ['razorpay', 'online', 'upi_dodo'])
         .order('created_at', ascending: false);
@@ -499,9 +499,7 @@ class VendorSettlementRepository {
     final bookingsByVendor = <String, List<Map<String, dynamic>>>{};
     final deletedVendorNames = <String, String>{};
     for (final b in bookings) {
-      final vid = (b['vendor_id'] as String?) ??
-          (b['deleted_vendor_id'] as String?) ??
-          '';
+      final vid = b['vendor_id'] as String? ?? '';
       if (vid.isNotEmpty) {
         bookingsByVendor.putIfAbsent(vid, () => []).add(b);
         final vName = b['vendor_name'] as String?;
@@ -630,7 +628,7 @@ class VendorSettlementRepository {
         totalPaid: totalPaid,
         lastSettlementAt: lastSettlementAt,
       );
-    }).toList();
+    }).where((s) => s.totalPending > 0).toList();
   }
 
   Future<VendorEarningsSummary?> fetchEarningsSummaryForVendor(
@@ -647,7 +645,7 @@ class VendorSettlementRepository {
     final bookingsFuture = _supabase
         .from('bookings')
         .select('id, subtotal, total_amount, vendor_name')
-        .or('vendor_id.eq.$vendorId,deleted_vendor_id.eq.$vendorId')
+        .eq('vendor_id', vendorId)
         .eq('status', 'completed')
         .inFilter('payment_method', ['razorpay', 'online', 'upi_dodo']);
     final settlementsFuture = _supabase
