@@ -1002,7 +1002,7 @@ class _VendorRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _StatusBadge(status: vendor.status),
+                _StatusBadge(status: vendor.status, isOnline: vendor.isOnline),
                 const SizedBox(height: 4),
                 _OnlineDot(isOnline: vendor.isOnline),
               ],
@@ -1063,7 +1063,7 @@ class _VendorRow extends StatelessWidget {
                       Transform.scale(
                         scale: 0.8,
                         child: Switch(
-                          value: vendor.isActive,
+                          value: vendor.isActive && vendor.isOnline,
                           onChanged: (_) => onToggle(),
                           activeThumbColor: AppColors.success,
                           materialTapTargetSize:
@@ -1180,12 +1180,14 @@ class _OnlineDot extends StatelessWidget {
 
 class _StatusBadge extends StatelessWidget {
   final String status;
-  const _StatusBadge({required this.status});
+  final bool isOnline;
+  const _StatusBadge({required this.status, this.isOnline = true});
 
   @override
   Widget build(BuildContext context) {
-    final cfg = _statusConfig[status];
-    final label = cfg?.$1 ?? status;
+    final effectiveStatus = !isOnline ? 'inactive' : status;
+    final cfg = _statusConfig[effectiveStatus];
+    final label = cfg?.$1 ?? effectiveStatus;
     final color = cfg?.$2 ?? AppColors.textSecondary;
     final bg = cfg?.$3 ?? AppColors.background;
 

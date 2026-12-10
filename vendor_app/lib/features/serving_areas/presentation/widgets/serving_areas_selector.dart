@@ -25,6 +25,13 @@ class ServingAreasSelector extends ConsumerStatefulWidget {
 
 class _ServingAreasSelectorState extends ConsumerState<ServingAreasSelector> {
   String _search = '';
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -114,6 +121,7 @@ class _ServingAreasSelectorState extends ConsumerState<ServingAreasSelector> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                     child: TextFormField(
+                      controller: _searchController,
                       onChanged: (v) => setState(() => _search = v),
                       decoration: InputDecoration(
                         hintText: 'Search areas…',

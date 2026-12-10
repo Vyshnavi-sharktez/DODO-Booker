@@ -518,7 +518,7 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
   String? _validate(String? v, SettingFieldDef field) {
     final val = v?.trim() ?? '';
     if (field.type == SettingFieldType.email && val.isNotEmpty) {
-      if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(val)) {
+      if (!RegExp(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$').hasMatch(val)) {
         return 'Enter a valid email address';
       }
     }

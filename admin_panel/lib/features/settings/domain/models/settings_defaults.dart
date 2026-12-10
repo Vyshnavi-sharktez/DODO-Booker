@@ -10,6 +10,7 @@ const Map<String, String> kSettingDefaults = {
   // Business
   'min_booking_amount': '100',
   'max_booking_amount': '50000',
+  'max_carts': '2',
 
   // Booking
   'booking_reschedule_limit': '2',
@@ -76,6 +77,9 @@ const Map<String, String> kSettingDefaults = {
 
   // Catalog
   'catalog_active': 'true',
+
+  // VCS Payment
+  'vcs_online_payment_enabled': 'true',
 
   // Vendor Services
   'service_request_retention_hours': '720',

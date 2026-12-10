@@ -25,6 +25,7 @@ import '../../features/booking/modals/address_modal.dart';
 import 'nav_search.dart';
 import 'page_sheet.dart';
 import '../../features/home/services/home_providers.dart';
+import '../../features/catalog/providers/catalog_providers.dart';
 
 /// Persistent DODO BOOKER header. Implements [PreferredSizeWidget].
 class AppHeader extends ConsumerWidget implements PreferredSizeWidget {
@@ -855,6 +856,8 @@ class _WishlistButtonState extends ConsumerState<_WishlistButton> {
   @override
   Widget build(BuildContext context) {
     if (!ref.watch(isAuthenticatedProvider)) return const SizedBox.shrink();
+    final catalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
+    if (!catalogActive) return const SizedBox.shrink();
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/highlighted_text.dart';
 import '../../../models/service_model.dart';
-import '../../wishlist/widgets/heart_button.dart';
 
 class ServiceCard extends StatelessWidget {
   final ServiceModel service;
@@ -89,9 +88,9 @@ class ServiceCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  // Price + arrow (right-padded to leave room for heart overlay)
+                  // Price + arrow
                   Padding(
-                    padding: const EdgeInsets.only(right: 44),
+                    padding: const EdgeInsets.only(right: 12),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -113,12 +112,6 @@ class ServiceCard extends StatelessWidget {
                 ],
               ),
             ),
-          ),
-          // Heart button overlay — top-right corner
-          Positioned(
-            top: 2,
-            right: 2,
-            child: HeartButton(serviceId: service.id),
           ),
         ],
       ),

@@ -825,9 +825,9 @@ class _VendorHierarchyTreeState extends ConsumerState<VendorHierarchyTree> {
                       ),
                       const SizedBox(height: 24),
                       FilledButton.icon(
-                        onPressed: () => _addRootCategory(nodes),
+                        onPressed: atCategoryLimit ? null : () => _addRootCategory(nodes),
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
+                          backgroundColor: atCategoryLimit ? AppColors.textHint : AppColors.primary,
                           padding: const EdgeInsets.symmetric(
                               horizontal: 20, vertical: 12),
                           shape: RoundedRectangleBorder(

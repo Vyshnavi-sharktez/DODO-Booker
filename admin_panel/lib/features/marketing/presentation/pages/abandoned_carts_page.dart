@@ -249,6 +249,7 @@ class _CartRow extends ConsumerStatefulWidget {
 
 class _CartRowState extends ConsumerState<_CartRow> {
   bool _sendingReminder = false;
+  bool _deleting = false;
 
   Future<void> _sendReminder() async {
     setState(() => _sendingReminder = true);
@@ -277,6 +278,55 @@ class _CartRowState extends ConsumerState<_CartRow> {
       );
     } finally {
       if (mounted) setState(() => _sendingReminder = false);
+    }
+  }
+
+  Future<void> _deleteCart() async {
+    final name = widget.cart.customerName.isNotEmpty
+        ? widget.cart.customerName
+        : widget.cart.customerPhone;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text('Delete Cart?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        content: Text(
+          'This will permanently delete all cart items for $name. This cannot be undone.',
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _deleting = true);
+    try {
+      await ref
+          .read(abandonedCartsRepositoryProvider)
+          .deleteCart(widget.cart.customerId);
+      if (!mounted) return;
+      ref.invalidate(abandonedCartsProvider);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to delete cart: $e'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deleting = false);
     }
   }
 
@@ -397,6 +447,13 @@ class _CartRowState extends ConsumerState<_CartRow> {
                   label: _sendingReminder ? '…' : 'Remind',
                   onTap: _sendingReminder ? null : _sendReminder,
                   color: AppColors.accent,
+                ),
+                const SizedBox(width: 6),
+                _ActionButton(
+                  icon: Icons.delete_outline_rounded,
+                  label: _deleting ? '…' : 'Delete',
+                  onTap: (_deleting || _sendingReminder) ? null : _deleteCart,
+                  color: AppColors.error,
                 ),
               ],
             ),

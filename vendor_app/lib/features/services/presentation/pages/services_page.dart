@@ -250,6 +250,11 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     final parentOf = ref.watch(catalogParentMapProvider).valueOrNull ?? const {};
 
     final vendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final subEnabled = ref.watch(subscriptionEnabledProvider);
+    final activeSub = ref.watch(mySubscriptionProvider).valueOrNull;
+    final _catLimit = subEnabled ? activeSub?.plan?.maxCustomServices : null;
+    final _rootCount = vendorId.isEmpty ? 0 : ref.watch(vendorRootNodeCountProvider(vendorId));
+    final atCategoryLimit = _catLimit != null && _rootCount >= _catLimit;
     final pendingQuestionsCount = vendorId.isEmpty
         ? 0
         : ref
@@ -274,12 +279,14 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       vcnNodes: vcnNodes,
     );
     final requestsCount = groupedReqs.length;
+    final effectiveMainTab = catalogActive ? _mainTab : 1;
 
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _MainTabBar(
-            selected: _mainTab,
+            selected: effectiveMainTab,
+            catalogActive: catalogActive,
             commissionedCount: catalogActive ? (vendorAsync.valueOrNull?.length ?? 0) : 0,
             myServicesCount: customCount,
             onSelect: (i) => setState(() {
@@ -287,7 +294,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
               if (i == 0) { _customSearch = ''; _customSearchCtrl.clear(); }
             }),
           ),
-          if (_mainTab == 0)
+          if (effectiveMainTab == 0)
             _WideToolbar(
               tab: _tab,
               myCount: catalogActive ? (vendorAsync.valueOrNull?.length ?? 0) : 0,
@@ -304,7 +311,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
               showSearch: _tab == 0,
               showCreate: false,
             ),
-          if (_mainTab == 1)
+          if (effectiveMainTab == 1)
             _MyServicesInnerTabBar(
               selected: _myServicesTab,
               questionsCount: pendingQuestionsCount,
@@ -351,13 +358,15 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
                           SizedBox(
                             height: 32,
                             child: OutlinedButton.icon(
-                              onPressed: () =>
-                                  _showDodoServicesSheet(context),
+                              onPressed: atCategoryLimit
+                                  ? null
+                                  : () => _showDodoServicesSheet(context),
                               icon: const Icon(Icons.grid_view_rounded,
                                   size: 14),
                               label: const Text('Available Services'),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppColors.textPrimary,
+                                disabledForegroundColor: AppColors.textHint,
                                 side: const BorderSide(
                                     color: AppColors.border),
                                 padding: const EdgeInsets.symmetric(
@@ -376,7 +385,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
                   : null,
             ),
           Expanded(
-            child: _mainTab == 0
+            child: effectiveMainTab == 0
                 ? _tab == 0
                     ? _AllServicesWide(
                         catalogAsync: catalogAsync,
@@ -459,6 +468,11 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
     final vendorAsync = ref.watch(vendorServicesProvider);
     final narrowCatalogActive = ref.watch(catalogActiveProvider).valueOrNull ?? true;
     final narrowVendorId = ref.watch(currentVendorUserProvider)?.id ?? '';
+    final narrowSubEnabled = ref.watch(subscriptionEnabledProvider);
+    final narrowActiveSub = ref.watch(mySubscriptionProvider).valueOrNull;
+    final narrowCatLimit = narrowSubEnabled ? narrowActiveSub?.plan?.maxCustomServices : null;
+    final narrowRootCount = narrowVendorId.isEmpty ? 0 : ref.watch(vendorRootNodeCountProvider(narrowVendorId));
+    final narrowAtCategoryLimit = narrowCatLimit != null && narrowRootCount >= narrowCatLimit;
     final narrowPendingQuestionsCount = narrowVendorId.isEmpty
         ? 0
         : ref
@@ -483,10 +497,13 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
       vcnNodes: vcnNodes,
     ).length;
 
+    final narrowEffectiveMainTab = narrowCatalogActive ? _mainTab : 1;
+
     return Column(
       children: [
         _MainTabBar(
-          selected: _mainTab,
+          selected: narrowEffectiveMainTab,
+          catalogActive: narrowCatalogActive,
           commissionedCount: narrowCatalogActive ? (vendorAsync.valueOrNull?.length ?? 0) : 0,
           myServicesCount: narrowCustomCount,
           onSelect: (i) => setState(() {
@@ -494,7 +511,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
             if (i == 0) { _customSearch = ''; _customSearchCtrl.clear(); }
           }),
         ),
-        if (_mainTab == 1)
+        if (narrowEffectiveMainTab == 1)
           _MyServicesInnerTabBar(
             selected: _myServicesTab,
             questionsCount: narrowPendingQuestionsCount,
@@ -505,13 +522,13 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
             }),
           ),
         // Search bar row — shown on Commissioned Services and My Services > Services only
-        if (_mainTab == 0 || (_mainTab == 1 && _myServicesTab == 0))
+        if (narrowEffectiveMainTab == 0 || (narrowEffectiveMainTab == 1 && _myServicesTab == 0))
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Row(
               children: [
                 Expanded(
-                  child: _mainTab == 1
+                  child: narrowEffectiveMainTab == 1
                       ? TextField(
                           controller: _customSearchCtrl,
                           onChanged: (v) =>
@@ -566,33 +583,36 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
                           ),
                         ),
                 ),
-                if (_mainTab == 1) ...[
+                if (narrowEffectiveMainTab == 1) ...[
                   const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () => _showDodoServicesSheet(context),
-                    child: Container(
-                      height: 40,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(100),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: const [
-                          Icon(Icons.grid_view_rounded,
-                              size: 15,
-                              color: AppColors.textPrimary),
-                          SizedBox(width: 5),
-                          Text(
-                            'Available Services',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
+                  Opacity(
+                    opacity: narrowAtCategoryLimit ? 0.4 : 1.0,
+                    child: GestureDetector(
+                      onTap: narrowAtCategoryLimit ? null : () => _showDodoServicesSheet(context),
+                      child: Container(
+                        height: 40,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(100),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.grid_view_rounded,
+                                size: 15,
+                                color: AppColors.textPrimary),
+                            SizedBox(width: 5),
+                            Text(
+                              'Available Services',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -600,12 +620,12 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
               ],
             ),
           ),
-        if (_mainTab == 0)
+        if (narrowEffectiveMainTab == 0)
           _NarrowTabSwitcher(
               selected: _tab,
               onSelect: (i) => setState(() { _tab = i; _selectedCategory = ''; })),
         Expanded(
-          child: _mainTab == 0
+          child: narrowEffectiveMainTab == 0
               ? _tab == 0
                   ? _AllServicesNarrow(
                       addingIds: _addingIds,
@@ -3008,12 +3028,14 @@ class _MyServicesNarrowState extends ConsumerState<_MyServicesNarrow> {
 class _MainTabBar extends StatelessWidget {
   const _MainTabBar({
     required this.selected,
+    required this.catalogActive,
     required this.commissionedCount,
     required this.myServicesCount,
     required this.onSelect,
   });
 
   final int selected;
+  final bool catalogActive;
   final int commissionedCount;
   final int myServicesCount;
   final void Function(int) onSelect;
@@ -3059,7 +3081,8 @@ class _MainTabBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _tab('Commissioned Services', commissionedCount, selected == 0, () => onSelect(0)),
+          if (catalogActive)
+            _tab('Commissioned Services', commissionedCount, selected == 0, () => onSelect(0)),
           _tab('My Services', myServicesCount, selected == 1, () => onSelect(1)),
         ],
       ),
