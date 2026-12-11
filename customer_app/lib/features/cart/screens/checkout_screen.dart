@@ -3084,13 +3084,17 @@ class _CancellationPolicySectionState
           ));
         }
         final isFree = slab.feeAmount == 0;
-        final title =
-            isFree ? 'Free Cancellation' : _afterLabel(slab.fromMinutes);
+        final isFullAmount = slab.feeAmount == -1;
+        final title = isFree
+            ? 'Free Cancellation'
+            : _afterLabel(slab.fromMinutes);
         final subtitle = isFree
             ? slab.toMinutes != null
                 ? 'Cancel up to ${_durationLabel(slab.toMinutes!)} before the booking starts for a full refund.'
                 : 'Free cancellation at any time before the booking starts.'
-            : 'A cancellation fee of ₹${slab.feeAmount.toStringAsFixed(0)} may apply.';
+            : isFullAmount
+                ? 'No refund will be given. The full booking amount will be charged.'
+                : 'A cancellation fee of ₹${slab.feeAmount.toStringAsFixed(0)} may apply.';
         rows.add(_CancellationSlabRow(
           isFree: isFree,
           title: title,

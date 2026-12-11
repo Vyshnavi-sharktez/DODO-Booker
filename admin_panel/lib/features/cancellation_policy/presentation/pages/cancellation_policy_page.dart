@@ -228,7 +228,7 @@ class _PolicyCardState extends ConsumerState<_PolicyCard> {
         title: const Text('Delete Slab?',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         content: Text(
-            'Remove "${slab.rangeLabel}" slab (₹${slab.feeAmount.toStringAsFixed(0)} fee)?'),
+            'Remove "${slab.rangeLabel}" slab (${slab.feeAmount == -1 ? 'Full Amount' : slab.feeAmount == 0 ? 'Free' : '₹${slab.feeAmount.toStringAsFixed(0)}'} fee)?'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -460,7 +460,9 @@ class _SlabRow extends StatelessWidget {
           child: Text(
             slab.feeAmount == 0
                 ? 'Free'
-                : '₹${slab.feeAmount.toStringAsFixed(0)}',
+                : slab.feeAmount == -1
+                    ? 'Full Amount'
+                    : '₹${slab.feeAmount.toStringAsFixed(0)}',
             style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -522,6 +524,7 @@ class _SlabDialogState extends State<_SlabDialog> {
   final _labelCtrl = TextEditingController();
   final _orderCtrl = TextEditingController();
   bool _openEnded = false;
+  bool _fullAmount = false;
   bool _saving = false;
   String? _error;
 
@@ -531,7 +534,8 @@ class _SlabDialogState extends State<_SlabDialog> {
     final e = widget.existing;
     _fromCtrl.text = _minsToHrs(e?.fromMinutes ?? 0);
     _toCtrl.text = e?.toMinutes != null ? _minsToHrs(e!.toMinutes!) : '';
-    _feeCtrl.text = e != null ? e.feeAmount.toStringAsFixed(0) : '';
+    _fullAmount = e != null && e.feeAmount == -1;
+    _feeCtrl.text = (_fullAmount || e == null) ? '' : e.feeAmount.toStringAsFixed(0);
     _labelCtrl.text = e?.label ?? '';
     _orderCtrl.text = (e?.sortOrder ?? 0).toString();
     _openEnded = e?.toMinutes == null && e != null;
@@ -555,7 +559,7 @@ class _SlabDialogState extends State<_SlabDialog> {
   Future<void> _save() async {
     final fromHrs = double.tryParse(_fromCtrl.text.trim());
     final toHrs = _openEnded ? null : double.tryParse(_toCtrl.text.trim());
-    final fee = double.tryParse(_feeCtrl.text.trim());
+    final fee = _fullAmount ? -1.0 : double.tryParse(_feeCtrl.text.trim());
     final order = int.tryParse(_orderCtrl.text.trim()) ?? 0;
 
     if (fromHrs == null || fromHrs < 0) {
@@ -566,7 +570,7 @@ class _SlabDialogState extends State<_SlabDialog> {
       setState(() => _error = '"To" must be greater than "From".');
       return;
     }
-    if (fee == null || fee < 0) {
+    if (!_fullAmount && (fee == null || fee < 0)) {
       setState(() => _error = 'Enter a valid fee (≥ 0, use 0 for free).');
       return;
     }
@@ -585,7 +589,7 @@ class _SlabDialogState extends State<_SlabDialog> {
         id: widget.existing?.id,
         fromMinutes: fromMinutes,
         toMinutes: toMinutes,
-        feeAmount: fee,
+        feeAmount: fee!,
         label: _labelCtrl.text.trim().isEmpty ? null : _labelCtrl.text.trim(),
         sortOrder: order,
       );
@@ -684,10 +688,11 @@ class _SlabDialogState extends State<_SlabDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _feeCtrl,
-                decoration: const InputDecoration(
+                enabled: !_fullAmount,
+                decoration: InputDecoration(
                   labelText: 'Fee Amount',
-                  hintText: '0 for free',
-                  border: OutlineInputBorder(),
+                  hintText: _fullAmount ? 'Full booking amount' : '0 for free',
+                  border: const OutlineInputBorder(),
                   isDense: true,
                   prefixText: '₹ ',
                 ),
@@ -696,6 +701,23 @@ class _SlabDialogState extends State<_SlabDialog> {
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
                 ],
+              ),
+              const SizedBox(height: 4),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Full Amount (no refund)',
+                    style: TextStyle(fontSize: 13)),
+                subtitle: const Text(
+                  'Charge the entire booking amount as the cancellation fee.',
+                  style: TextStyle(fontSize: 11),
+                ),
+                value: _fullAmount,
+                onChanged: (v) => setState(() {
+                  _fullAmount = v ?? false;
+                  if (_fullAmount) _feeCtrl.clear();
+                }),
+                activeColor: AppColors.primary,
+                controlAffinity: ListTileControlAffinity.leading,
               ),
               const SizedBox(height: 12),
               TextField(
