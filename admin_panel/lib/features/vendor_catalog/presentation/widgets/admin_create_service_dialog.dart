@@ -206,6 +206,15 @@ class _AdminCreateServiceDialogState extends State<AdminCreateServiceDialog> {
     final bytes = file.bytes;
     if (bytes == null) return;
 
+    if (bytes.length > 300 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Image too large. Maximum size is 300 KB.'),
+        ));
+      }
+      return;
+    }
+
     final ext = (file.extension ?? 'jpg').toLowerCase();
     final mime = const {
           'jpg': 'image/jpeg',

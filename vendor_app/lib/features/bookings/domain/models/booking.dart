@@ -15,6 +15,8 @@ class Booking {
     this.serviceName,
     this.customerName,
     this.customerPhone,
+    this.bookedForName,
+    this.bookedForPhone,
     this.discountAmount = 0.0,
     this.serviceChargeAmount = 0.0,
     this.createdAt,
@@ -35,6 +37,8 @@ class Booking {
     this.lastDispatchAttemptAt,
     this.tierTimeoutSeconds = 60,
     this.bookingSource,
+    this.serviceStartedAt,
+    this.durationMinutes,
   });
 
   final String id;
@@ -51,6 +55,8 @@ class Booking {
   final String? serviceName;
   final String? customerName;
   final String? customerPhone;
+  final String? bookedForName;
+  final String? bookedForPhone;
   final double discountAmount;
   final double serviceChargeAmount;
   final DateTime? createdAt;
@@ -75,7 +81,18 @@ class Booking {
 
   final String? bookingSource;
 
+  // Timer fields — populated for instahelp/scheduled/car_wash bookings.
+  final DateTime? serviceStartedAt;
+  final int? durationMinutes;
+
+  String? get effectiveName =>
+      (bookedForName?.isNotEmpty ?? false) ? bookedForName : customerName;
+  String? get effectivePhone =>
+      (bookedForPhone?.isNotEmpty ?? false) ? bookedForPhone : customerPhone;
+
   bool get isDodoTeam => assignmentType == 'DODO Team';
+
+  bool get isInstaHelp => bookingSource == 'instahelp';
 
   bool get isCod =>
       paymentMethod.toLowerCase() == 'cash' ||
@@ -113,6 +130,11 @@ class Booking {
 
     final customerRow = map['customers'] as Map<String, dynamic>?;
 
+    final instahelpRows = map['instahelp_bookings'] as List<dynamic>?;
+    final durationMins = (instahelpRows != null && instahelpRows.isNotEmpty)
+        ? (instahelpRows.first as Map<String, dynamic>)['duration_minutes'] as int?
+        : null;
+
     return Booking(
       id: map['id'] as String,
       bookingNumber: map['booking_number'] as String? ?? '',
@@ -130,6 +152,8 @@ class Booking {
       notes: map['notes'] as String?,
       customerName: customerRow?['full_name'] as String?,
       customerPhone: customerRow?['phone'] as String?,
+      bookedForName: map['booked_for_name'] as String?,
+      bookedForPhone: map['booked_for_phone'] as String?,
       createdAt: map['created_at'] != null
           ? DateTime.tryParse(map['created_at'] as String)
           : null,
@@ -158,6 +182,10 @@ class Booking {
           : null,
       tierTimeoutSeconds: map['tier_timeout_seconds'] as int? ?? 60,
       bookingSource: map['booking_source'] as String?,
+      serviceStartedAt: map['service_started_at'] != null
+          ? DateTime.tryParse(map['service_started_at'] as String)?.toLocal()
+          : null,
+      durationMinutes: durationMins,
     );
   }
 
@@ -170,6 +198,7 @@ class Booking {
     bool? codCashCollected,
     String? codNotCollectedReason,
     DateTime? codConfirmedAt,
+    DateTime? serviceStartedAt,
   }) {
     return Booking(
       id: id,
@@ -187,6 +216,8 @@ class Booking {
       serviceName: serviceName,
       customerName: customerName,
       customerPhone: customerPhone,
+      bookedForName: bookedForName,
+      bookedForPhone: bookedForPhone,
       createdAt: createdAt,
       rejectionReason: rejectionReason,
       rejectedAt: rejectedAt,
@@ -206,6 +237,8 @@ class Booking {
           lastDispatchAttemptAt ?? this.lastDispatchAttemptAt,
       tierTimeoutSeconds: tierTimeoutSeconds ?? this.tierTimeoutSeconds,
       bookingSource: bookingSource,
+      serviceStartedAt: serviceStartedAt ?? this.serviceStartedAt,
+      durationMinutes: durationMinutes,
     );
   }
 }

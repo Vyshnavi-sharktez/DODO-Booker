@@ -16,6 +16,8 @@ import 'reject_dialog.dart';
 import 'service_photo_sheet.dart';
 import '../../../call_bridge/services/call_bridge_service.dart';
 import '../../../call_bridge/widgets/call_bridge_dialog.dart';
+import '../../../../core/services/local_notification_service.dart';
+import 'instahelp_timer_widget.dart';
 
 class BookingCard extends ConsumerStatefulWidget {
   const BookingCard({super.key, required this.booking});
@@ -163,7 +165,26 @@ class _BookingCardState extends ConsumerState<BookingCard> {
       await ref
           .read(updateBookingStatusUseCaseProvider)
           .call(_booking.id, targetStatus);
-      _applyStatusUpdate(targetStatus);
+
+      if (targetStatus == 'in_progress') {
+        final startTime = DateTime.now();
+        if (!mounted) return;
+        setState(() => _localBooking = _booking.copyWith(
+          status: 'in_progress',
+          serviceStartedAt: startTime,
+        ));
+        ref.invalidate(vendorBookingsProvider);
+        // Schedule background alarm notification for instahelp bookings.
+        if (_booking.isInstaHelp && _booking.durationMinutes != null) {
+          LocalNotificationService.scheduleTimerAlarm(
+            bookingId: _booking.id,
+            endTime: startTime.add(Duration(minutes: _booking.durationMinutes!)),
+            bookingNumber: _booking.bookingNumber,
+          ).ignore();
+        }
+      } else {
+        _applyStatusUpdate(targetStatus);
+      }
 
       // Notifications — fire-and-forget; must not block the status update.
       if (targetStatus == 'accepted') {
@@ -775,12 +796,14 @@ class _BookingCardState extends ConsumerState<BookingCard> {
             ],
             const SizedBox(height: 12),
 
-            if (_booking.customerName != null &&
-                _booking.customerName!.isNotEmpty)
+            if (_booking.effectiveName != null &&
+                _booking.effectiveName!.isNotEmpty)
               _CustomerRow(
-                name: _booking.customerName!,
-                phone: _booking.customerPhone,
+                name: _booking.effectiveName!,
+                phone: _booking.effectivePhone,
                 status: _booking.status,
+                isBookedForOther: _booking.bookedForPhone?.isNotEmpty == true ||
+                    _booking.bookedForName?.isNotEmpty == true,
               ),
 
             if (_booking.items.isNotEmpty)
@@ -861,7 +884,7 @@ class _BookingCardState extends ConsumerState<BookingCard> {
                               bookingId: _booking.id,
                               bookingNumber: _booking.bookingNumber,
                               callerRole: 'vendor',
-                              recipientName: _booking.customerName ?? 'Customer',
+                              recipientName: _booking.effectiveName ?? 'Customer',
                               bookingStatus: _booking.status,
                             );
                           } finally {
@@ -1101,25 +1124,35 @@ class _BookingCardState extends ConsumerState<BookingCard> {
             ],
 
             // ── Actions: In Progress → Complete Service (vendor and DODO Team) ──
-            // Triggers OTP generation/notification and moves to awaiting_verification.
+            // InstaHelp/Scheduled/CarWash: show countdown timer + End Early / End Service.
+            // All other bookings: standard Complete Service button.
             if (isInProgress) ...[
               const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _busy ? null : _handleInitiateCompletion,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.success,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+              if (_booking.isInstaHelp &&
+                  _booking.serviceStartedAt != null &&
+                  _booking.durationMinutes != null)
+                InstaHelpTimerWidget(
+                  booking: _booking,
+                  onComplete: _handleInitiateCompletion,
+                  busy: _busy,
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _busy ? null : _handleInitiateCompletion,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.success,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
+                    child: _updating
+                        ? const _Spinner(color: Colors.white)
+                        : Text(_booking.isWarrantyRework ? 'Complete Rework' : 'Complete Service'),
                   ),
-                  child: _updating
-                      ? const _Spinner(color: Colors.white)
-                      : Text(_booking.isWarrantyRework ? 'Complete Rework' : 'Complete Service'),
                 ),
-              ),
             ],
 
             // ── Actions: Enter OTP (awaiting_verification — both roles) ──────
@@ -1265,11 +1298,13 @@ class _CustomerRow extends StatelessWidget {
     required this.name,
     required this.status,
     this.phone,
+    this.isBookedForOther = false,
   });
 
   final String name;
   final String? phone;
   final String status;
+  final bool isBookedForOther;
 
   static const _phoneStatuses = {
     'accepted', 'en_route', 'in_progress', 'awaiting_verification',
@@ -1279,9 +1314,13 @@ class _CustomerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final showPhone = _phoneStatuses.contains(status) &&
         (phone?.isNotEmpty ?? false);
-    final label = showPhone
-        ? 'Customer: $name  ·  $phone'
-        : 'Customer: $name';
+    final prefix = isBookedForOther ? 'Booked for' : 'Customer';
+    final formattedPhone = showPhone
+        ? (phone!.startsWith('+') ? phone : '+91$phone')
+        : null;
+    final label = formattedPhone != null
+        ? '$prefix: $name, $formattedPhone'
+        : '$prefix: $name';
     return _InfoRow(icon: Icons.person_outline_rounded, label: label);
   }
 }

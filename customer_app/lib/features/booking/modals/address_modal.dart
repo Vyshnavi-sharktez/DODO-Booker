@@ -211,15 +211,14 @@ class _AddressModalState extends ConsumerState<AddressModal> {
 
           // ── Search results ────────────────────────────────────────────
           if (_results.isNotEmpty)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 260),
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                itemCount: _results.length,
-                separatorBuilder: (_, __) =>
-                    const Divider(height: 1, indent: 56),
-                itemBuilder: (_, i) {
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              itemCount: _results.length,
+              separatorBuilder: (_, __) =>
+                  const Divider(height: 1, indent: 56),
+              itemBuilder: (_, i) {
                   final r = _results[i];
                   return ListTile(
                     leading: const Icon(Icons.location_on_outlined,
@@ -241,7 +240,6 @@ class _AddressModalState extends ConsumerState<AddressModal> {
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
                   );
                 },
-              ),
             )
           else if (!_searching && _searchCtrl.text.trim().isNotEmpty)
             Padding(

@@ -12,6 +12,7 @@ class HierarchicalFilterPanel extends StatefulWidget {
     required this.onToggle,
     this.showCounts = true,
     this.initiallyExpandedRoots,
+    this.lockedNames = const {},
   });
 
   final Map<String, VcsHierarchyNode> roots;
@@ -19,6 +20,7 @@ class HierarchicalFilterPanel extends StatefulWidget {
   final void Function(String name) onToggle;
   final bool showCounts;
   final Set<String>? initiallyExpandedRoots;
+  final Set<String> lockedNames;
 
   @override
   State<HierarchicalFilterPanel> createState() =>
@@ -35,6 +37,9 @@ class _HierarchicalFilterPanelState extends State<HierarchicalFilterPanel> {
     final n = _norm(target);
     return names.any((s) => _norm(s) == n);
   }
+
+  bool _isLocked(String name) =>
+      _containsNorm(widget.lockedNames, name);
 
   @override
   void initState() {
@@ -87,14 +92,15 @@ class _HierarchicalFilterPanelState extends State<HierarchicalFilterPanel> {
     final isExpanded = _containsNorm(_expandedRoots, rootName) || isPartial;
     final isSelected = _isRootFullySelected(rootName, node);
     final count = node.allVendorIds.length;
+    final locked = _isLocked(rootName);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: locked ? SystemMouseCursors.basic : SystemMouseCursors.click,
           child: GestureDetector(
-            onTap: () => widget.onToggle(rootName),
+            onTap: locked ? null : () => widget.onToggle(rootName),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(
@@ -105,7 +111,7 @@ class _HierarchicalFilterPanelState extends State<HierarchicalFilterPanel> {
                     child: Checkbox(
                       value: isPartial ? null : isSelected,
                       tristate: true,
-                      onChanged: (_) => widget.onToggle(rootName),
+                      onChanged: locked ? null : (_) => widget.onToggle(rootName),
                       activeColor: AppColors.primary,
                       side: const BorderSide(
                           color: AppColors.border, width: 1.5),
@@ -178,11 +184,12 @@ class _HierarchicalFilterPanelState extends State<HierarchicalFilterPanel> {
   Widget _buildSubcatTile(String subcatName, VcsHierarchyNode node) {
     final isSelected = _containsNorm(widget.selectedNames, subcatName);
     final count = node.directVendorIds.length;
+    final locked = _isLocked(subcatName);
 
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: locked ? SystemMouseCursors.basic : SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () => widget.onToggle(subcatName),
+        onTap: locked ? null : () => widget.onToggle(subcatName),
         child: Padding(
           padding: const EdgeInsets.only(left: 28, top: 4, bottom: 4),
           child: Row(
@@ -192,7 +199,7 @@ class _HierarchicalFilterPanelState extends State<HierarchicalFilterPanel> {
                 height: 16,
                 child: Checkbox(
                   value: isSelected,
-                  onChanged: (_) => widget.onToggle(subcatName),
+                  onChanged: locked ? null : (_) => widget.onToggle(subcatName),
                   activeColor: AppColors.primary,
                   side: const BorderSide(
                       color: AppColors.border, width: 1.5),

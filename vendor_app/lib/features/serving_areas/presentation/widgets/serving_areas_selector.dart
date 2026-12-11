@@ -6,17 +6,19 @@ import '../../domain/models/serving_area.dart';
 
 /// Displays the list of active serving areas with checkboxes.
 ///
-/// Selection state is owned by the caller via [selected] / [onToggle].
-/// There is no internal Save button — the parent persists on its own save.
+/// [scrollable] = true → bottom-sheet mode: search is pinned, list scrolls independently.
+/// [scrollable] = false (default) → inline mode: shrink-wraps inside a parent scroll view.
 class ServingAreasSelector extends ConsumerStatefulWidget {
   const ServingAreasSelector({
     super.key,
     required this.selected,
     required this.onToggle,
+    this.scrollable = false,
   });
 
   final Set<String> selected;
   final void Function(String id) onToggle;
+  final bool scrollable;
 
   @override
   ConsumerState<ServingAreasSelector> createState() =>
@@ -33,10 +35,111 @@ class _ServingAreasSelectorState extends ConsumerState<ServingAreasSelector> {
     super.dispose();
   }
 
+  List<ServingArea> _filtered(List<ServingArea> areas) {
+    if (_search.isEmpty) return areas;
+    final q = _search.toLowerCase();
+    return areas
+        .where((a) =>
+            a.name.toLowerCase().contains(q) ||
+            a.city.toLowerCase().contains(q))
+        .toList();
+  }
+
+  Widget _searchField() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      child: TextFormField(
+        controller: _searchController,
+        onChanged: (v) => setState(() => _search = v),
+        decoration: InputDecoration(
+          hintText: 'Search areas…',
+          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          isDense: true,
+          filled: true,
+          fillColor: AppColors.background,
+        ),
+      ),
+    );
+  }
+
+  // ── Bottom-sheet mode: search pinned, list scrolls ──────────────────────────
+
   @override
   Widget build(BuildContext context) {
     final areasAsync = ref.watch(activeServingAreasProvider);
 
+    if (widget.scrollable) {
+      return _buildScrollable(areasAsync);
+    }
+    return _buildInline(areasAsync);
+  }
+
+  Widget _buildScrollable(AsyncValue<List<ServingArea>> areasAsync) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Pinned search
+        _searchField(),
+        const Divider(height: 1, color: AppColors.border),
+        // Scrollable list
+        Expanded(
+          child: areasAsync.when(
+            loading: () => const Center(
+                child: CircularProgressIndicator(strokeWidth: 2)),
+            error: (e, _) => Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Could not load serving areas: $e',
+                style: const TextStyle(
+                    color: AppColors.error, fontSize: 13),
+              ),
+            ),
+            data: (areas) {
+              if (areas.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text(
+                    'No serving areas available yet. Please contact the admin.',
+                    style: TextStyle(
+                        fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                );
+              }
+              final filtered = _filtered(areas);
+              if (filtered.isEmpty) {
+                return const Center(
+                  child: Text(
+                    'No areas match your search.',
+                    style: TextStyle(
+                        fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                );
+              }
+              return ListView.builder(
+                padding: const EdgeInsets.only(bottom: 8),
+                itemCount: filtered.length,
+                itemBuilder: (_, i) {
+                  final area = filtered[i];
+                  return _AreaTile(
+                    area: area,
+                    checked: widget.selected.contains(area.id),
+                    onToggle: () => widget.onToggle(area.id),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Inline mode: shrink-wraps inside a parent scroll view ──────────────────
+
+  Widget _buildInline(AsyncValue<List<ServingArea>> areasAsync) {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -83,13 +186,15 @@ class _ServingAreasSelectorState extends ConsumerState<ServingAreasSelector> {
           areasAsync.when(
             loading: () => const Padding(
               padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              child: Center(
+                  child: CircularProgressIndicator(strokeWidth: 2)),
             ),
             error: (e, _) => Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
                 'Could not load serving areas: $e',
-                style: const TextStyle(color: AppColors.error, fontSize: 13),
+                style:
+                    const TextStyle(color: AppColors.error, fontSize: 13),
               ),
             ),
             data: (areas) {
@@ -104,49 +209,20 @@ class _ServingAreasSelectorState extends ConsumerState<ServingAreasSelector> {
                 );
               }
 
-              final filtered = _search.isEmpty
-                  ? areas
-                  : areas
-                      .where((a) =>
-                          a.name
-                              .toLowerCase()
-                              .contains(_search.toLowerCase()) ||
-                          a.city
-                              .toLowerCase()
-                              .contains(_search.toLowerCase()))
-                      .toList();
+              final filtered = _filtered(areas);
 
               return Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-                    child: TextFormField(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _search = v),
-                      decoration: InputDecoration(
-                        hintText: 'Search areas…',
-                        prefixIcon:
-                            const Icon(Icons.search_rounded, size: 18),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        isDense: true,
-                        filled: true,
-                        fillColor: AppColors.background,
-                      ),
-                    ),
-                  ),
+                  _searchField(),
                   ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: filtered.length,
                     itemBuilder: (_, i) {
                       final area = filtered[i];
-                      final checked = widget.selected.contains(area.id);
                       return _AreaTile(
                         area: area,
-                        checked: checked,
+                        checked: widget.selected.contains(area.id),
                         onToggle: () => widget.onToggle(area.id),
                       );
                     },

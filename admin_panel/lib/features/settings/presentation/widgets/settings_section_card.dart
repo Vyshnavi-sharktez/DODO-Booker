@@ -1,15 +1,16 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/rbac/permission_guard.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../application/providers/settings_providers.dart';
-import '../../data/settings_repository.dart';
 import '../../domain/models/settings_defaults.dart';
 
 // ── Field / Section definition types ─────────────────────────────────────────
 
-enum SettingFieldType { text, email, phone, integer, decimal, percent, toggle, dropdown }
+enum SettingFieldType { text, email, phone, integer, decimal, percent, toggle, dropdown, audioUpload }
 
 class SettingFieldDef {
   final String key;
@@ -52,7 +53,9 @@ class SettingSectionDef {
 }
 
 bool _isTextField(SettingFieldType t) =>
-    t != SettingFieldType.toggle && t != SettingFieldType.dropdown;
+    t != SettingFieldType.toggle &&
+    t != SettingFieldType.dropdown &&
+    t != SettingFieldType.audioUpload;
 
 // ── Section card ──────────────────────────────────────────────────────────────
 
@@ -70,6 +73,7 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, bool> _boolValues = {};
   final Map<String, String> _dropdownValues = {};
+  final Map<String, String> _uploadValues = {};
 
   bool _dirty = false;
   bool _saving = false;
@@ -87,6 +91,8 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
         _boolValues[field.key] = def == 'true';
       } else if (field.type == SettingFieldType.dropdown) {
         _dropdownValues[field.key] = def;
+      } else if (field.type == SettingFieldType.audioUpload) {
+        _uploadValues[field.key] = def;
       }
     }
     // Apply any already-loaded settings immediately.
@@ -143,6 +149,11 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
           _dropdownValues[field.key] = safe;
           needsSetState = true;
         }
+      } else if (field.type == SettingFieldType.audioUpload) {
+        if (_uploadValues[field.key] != val) {
+          _uploadValues[field.key] = val;
+          needsSetState = true;
+        }
       }
     }
     if (needsSetState && mounted) setState(() {});
@@ -158,6 +169,8 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
           _boolValues[field.key] = def == 'true';
         } else if (field.type == SettingFieldType.dropdown) {
           _dropdownValues[field.key] = def;
+        } else if (field.type == SettingFieldType.audioUpload) {
+          _uploadValues[field.key] = def;
         }
       }
       _dirty = true;
@@ -171,6 +184,7 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
           SettingFieldType.toggle =>
             (_boolValues[field.key] ?? false).toString(),
           SettingFieldType.dropdown => _dropdownValues[field.key] ?? '',
+          SettingFieldType.audioUpload => _uploadValues[field.key] ?? '',
           _ => _controllers[field.key]?.text.trim() ?? '',
         },
     };
@@ -399,6 +413,15 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
     return switch (field.type) {
       SettingFieldType.toggle => _buildToggle(field),
       SettingFieldType.dropdown => _buildDropdown(field),
+      SettingFieldType.audioUpload => _AudioUploadField(
+          label: field.label,
+          hint: field.hint,
+          currentUrl: _uploadValues[field.key] ?? '',
+          onUploaded: (url) => setState(() {
+            _uploadValues[field.key] = url;
+            _dirty = true;
+          }),
+        ),
       _ => _buildTextField(field),
     };
   }
@@ -546,6 +569,171 @@ class _SettingsSectionCardState extends ConsumerState<SettingsSectionCard> {
       }
     }
     return null;
+  }
+}
+
+// ── Audio upload field ────────────────────────────────────────────────────────
+
+class _AudioUploadField extends StatefulWidget {
+  const _AudioUploadField({
+    required this.label,
+    this.hint,
+    required this.currentUrl,
+    required this.onUploaded,
+  });
+
+  final String label;
+  final String? hint;
+  final String currentUrl;
+  final void Function(String url) onUploaded;
+
+  @override
+  State<_AudioUploadField> createState() => _AudioUploadFieldState();
+}
+
+class _AudioUploadFieldState extends State<_AudioUploadField> {
+  bool _uploading = false;
+  String? _error;
+
+  String get _displayName {
+    if (widget.currentUrl.isEmpty) return 'No custom sound uploaded';
+    final segments = Uri.tryParse(widget.currentUrl)?.pathSegments ?? [];
+    return segments.isNotEmpty ? segments.last : widget.currentUrl;
+  }
+
+  Future<void> _pickAndUpload() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.audio,
+      allowMultiple: false,
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final file = result.files.first;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) return;
+
+    setState(() { _uploading = true; _error = null; });
+    try {
+      final ext = (file.extension ?? 'mp3').toLowerCase();
+      final contentType = switch (ext) {
+        'mp3'  => 'audio/mpeg',
+        'wav'  => 'audio/wav',
+        'ogg'  => 'audio/ogg',
+        'm4a'  => 'audio/mp4',
+        _      => 'audio/mpeg',
+      };
+      final path = 'custom_alarm_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      await Supabase.instance.client.storage
+          .from('alarm-sounds')
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: contentType, upsert: false),
+          );
+      final url = Supabase.instance.client.storage
+          .from('alarm-sounds')
+          .getPublicUrl(path);
+      widget.onUploaded(url);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Upload failed: $e');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasFile = widget.currentUrl.isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.label,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          if (widget.hint != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              widget.hint!,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                hasFile
+                    ? Icons.audio_file_rounded
+                    : Icons.music_off_rounded,
+                size: 18,
+                color: hasFile
+                    ? AppColors.primary
+                    : AppColors.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _displayName,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: hasFile
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  maxLines: 1,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (_uploading)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                TextButton.icon(
+                  onPressed: _pickAndUpload,
+                  icon: const Icon(Icons.upload_rounded, size: 15),
+                  label: Text(hasFile ? 'Replace' : 'Upload'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    textStyle: const TextStyle(fontSize: 13),
+                  ),
+                ),
+            ],
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _error!,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.error,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

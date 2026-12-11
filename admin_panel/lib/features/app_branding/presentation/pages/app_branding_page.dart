@@ -50,7 +50,7 @@ class _AppBrandingBodyState extends ConsumerState<_AppBrandingBody> {
       widget.entries.firstWhere((e) => e.appId == appId);
 
   Future<void> _upload(String appId) async {
-    const maxBytes = 2 * 1024 * 1024; // 2 MB
+    const maxBytes = 500 * 1024; // 500 KB
 
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -66,7 +66,7 @@ class _AppBrandingBodyState extends ConsumerState<_AppBrandingBody> {
 
     if (bytes.lengthInBytes > maxBytes) {
       if (mounted) {
-        _showSnack('File too large. Maximum size is 2 MB.', isError: true);
+        _showSnack('File too large. Maximum size is 500 KB.', isError: true);
       }
       return;
     }

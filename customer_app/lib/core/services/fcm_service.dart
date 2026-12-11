@@ -8,6 +8,8 @@ class CustomerFcmService {
   static final _messaging = FirebaseMessaging.instance;
 
   static Future<void> initialize(String customerId, String phone) async {
+    if (kIsWeb) return;
+
     await _messaging.requestPermission(
       alert: true,
       sound: true,
@@ -29,6 +31,7 @@ class CustomerFcmService {
   }
 
   static Future<void> clearToken(String customerId, String phone) async {
+    if (kIsWeb) return;
     final token = await _messaging.getToken();
     if (token != null) {
       try {

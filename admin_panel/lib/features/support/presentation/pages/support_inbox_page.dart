@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -2417,7 +2418,17 @@ class _ReplyInputState extends State<_ReplyInput> {
               ),
               const SizedBox(width: 2),
               Expanded(
-                child: TextField(
+                child: Focus(
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.enter &&
+                        !HardwareKeyboard.instance.isShiftPressed) {
+                      _send();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: TextField(
                   controller: _ctrl,
                   minLines: 1,
                   maxLines: 5,
@@ -2447,6 +2458,7 @@ class _ReplyInputState extends State<_ReplyInput> {
                     ),
                   ),
                   onSubmitted: (_) => _send(),
+                ),
                 ),
               ),
               const SizedBox(width: 6),

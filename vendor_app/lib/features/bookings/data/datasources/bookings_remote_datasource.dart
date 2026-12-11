@@ -9,13 +9,14 @@ class BookingsRemoteDatasource {
 
   static const _select = '''
     id, booking_number, customer_id, vendor_id, dodo_team_id,
-    assignment_type, service_date, booking_source,
+    assignment_type, service_date, booking_source, service_started_at,
     status, subtotal, discount_amount, total_amount, service_charge_amount,
     address, notes, created_at, rejection_reason, rejected_at,
     completion_otp, otp_verified_at, payment_method,
     cod_cash_collected, cod_not_collected_reason, cod_confirmed_at,
     is_amc, amc_plan_name, amc_recurrence_interval, amc_contract_id,
     dispatch_status, current_dispatch_tier_priority, dispatch_started_at, last_dispatch_attempt_at,
+    booked_for_name, booked_for_phone,
     customers(full_name, phone),
     booking_items(
       service_id,
@@ -24,7 +25,8 @@ class BookingsRemoteDatasource {
       unit_price,
       total_price,
       catalog_nodes!booking_items_service_id_catalog_fkey(id, name)
-    )
+    ),
+    instahelp_bookings(duration_minutes)
   ''';
 
   Future<List<Map<String, dynamic>>> fetchVendorBookings(
@@ -88,6 +90,9 @@ class BookingsRemoteDatasource {
     final payload = <String, dynamic>{'status': newStatus};
     if (newStatus.toLowerCase() == 'accepted') {
       payload['dispatch_status'] = 'accepted';
+    }
+    if (newStatus.toLowerCase() == 'in_progress') {
+      payload['service_started_at'] = DateTime.now().toUtc().toIso8601String();
     }
 
     await _client

@@ -72,6 +72,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   RealtimeChannel? _slotChannel;
   bool? _liveVcsCodAllowed;
 
+  final _bookedForNameCtrl = TextEditingController();
+  final _bookedForPhoneCtrl = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -195,6 +198,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   @override
   void dispose() {
+    _bookedForNameCtrl.dispose();
+    _bookedForPhoneCtrl.dispose();
     _slotChannel?.unsubscribe();
     super.dispose();
   }
@@ -577,6 +582,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         paymentMethod: paymentMethod,
         globalAddonsTotal: ref.read(globalAddonsTotalProvider),
         serviceChargeAmount: _serviceChargeTotal,
+        bookedForName: _bookedForNameCtrl.text.trim().isEmpty
+            ? null
+            : _bookedForNameCtrl.text.trim(),
+        bookedForPhone: _bookedForPhoneCtrl.text.trim().isEmpty
+            ? null
+            : _bookedForPhoneCtrl.text.trim(),
       );
       debugPrint('[DODO][Checkout] ✓ createCartBooking returned — id=${booking.id}');
 
@@ -1336,6 +1347,62 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       ),
       const SizedBox(height: 16),
 
+      // Booking for someone else
+      _SectionCard(
+        title: 'Booking for someone else',
+        trailing: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withAlpha(20),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            'Optional',
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _bookedForNameCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: 'Name',
+                  hintText: 'Full name',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 12),
+                  isDense: true,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _bookedForPhoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  labelText: 'Phone',
+                  hintText: '10-digit number',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 12),
+                  isDense: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+
       // Loyalty Points
       _LoyaltySection(
         usePoints: _usePoints,
@@ -1466,10 +1533,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 class _SectionCard extends StatelessWidget {
   final String title;
   final Widget child;
+  final Widget? trailing;
 
   const _SectionCard({
     required this.title,
     required this.child,
+    this.trailing,
   });
 
   @override
@@ -1492,8 +1561,15 @@ class _SectionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
-              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(title,
+                    style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+              if (trailing != null) trailing!,
+            ],
+          ),
           const SizedBox(height: 12),
           child,
         ],
@@ -2846,11 +2922,70 @@ final _cancellationPoliciesProvider =
   }).toList();
 });
 
-class _CancellationPolicySection extends ConsumerWidget {
+class _CancellationPolicySection extends ConsumerStatefulWidget {
   const _CancellationPolicySection();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CancellationPolicySection> createState() =>
+      _CancellationPolicySectionState();
+}
+
+class _CancellationPolicySectionState
+    extends ConsumerState<_CancellationPolicySection>
+    with SingleTickerProviderStateMixin {
+  bool _expanded = false;
+  late final AnimationController _animCtrl;
+  late final Animation<double> _chevronTurns;
+
+  @override
+  void initState() {
+    super.initState();
+    _animCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    _chevronTurns = Tween<double>(begin: 0.0, end: 0.5).animate(
+      CurvedAnimation(parent: _animCtrl, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _animCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    setState(() => _expanded = !_expanded);
+    if (_expanded) {
+      _animCtrl.forward();
+    } else {
+      _animCtrl.reverse();
+    }
+  }
+
+  static String _durationLabel(int minutes) {
+    if (minutes <= 0) return '0 minutes';
+    if (minutes < 60) return '$minutes minute${minutes == 1 ? '' : 's'}';
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    if (m == 0) return h == 1 ? '1 hour' : '$h hours';
+    return '${h}h ${m}m';
+  }
+
+  static String _afterLabel(int fromMinutes) {
+    if (fromMinutes <= 0) return 'Immediately';
+    if (fromMinutes < 60) {
+      return 'After $fromMinutes minute${fromMinutes == 1 ? '' : 's'}';
+    }
+    final h = fromMinutes ~/ 60;
+    final m = fromMinutes % 60;
+    if (m == 0) return 'After ${h == 1 ? '1 Hour' : '$h Hours'}';
+    return 'After ${h}h ${m}m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final policiesAsync = ref.watch(_cancellationPoliciesProvider);
     return policiesAsync.when(
       loading: () => const SizedBox.shrink(),
@@ -2859,62 +2994,169 @@ class _CancellationPolicySection extends ConsumerWidget {
         final active = policies.where((p) => p.slabs.isNotEmpty).toList();
         if (active.isEmpty) return const SizedBox.shrink();
 
-        return _SectionCard(
-          title: 'Cancellation Policy',
+        final tt = Theme.of(context).textTheme;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border, width: 0.8),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withAlpha(6),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (int i = 0; i < active.length; i++) ...[
-                if (active.length > 1) ...[
-                  if (i > 0) const SizedBox(height: 12),
-                  Text(
-                    active[i].label,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.3,
+              // ── Collapsed header ─────────────────────────────────────────
+              InkWell(
+                onTap: _toggle,
+                borderRadius: BorderRadius.circular(16),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 14),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.shield_outlined,
+                          size: 18, color: AppColors.textSecondary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Cancellation Policy',
+                          style: tt.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
+                      ),
+                      RotationTransition(
+                        turns: _chevronTurns,
+                        child: const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
-                ],
-                ...active[i].slabs.map((slab) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
+                ),
+              ),
+
+              // ── Expandable content ───────────────────────────────────────
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeInOut,
+                child: _expanded
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Text(
-                              slab.rangeLabel,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                    color: AppColors.textPrimary,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                          const Divider(height: 1, color: AppColors.border),
+                          Padding(
+                            padding:
+                                const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: _buildSlabRows(active, tt),
                             ),
                           ),
-                          Text(
-                            slab.feeAmount == 0
-                                ? 'Free'
-                                : '₹${slab.feeAmount.toStringAsFixed(0)}',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(
-                                  color: slab.feeAmount == 0
-                                      ? const Color(0xFF16A34A)
-                                      : AppColors.error,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                          ),
                         ],
-                      ),
-                    )),
-              ],
+                      )
+                    : const SizedBox.shrink(),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+
+  List<Widget> _buildSlabRows(
+      List<_CancellationPolicyInfo> policies, TextTheme tt) {
+    final rows = <Widget>[];
+    for (final policy in policies) {
+      for (final slab in policy.slabs) {
+        if (rows.isNotEmpty) {
+          rows.add(const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1, color: AppColors.border),
+          ));
+        }
+        final isFree = slab.feeAmount == 0;
+        final title =
+            isFree ? 'Free Cancellation' : _afterLabel(slab.fromMinutes);
+        final subtitle = isFree
+            ? slab.toMinutes != null
+                ? 'Cancel up to ${_durationLabel(slab.toMinutes!)} before the booking starts for a full refund.'
+                : 'Free cancellation at any time before the booking starts.'
+            : 'A cancellation fee of ₹${slab.feeAmount.toStringAsFixed(0)} may apply.';
+        rows.add(_CancellationSlabRow(
+          isFree: isFree,
+          title: title,
+          subtitle: subtitle,
+          tt: tt,
+        ));
+      }
+    }
+    return rows;
+  }
+}
+
+class _CancellationSlabRow extends StatelessWidget {
+  final bool isFree;
+  final String title;
+  final String subtitle;
+  final TextTheme tt;
+
+  const _CancellationSlabRow({
+    required this.isFree,
+    required this.title,
+    required this.subtitle,
+    required this.tt,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(
+            isFree
+                ? Icons.check_circle_rounded
+                : Icons.info_rounded,
+            size: 18,
+            color: isFree
+                ? const Color(0xFF16A34A)
+                : const Color(0xFF2563EB),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: tt.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: tt.bodySmall?.copyWith(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -440,6 +440,16 @@ class _CmsMediaPickerState extends State<_CmsMediaPicker> {
     if (bytes == null) return;
 
     final ext = (file.extension ?? 'jpg').toLowerCase();
+    final isVideo = {'mp4', 'mov', 'avi', 'webm'}.contains(ext);
+    if (!isVideo && bytes.length > 500 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Image too large. Maximum size is 500 KB.'),
+        ));
+      }
+      return;
+    }
+
     final ts = DateTime.now().millisecondsSinceEpoch;
     final path = 'cms/$ts.${file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
 

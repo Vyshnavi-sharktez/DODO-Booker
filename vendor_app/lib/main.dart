@@ -33,6 +33,14 @@ Future<void> main() async {
 
   final prefs = await SharedPreferences.getInstance();
 
+  // On fresh install, SharedPreferences is empty (cleared by OS or excluded from backup).
+  // If the sentinel is missing, sign out any session that survived iCloud/Google restore.
+  const _installGuard = 'dodo_install_guard_v1';
+  if (!prefs.containsKey(_installGuard)) {
+    await Supabase.instance.client.auth.signOut();
+    await prefs.setBool(_installGuard, true);
+  }
+
   runApp(ProviderScope(
     overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
     child: const VendorApp(),

@@ -58,6 +58,8 @@ class CheckoutService {
     String paymentStatus = 'pending',
     double globalAddonsTotal = 0.0,
     double serviceChargeAmount = 0.0,
+    String? bookedForName,
+    String? bookedForPhone,
   }) async {
     assert(items.isNotEmpty, 'Cannot create a booking with an empty cart');
     debugPrint('[DODO][Checkout] createCartBooking started — ${items.length} item(s)');
@@ -421,6 +423,8 @@ class CheckoutService {
         if (pvFee > 0) 'preferred_vendor_fee_amount': pvFee,
         if (serviceCharge > 0) 'service_charge_amount': serviceCharge,
         if (isCatalogVendorBooking) 'booking_source': 'catalog_vendor',
+        if (bookedForName?.isNotEmpty ?? false) 'booked_for_name': bookedForName,
+        if (bookedForPhone?.isNotEmpty ?? false) 'booked_for_phone': bookedForPhone,
       }).eq('id', pendingVisitId);
       bookingData = Map<String, dynamic>.from(
         await _client.from('bookings').select().eq('id', pendingVisitId).single(),
@@ -463,6 +467,8 @@ class CheckoutService {
           'amc_contract_id': ?amcContractId,
           'amc_visit_number': amcVisitNumber,
         },
+        if (bookedForName?.isNotEmpty ?? false) 'booked_for_name': bookedForName,
+        if (bookedForPhone?.isNotEmpty ?? false) 'booked_for_phone': bookedForPhone,
       };
       debugPrint('[DODO][PV Assignment] INSERT preferred_vendor_id = $preferredVendorId');
       debugPrint('[DODO][PV Assignment] INSERT vendor_id = $preferredVendorId');

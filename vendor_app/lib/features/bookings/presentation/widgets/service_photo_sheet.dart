@@ -142,6 +142,14 @@ class _ServicePhotoSheetState extends ConsumerState<ServicePhotoSheet> {
         final contentType = file.mimeType ??
             (mediaType == 'video' ? 'video/mp4' : 'image/jpeg');
         final bytes = await file.readAsBytes();
+        if (mediaType != 'video' && bytes.length > 500 * 1024) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Image too large. Maximum size is 500 KB.'),
+            ));
+          }
+          continue;
+        }
         final url = await ref.read(bookingImagesDatasourceProvider).uploadAndSave(
               bookingId: widget.bookingId,
               imageType: widget.imageType,

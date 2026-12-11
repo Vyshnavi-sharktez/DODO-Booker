@@ -425,6 +425,19 @@ class SettingsPage extends ConsumerWidget {
           hint: 'Block vendors with expired subscriptions from InstaHelp assignments',
           type: SettingFieldType.toggle,
         ),
+        SettingFieldDef(
+          key: 'instahelp_timer_alarm_sound',
+          label: 'Service Timer Alarm Sound',
+          hint: 'Sound played on the vendor\'s phone when an InstaHelp/Scheduled/CarWash timer ends',
+          type: SettingFieldType.dropdown,
+          options: ['bell', 'alarm', 'chime', 'buzzer', 'custom'],
+        ),
+        SettingFieldDef(
+          key: 'instahelp_timer_alarm_sound_custom_url',
+          label: 'Custom Alarm Sound File',
+          hint: 'Upload an MP3 or WAV file — only used when "custom" is selected above',
+          type: SettingFieldType.audioUpload,
+        ),
       ],
     ),
     SettingSectionDef(

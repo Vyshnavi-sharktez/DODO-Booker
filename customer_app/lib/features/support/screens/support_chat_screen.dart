@@ -2018,7 +2018,17 @@ class _ReplyInput extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 Expanded(
-                  child: TextField(
+                  child: Focus(
+                    onKeyEvent: (_, event) {
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.enter &&
+                          !HardwareKeyboard.instance.isShiftPressed) {
+                        if (!disabled) onSend();
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: TextField(
                     controller: ctrl,
                     enabled: !disabled,
                     minLines: 1,
@@ -2059,6 +2069,7 @@ class _ReplyInput extends StatelessWidget {
                       isDense: true,
                     ),
                     onSubmitted: disabled ? null : (_) => onSend(),
+                  ),
                   ),
                 ),
                 const SizedBox(width: 4),

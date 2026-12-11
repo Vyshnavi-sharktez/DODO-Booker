@@ -1,6 +1,7 @@
 ﻿import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
@@ -102,11 +103,10 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
       _error = null;
     });
     try {
-      await ref.read(authServiceProvider).verifyOtp(widget.phone, _otp);
+      await ref.read(authServiceProvider).verifyOtp(widget.phone, _otp)
+          .timeout(const Duration(seconds: 20));
       if (!mounted) return;
-      // Persist reactive auth state so subsequent Book Now skips the flow.
       ref.read(authNotifierProvider.notifier).setAuthenticated(true);
-      // Merge Supabase cart with local cart (fire-and-forget).
       unawaited(ref.read(cartProvider.notifier).loadFromRemote());
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -292,9 +292,14 @@ class _OtpBox extends StatelessWidget {
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(1),
           ],
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: kIsWeb ? Colors.black87 : cs.onSurface,
+          ),
           decoration: InputDecoration(
             counterText: '',
+            contentPadding: EdgeInsets.zero,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),

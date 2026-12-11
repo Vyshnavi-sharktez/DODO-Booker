@@ -336,6 +336,7 @@ class _AvatarPicker extends ConsumerStatefulWidget {
 
 class _AvatarPickerState extends ConsumerState<_AvatarPicker> {
   bool _uploading = false;
+  String? _sizeError;
 
   static const _bucket = 'avatars';
   static const _pathPrefix = 'customers/';
@@ -344,13 +345,18 @@ class _AvatarPickerState extends ConsumerState<_AvatarPicker> {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: ImageSource.gallery,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 85,
+      maxWidth: 400,
+      maxHeight: 400,
+      imageQuality: 60,
     );
     if (picked == null) return;
 
     final bytes = await picked.readAsBytes();
+    if (bytes.length > 20 * 1024) {
+      if (mounted) setState(() => _sizeError = 'Image exceeds 20 KB limit');
+      return;
+    }
+    if (mounted) setState(() => _sizeError = null);
     final ext = picked.path.split('.').last.toLowerCase();
     final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
     final path =
@@ -389,7 +395,10 @@ class _AvatarPickerState extends ConsumerState<_AvatarPicker> {
   @override
   Widget build(BuildContext context) {
     final imageUrl = widget.profile.imageUrl;
-    return Stack(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+      Stack(
       alignment: Alignment.bottomRight,
       children: [
         Container(
@@ -449,6 +458,16 @@ class _AvatarPickerState extends ConsumerState<_AvatarPicker> {
           ),
         ),
       ],
+    ),
+      const SizedBox(height: 4),
+      Text(
+        _sizeError ?? 'Max 20 KB',
+        style: TextStyle(
+          fontSize: 10,
+          color: _sizeError != null ? AppColors.error : AppColors.textHint,
+        ),
+      ),
+    ],
     );
   }
 }

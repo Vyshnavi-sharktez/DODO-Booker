@@ -397,6 +397,8 @@ void _triggerAssign(Booking booking) {
                                       customerId: booking.customerId,
                                       fallbackCustomerNumber: booking.customerNumber,
                                       fallbackName: booking.customerName,
+                                      bookedForName: booking.bookedForName,
+                                      bookedForPhone: booking.bookedForPhone,
                                       onViewProfile: () {
                                         Navigator.of(context).pop();
                                         context.push(
@@ -500,6 +502,8 @@ void _triggerAssign(Booking booking) {
                             customerId: booking.customerId,
                             fallbackCustomerNumber: booking.customerNumber,
                             fallbackName: booking.customerName,
+                            bookedForName: booking.bookedForName,
+                            bookedForPhone: booking.bookedForPhone,
                             onViewProfile: () {
                               Navigator.of(context).pop();
                               context.push(
@@ -760,6 +764,8 @@ class _CustomerCard extends StatelessWidget {
   final String customerId;
   final String? fallbackCustomerNumber;
   final String? fallbackName;
+  final String? bookedForName;
+  final String? bookedForPhone;
   final VoidCallback onViewProfile;
 
   const _CustomerCard({
@@ -768,6 +774,8 @@ class _CustomerCard extends StatelessWidget {
     required this.onViewProfile,
     this.fallbackCustomerNumber,
     this.fallbackName,
+    this.bookedForName,
+    this.bookedForPhone,
   });
 
   @override
@@ -856,6 +864,39 @@ class _CustomerCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
+                    if ((bookedForName?.isNotEmpty ?? false) &&
+                        (bookedForPhone?.isNotEmpty ?? false)) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF3CD),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: const Color(0xFFFFD966), width: 1),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.swap_horiz_rounded,
+                                size: 14, color: Color(0xFF856404)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Booked for: $bookedForName  ·  $bookedForPhone',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF856404),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
                     Row(
                       children: [
                         const Icon(Icons.person_outline_rounded,

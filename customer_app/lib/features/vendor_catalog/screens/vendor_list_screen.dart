@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/search/search_scope.dart';
 import '../../../core/widgets/app_header.dart';
+import '../../../core/widgets/no_vendors_card.dart';
 import '../../../core/widgets/app_modal_dialog.dart';
 import '../../../core/widgets/location_picker_sheet.dart' show PickedLocation;
 import '../../../models/address_model.dart';
@@ -55,6 +56,9 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
 
   void _clearAll() => setState(() {
         _selectedServiceNames.clear();
+        if (_didSeedInitialCategory) {
+          _selectedServiceNames.add(widget.categoryName.trim());
+        }
         _minDiscount = null;
         _selectedPriceRange = null;
       });
@@ -102,6 +106,10 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
 
   void _toggleServiceName(
       String name, VcsHierarchicalFilterData? hierarchyData) {
+    if (_didSeedInitialCategory &&
+        _norm(name) == _norm(widget.categoryName)) {
+      return;
+    }
     setState(() {
       final normName = _norm(name);
       final hadMatch =
@@ -302,6 +310,8 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
                         setState(() => _selectedPriceRange = r),
                     filterData: filterData,
                     onClearAll: _clearAll,
+                    lockedServiceName:
+                        _didSeedInitialCategory ? widget.categoryName : null,
                   ),
                   Expanded(
                     child: vendorsAsync.when(
@@ -417,7 +427,14 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
                   Expanded(
                     child: _FilterSidebar(
                       selectedServiceNames: tempSelectedServices,
+                      lockedServiceName:
+                          _didSeedInitialCategory ? widget.categoryName : null,
                       onToggleServiceName: (n) => setModal(() {
+                        final lockedNorm = widget.categoryName.trim().toLowerCase();
+                        if (_didSeedInitialCategory &&
+                            n.trim().toLowerCase() == lockedNorm) {
+                          return;
+                        }
                         if (tempSelectedServices.contains(n)) {
                           tempSelectedServices.remove(n);
                         } else {
@@ -449,6 +466,9 @@ class _VendorListScreenState extends ConsumerState<VendorListScreen> {
                       onClearAll: () {
                         setModal(() {
                           tempSelectedServices.clear();
+                          if (_didSeedInitialCategory) {
+                            tempSelectedServices.add(widget.categoryName.trim());
+                          }
                           tempMinDiscount = null;
                           tempPriceRange = null;
                         });
@@ -828,6 +848,7 @@ class _FilterSidebar extends StatelessWidget {
     required this.filterData,
     required this.onClearAll,
     this.isModal = false,
+    this.lockedServiceName,
   });
 
   final Set<String> selectedServiceNames;
@@ -839,6 +860,7 @@ class _FilterSidebar extends StatelessWidget {
   final VcsHierarchicalFilterData? filterData;
   final VoidCallback onClearAll;
   final bool isModal;
+  final String? lockedServiceName;
 
   static const _discounts = [
     (10, '10% and above'),
@@ -849,7 +871,14 @@ class _FilterSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hierarchyRoots = filterData?.roots ?? {};
+    final allRoots = filterData?.roots ?? {};
+    final hierarchyRoots = lockedServiceName != null && lockedServiceName!.isNotEmpty
+        ? Map.fromEntries(allRoots.entries.where((e) =>
+            e.key.trim().toLowerCase() == lockedServiceName!.trim().toLowerCase()))
+        : allRoots;
+    final lockedNames = lockedServiceName != null && lockedServiceName!.isNotEmpty
+        ? {lockedServiceName!}
+        : const <String>{};
     final rawMin = filterData?.minPrice;
     final rawMax = filterData?.maxPrice;
     final hasPriceBounds = rawMin != null && rawMax != null;
@@ -910,6 +939,7 @@ class _FilterSidebar extends StatelessWidget {
             roots: hierarchyRoots,
             selectedNames: selectedServiceNames,
             onToggle: onToggleServiceName,
+            lockedNames: lockedNames,
           )
         else if (filterData == null)
           const Padding(
@@ -1308,7 +1338,7 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!hasFilters) return const _NoVendorsCard();
+    if (!hasFilters) return const NoVendorsNearbyCard();
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -1349,95 +1379,6 @@ class _EmptyState extends StatelessWidget {
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _NoVendorsCard extends StatelessWidget {
-  const _NoVendorsCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF9F2),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFEDE5D6)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: const BoxDecoration(
-                color: Color(0xFFFFEDD5),
-                shape: BoxShape.circle,
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  const Icon(
-                    Icons.storefront_rounded,
-                    size: 38,
-                    color: Color(0xFFE8A020),
-                  ),
-                  Positioned(
-                    bottom: 10,
-                    right: 10,
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFF6B6B),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.location_off_rounded,
-                        size: 13,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'No vendors nearby yet!',
-              style: GoogleFonts.inter(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1A1714),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Sorry, no vendors are currently\nserving in your selected area.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                color: const Color(0xFF8A8278),
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'We\'re expanding soon — stay tuned!',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                color: const Color(0xFFE8A020),
-                fontWeight: FontWeight.w500,
               ),
             ),
           ],

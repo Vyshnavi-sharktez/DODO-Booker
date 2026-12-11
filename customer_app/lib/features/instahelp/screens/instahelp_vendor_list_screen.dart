@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_header.dart';
+import '../../../core/widgets/no_vendors_card.dart';
 import '../../profile/utils/profile_launcher.dart';
 import '../../vendor_catalog/screens/vendor_detail_screen.dart';
 import '../models/instahelp_vendor_model.dart';
@@ -1604,7 +1605,7 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!hasFilters) return const _NoVendorsCard();
+    if (!hasFilters) return const NoVendorsNearbyCard();
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -1648,95 +1649,6 @@ class _EmptyState extends StatelessWidget {
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _NoVendorsCard extends StatelessWidget {
-  const _NoVendorsCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF9F2),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFEDE5D6)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: const BoxDecoration(
-                color: Color(0xFFFFEDD5),
-                shape: BoxShape.circle,
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  const Icon(
-                    Icons.storefront_rounded,
-                    size: 38,
-                    color: Color(0xFFE8A020),
-                  ),
-                  Positioned(
-                    bottom: 10,
-                    right: 10,
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFF6B6B),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.location_off_rounded,
-                        size: 13,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'No vendors nearby yet!',
-              style: GoogleFonts.inter(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1A1714),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Sorry, no vendors are currently\nserving in your selected area.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                color: const Color(0xFF8A8278),
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'We\'re expanding soon — stay tuned!',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                color: const Color(0xFFE8A020),
-                fontWeight: FontWeight.w500,
               ),
             ),
           ],
