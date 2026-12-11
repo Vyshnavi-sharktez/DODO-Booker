@@ -6757,11 +6757,19 @@ class _CreateServiceDialogState extends ConsumerState<_CreateServiceDialog> {
   Future<void> _pickImage() async {
     final XFile? image = await _picker.pickImage(
       source: ImageSource.gallery,
-      imageQuality: 80,
+      imageQuality: 70,
       maxWidth: 1920,
     );
     if (image == null || !mounted) return;
     final bytes = await image.readAsBytes();
+    if (bytes.length > 300 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Image too large. Maximum size is 300 KB.'),
+        ));
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         _pickedFile = image;
@@ -8011,11 +8019,19 @@ class _EditCustomServiceDialogState extends State<_EditCustomServiceDialog> {
   Future<void> _pickImage() async {
     final XFile? image = await _picker.pickImage(
       source: ImageSource.gallery,
-      imageQuality: 80,
+      imageQuality: 70,
       maxWidth: 1920,
     );
     if (image == null || !mounted) return;
     final bytes = await image.readAsBytes();
+    if (bytes.length > 300 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Image too large. Maximum size is 300 KB.'),
+        ));
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         _pickedFile = image;

@@ -723,6 +723,7 @@ class _VendorProfilePanel extends ConsumerStatefulWidget {
 
 class _VendorProfilePanelState extends ConsumerState<_VendorProfilePanel> {
   bool _uploading = false;
+  String? _sizeError;
 
   Future<void> _pickAndUpload() async {
     final vendor = ref.read(currentVendorUserProvider);
@@ -730,9 +731,18 @@ class _VendorProfilePanelState extends ConsumerState<_VendorProfilePanel> {
 
     final XFile? file = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      imageQuality: 85,
+      imageQuality: 60,
+      maxWidth: 400,
+      maxHeight: 400,
     );
     if (file == null || !mounted) return;
+
+    final bytes = await file.readAsBytes();
+    if (bytes.length > 20 * 1024) {
+      if (mounted) setState(() => _sizeError = 'Image exceeds 20 KB limit');
+      return;
+    }
+    if (mounted) setState(() => _sizeError = null);
 
     final ext = file.name.split('.').last.toLowerCase();
     if (!{'jpg', 'jpeg', 'png', 'webp'}.contains(ext)) {
@@ -754,7 +764,6 @@ class _VendorProfilePanelState extends ConsumerState<_VendorProfilePanel> {
 
     setState(() => _uploading = true);
     try {
-      final bytes = await file.readAsBytes();
       await ref.read(uploadProfilePhotoUseCaseProvider)(
         vendorId: vendor.id,
         bytes: bytes,
@@ -882,63 +891,75 @@ class _VendorProfilePanelState extends ConsumerState<_VendorProfilePanel> {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
           child: Row(
             children: [
-              Tooltip(
-                message: 'Change photo',
-                child: GestureDetector(
-                  onTap: _uploading ? null : _pickAndUpload,
-                  child: Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      CircleAvatar(
-                        radius: 28,
-                        backgroundColor: AppColors.primaryLight,
-                        backgroundImage: imageUrl != null
-                            ? NetworkImage(imageUrl)
-                            : null,
-                        child: imageUrl == null
-                            ? Text(
-                                initials,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
-                                ),
-                              )
-                            : null,
-                      ),
-                      if (_uploading)
-                        const Positioned.fill(
-                          child: CircleAvatar(
+              Column(
+                children: [
+                  Tooltip(
+                    message: 'Change photo',
+                    child: GestureDetector(
+                      onTap: _uploading ? null : _pickAndUpload,
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          CircleAvatar(
                             radius: 28,
-                            backgroundColor: Colors.black45,
-                            child: SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
+                            backgroundColor: AppColors.primaryLight,
+                            backgroundImage: imageUrl != null
+                                ? NetworkImage(imageUrl)
+                                : null,
+                            child: imageUrl == null
+                                ? Text(
+                                    initials,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          if (_uploading)
+                            const Positioned.fill(
+                              child: CircleAvatar(
+                                radius: 28,
+                                backgroundColor: Colors.black45,
+                                child: SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
                                 color: Colors.white,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color: AppColors.border, width: 1),
+                              ),
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 11,
+                                color: AppColors.textSecondary,
                               ),
                             ),
-                          ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: AppColors.border, width: 1),
-                          ),
-                          child: const Icon(
-                            Icons.camera_alt_rounded,
-                            size: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _sizeError ?? 'Max 20 KB',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: _sizeError != null ? AppColors.error : AppColors.textHint,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(width: 14),
               Expanded(

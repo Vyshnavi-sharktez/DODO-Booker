@@ -17,6 +17,7 @@ class ProfileHeader extends ConsumerStatefulWidget {
 
 class _ProfileHeaderState extends ConsumerState<ProfileHeader> {
   bool _uploading = false;
+  String? _sizeError;
 
   Future<void> _pickAndUpload() async {
     final vendor = ref.read(currentVendorUserProvider);
@@ -24,9 +25,18 @@ class _ProfileHeaderState extends ConsumerState<ProfileHeader> {
 
     final XFile? file = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      imageQuality: 85,
+      imageQuality: 60,
+      maxWidth: 400,
+      maxHeight: 400,
     );
     if (file == null || !mounted) return;
+
+    final bytes = await file.readAsBytes();
+    if (bytes.length > 20 * 1024) {
+      if (mounted) setState(() => _sizeError = 'Image exceeds 20 KB limit');
+      return;
+    }
+    if (mounted) setState(() => _sizeError = null);
 
     final ext = file.name.split('.').last.toLowerCase();
     if (!{'jpg', 'jpeg', 'png', 'webp'}.contains(ext)) {
@@ -48,7 +58,6 @@ class _ProfileHeaderState extends ConsumerState<ProfileHeader> {
 
     setState(() => _uploading = true);
     try {
-      final bytes = await file.readAsBytes();
       await ref.read(uploadProfilePhotoUseCaseProvider)(
         vendorId: vendor.id,
         bytes: bytes,
@@ -154,6 +163,14 @@ class _ProfileHeaderState extends ConsumerState<ProfileHeader> {
             'Tap photo to change',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: Colors.white60,
+                ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _sizeError ?? 'Max 20 KB',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: _sizeError != null ? Colors.redAccent : Colors.white38,
+                  fontSize: 10,
                 ),
           ),
           const SizedBox(height: 8),

@@ -1226,11 +1226,19 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
   Future<void> _pickIcon() async {
     final file = await _picker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 80,
+        imageQuality: 70,
         maxWidth: 512,
         maxHeight: 512);
     if (file == null) return;
     final bytes = await file.readAsBytes();
+    if (bytes.length > 300 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Image too large. Maximum size is 300 KB.'),
+        ));
+      }
+      return;
+    }
     if (mounted) setState(() => _pickedBytes = bytes);
   }
 

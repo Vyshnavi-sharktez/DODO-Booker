@@ -1826,6 +1826,7 @@ class _ServingAreasTabState extends ConsumerState<_ServingAreasTab> {
   Set<String> _selected = {};
   bool _initialised = false;
   bool _saving = false;
+  String _search = '';
 
   @override
   Widget build(BuildContext context) {
@@ -1844,14 +1845,19 @@ class _ServingAreasTabState extends ConsumerState<_ServingAreasTab> {
             _initialised = true;
           }
 
-          final activeAreas = allAreas.where((a) => a.isActive).toList()
+          final q = _search.toLowerCase();
+          bool matches(a) => q.isEmpty ||
+              a.name.toLowerCase().contains(q) ||
+              a.city.toLowerCase().contains(q);
+
+          final activeAreas = allAreas.where((a) => a.isActive && matches(a)).toList()
             ..sort((a, b) {
               final aAssigned = _selected.contains(a.id);
               final bAssigned = _selected.contains(b.id);
               if (aAssigned == bAssigned) return a.name.compareTo(b.name);
               return aAssigned ? -1 : 1;
             });
-          final inactiveAreas = allAreas.where((a) => !a.isActive).toList();
+          final inactiveAreas = allAreas.where((a) => !a.isActive && matches(a)).toList();
 
           final changed = _selected.length != assignedIds.length ||
               _selected.any((id) => !assignedIds.contains(id));
@@ -1907,46 +1913,78 @@ class _ServingAreasTabState extends ConsumerState<_ServingAreasTab> {
                 ),
               ),
 
+              // Search bar
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextFormField(
+                  onChanged: (v) => setState(() => _search = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search areas by name or city…',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    suffixIcon: _search.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () => setState(() => _search = ''),
+                            visualDensity: VisualDensity.compact,
+                          )
+                        : null,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    isDense: true,
+                  ),
+                ),
+              ),
+
               // Area list
               Expanded(
                 child: allAreas.isEmpty
                     ? _EmptyAreas()
-                    : ListView(
-                        children: [
-                          if (activeAreas.isNotEmpty) ...[
-                            _AreaSectionLabel(
-                                label: 'Active Areas (${activeAreas.length})'),
-                            ...activeAreas.map((area) => _AreaRow(
-                                  area: area,
-                                  isAssigned: _selected.contains(area.id),
-                                  onToggle: (v) => setState(() {
-                                    if (v) {
-                                      _selected.add(area.id);
-                                    } else {
-                                      _selected.remove(area.id);
-                                    }
-                                  }),
-                                )),
-                          ],
-                          if (inactiveAreas.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            _AreaSectionLabel(
-                                label:
-                                    'Inactive Areas (${inactiveAreas.length})'),
-                            ...inactiveAreas.map((area) => _AreaRow(
-                                  area: area,
-                                  isAssigned: _selected.contains(area.id),
-                                  onToggle: (v) => setState(() {
-                                    if (v) {
-                                      _selected.add(area.id);
-                                    } else {
-                                      _selected.remove(area.id);
-                                    }
-                                  }),
-                                )),
-                          ],
-                        ],
-                      ),
+                    : (activeAreas.isEmpty && inactiveAreas.isEmpty)
+                        ? Center(
+                            child: Text(
+                              'No areas match "$_search".',
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.textSecondary),
+                            ),
+                          )
+                        : ListView(
+                            children: [
+                              if (activeAreas.isNotEmpty) ...[
+                                _AreaSectionLabel(
+                                    label: 'Active Areas (${activeAreas.length})'),
+                                ...activeAreas.map((area) => _AreaRow(
+                                      area: area,
+                                      isAssigned: _selected.contains(area.id),
+                                      onToggle: (v) => setState(() {
+                                        if (v) {
+                                          _selected.add(area.id);
+                                        } else {
+                                          _selected.remove(area.id);
+                                        }
+                                      }),
+                                    )),
+                              ],
+                              if (inactiveAreas.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                _AreaSectionLabel(
+                                    label: 'Inactive Areas (${inactiveAreas.length})'),
+                                ...inactiveAreas.map((area) => _AreaRow(
+                                      area: area,
+                                      isAssigned: _selected.contains(area.id),
+                                      onToggle: (v) => setState(() {
+                                        if (v) {
+                                          _selected.add(area.id);
+                                        } else {
+                                          _selected.remove(area.id);
+                                        }
+                                      }),
+                                    )),
+                              ],
+                            ],
+                          ),
               ),
             ],
           );

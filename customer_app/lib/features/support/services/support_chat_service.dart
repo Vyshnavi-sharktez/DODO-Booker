@@ -19,7 +19,7 @@ String _newUuid() {
 class SupportChatService {
   static const _phoneKey = 'dodo_auth_phone';
   static const _bucket = 'support-chat-attachments';
-  static const _maxBytes = 5 * 1024 * 1024;
+  static const _maxBytes = 500 * 1024;
 
   final _client = Supabase.instance.client;
 

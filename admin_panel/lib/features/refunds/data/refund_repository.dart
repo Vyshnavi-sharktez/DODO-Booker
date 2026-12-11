@@ -434,7 +434,7 @@ class RefundRepository {
     'image/png',
     'image/webp',
   };
-  static const _maxBytes = 5 * 1024 * 1024; // 5 MB
+  static const _maxBytes = 500 * 1024; // 500 KB
 
   void _validateAttachment(Uint8List bytes, String mimeType) {
     if (!_allowedMimeTypes.contains(mimeType.toLowerCase())) {

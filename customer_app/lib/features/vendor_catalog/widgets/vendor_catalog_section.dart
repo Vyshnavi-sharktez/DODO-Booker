@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/horizontal_carousel.dart';
+import '../../../core/widgets/no_vendors_card.dart';
 import '../../../core/widgets/section_header.dart';
 import '../models/vcs_category_model.dart';
 import '../providers/vcs_providers.dart';
@@ -59,7 +60,7 @@ class _SectionBody extends ConsumerWidget {
             ),
             const SizedBox(height: 20),
             if (cats.isEmpty)
-              _NoVendorsInAreaWidget()
+              const NoVendorsNearbyCard()
             else
               HorizontalCarousel(
                 height: _kCardH + 16,
@@ -125,7 +126,7 @@ class _MobileVendorServicesSectionState
               ),
             ),
             if (cats.isEmpty)
-              _NoVendorsInAreaWidget()
+              const NoVendorsNearbyCard()
             else
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -200,96 +201,6 @@ class _MobileVendorServicesSectionState
         );
       },
       orElse: () => const SizedBox.shrink(),
-    );
-  }
-}
-
-// ── Empty state: no vendors in this area ──────────────────────────────────────
-
-class _NoVendorsInAreaWidget extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF9F2),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFEDE5D6), width: 1),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Illustration board
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFEDD5),
-                shape: BoxShape.circle,
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  const Icon(
-                    Icons.storefront_rounded,
-                    size: 38,
-                    color: Color(0xFFE8A020),
-                  ),
-                  Positioned(
-                    bottom: 10,
-                    right: 10,
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFF6B6B),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.location_off_rounded,
-                        size: 13,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'No vendors nearby yet!',
-              style: GoogleFonts.inter(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1A1714),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Sorry, no vendors are currently\nserving in your selected area.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                color: const Color(0xFF8A8278),
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'We\'re expanding soon — stay tuned!',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                color: const Color(0xFFE8A020),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

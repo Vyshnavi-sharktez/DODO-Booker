@@ -66,6 +66,8 @@ const Map<String, String> kSettingDefaults = {
 
   // InstaHelp
   'instahelp_enabled': 'true',
+  'instahelp_timer_alarm_sound': 'bell',
+  'instahelp_timer_alarm_sound_custom_url': '',
 
   // Contact Details (shown to vendors on their dashboard)
   'contact_email': '',

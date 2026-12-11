@@ -169,7 +169,7 @@ class SupportRepository {
   // ── Attachments ───────────────────────────────────────────────────────────
 
   static const _bucket = 'support-chat-attachments';
-  static const _maxBytes = 5 * 1024 * 1024; // 5 MB
+  static const _maxBytes = 500 * 1024; // 500 KB
 
   Future<String> uploadAttachment({
     required String conversationId,

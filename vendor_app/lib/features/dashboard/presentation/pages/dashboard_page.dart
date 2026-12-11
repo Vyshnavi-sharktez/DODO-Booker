@@ -1509,16 +1509,14 @@ class _ServingAreasSheetState extends ConsumerState<_ServingAreasSheet> {
             ),
           ),
           const Divider(height: 1),
-          // List
+          // List — search pinned, areas scroll
           Expanded(
             child: _selected == null
                 ? const Center(child: CircularProgressIndicator())
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: ServingAreasSelector(
-                      selected: _selected!,
-                      onToggle: _toggle,
-                    ),
+                : ServingAreasSelector(
+                    selected: _selected!,
+                    onToggle: _toggle,
+                    scrollable: true,
                   ),
           ),
           // Save button

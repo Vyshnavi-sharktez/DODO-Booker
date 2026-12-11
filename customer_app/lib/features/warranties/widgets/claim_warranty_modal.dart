@@ -120,6 +120,14 @@ class _ClaimWarrantyModalState extends ConsumerState<ClaimWarrantyModal> {
       final client = Supabase.instance.client;
       for (final file in pickedFiles) {
         final bytes = await file.readAsBytes();
+        if (bytes.length > 500 * 1024) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Image too large. Maximum size is 500 KB.'),
+            ));
+          }
+          continue;
+        }
         final fileName = '${DateTime.now().millisecondsSinceEpoch}_${_photos.length}.jpg';
         final path = '${widget.booking.id}/warranty_claim_evidence/$fileName';
         await client.storage.from('booking-photos').uploadBinary(

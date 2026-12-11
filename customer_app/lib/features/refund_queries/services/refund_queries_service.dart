@@ -368,7 +368,7 @@ class RefundQueriesService {
     'image/png',
     'image/webp',
   };
-  static const int maxBytes = 5 * 1024 * 1024; // 5 MB (public for pre-validation)
+  static const int maxBytes = 500 * 1024; // 500 KB (public for pre-validation)
   static const _maxBytes = maxBytes;
 
   Future<String> uploadMessageAttachment({

@@ -31,6 +31,15 @@ void main() async {
     anonKey: SupabaseConfig.supabaseAnonKey,
   );
 
+  // On fresh install, SharedPreferences is empty (cleared by OS or excluded from backup).
+  // If the sentinel is missing, sign out any session that survived iCloud/Google restore.
+  const _installGuard = 'dodo_install_guard_v1';
+  if (!prefs.containsKey(_installGuard)) {
+    await Supabase.instance.client.auth.signOut();
+    await prefs.remove('dodo_auth_phone');
+    await prefs.setBool(_installGuard, true);
+  }
+
   // Check Supabase session first (restored by initialize), then SharedPreferences fallback
   final isLoggedIn = Supabase.instance.client.auth.currentSession != null ||
       prefs.getString('dodo_auth_phone') != null;

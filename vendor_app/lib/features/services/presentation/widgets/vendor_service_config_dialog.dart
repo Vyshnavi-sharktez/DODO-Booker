@@ -3648,6 +3648,15 @@ class _ImageUploadFieldState extends State<_ImageUploadField> {
     final bytes = file.bytes;
     if (bytes == null) return;
 
+    if (bytes.length > 300 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Image too large. Maximum size is 300 KB.'),
+        ));
+      }
+      return;
+    }
+
     final ext = (file.extension ?? 'jpg').toLowerCase();
     final ts = DateTime.now().millisecondsSinceEpoch;
     final path =

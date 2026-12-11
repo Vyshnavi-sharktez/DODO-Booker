@@ -61,6 +61,8 @@ class Booking {
   final String? customerName;
   final String? customerPhone;
   final String? customerNumber;
+  final String? bookedForName;
+  final String? bookedForPhone;
   final String vendorId;
   final String vendorName;
   final String? vendorNumber;
@@ -127,6 +129,8 @@ class Booking {
     this.customerName,
     this.customerPhone,
     this.customerNumber,
+    this.bookedForName,
+    this.bookedForPhone,
     required this.vendorId,
     this.vendorName = '',
     this.vendorNumber,
@@ -291,6 +295,8 @@ class Booking {
       customerName: customerData?['full_name'] as String?,
       customerPhone: customerData?['phone'] as String?,
       customerNumber: customerData?['customer_number'] as String?,
+      bookedForName: map['booked_for_name'] as String?,
+      bookedForPhone: map['booked_for_phone'] as String?,
       vendorId: vendorId,
       vendorName: vendorName,
       vendorNumber: vendorNumber,

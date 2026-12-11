@@ -128,12 +128,23 @@ class _AddressAddModalState extends ConsumerState<AddressAddModal> {
   void _selectRecent(PickedLocation loc) => _goToMap(loc.lat, loc.lng);
 
   void _goToMap(double lat, double lng) {
-    setState(() {
-      _step = _AddStep.map;
-      _mapCenter = LatLng(lat, lng);
-      _fetchingGps = false;
-    });
-    _doReverseGeocode(lat, lng);
+    setState(() => _fetchingGps = false);
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    if (isMobile) {
+      Navigator.of(context)
+          .push<AddressModel>(MaterialPageRoute(
+            builder: (_) => _MapConfirmPage(initialCenter: LatLng(lat, lng)),
+          ))
+          .then((result) {
+        if (result != null && mounted) Navigator.of(context).pop(result);
+      });
+    } else {
+      setState(() {
+        _step = _AddStep.map;
+        _mapCenter = LatLng(lat, lng);
+      });
+      _doReverseGeocode(lat, lng);
+    }
   }
 
   // ── Step 2 actions ────────────────────────────────────────────────────────
@@ -213,11 +224,21 @@ class _AddressAddModalState extends ConsumerState<AddressAddModal> {
         }
       },
       child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
+        insetPadding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 32,
+          bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+              ? MediaQuery.viewInsetsOf(context).bottom + 8
+              : 32,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: BoxConstraints(
+            maxWidth: 480,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+          ),
           child: AnimatedSize(
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeInOut,
@@ -237,10 +258,11 @@ class _AddressAddModalState extends ConsumerState<AddressAddModal> {
     final recent = ref.watch(selectedLocationProvider);
     final showRecents = recent != null && _results.isEmpty;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         // Header
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
@@ -383,35 +405,33 @@ class _AddressAddModalState extends ConsumerState<AddressAddModal> {
 
         // Search results
         if (_results.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 240),
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              itemCount: _results.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, indent: 56),
-              itemBuilder: (_, i) {
-                final r = _results[i];
-                return ListTile(
-                  leading: const Icon(Icons.location_on_outlined,
-                      size: 20, color: AppColors.textSecondary),
-                  title: Text(r.shortLabel,
-                      style: GoogleFonts.inter(
-                          fontSize: 13, fontWeight: FontWeight.w600)),
-                  subtitle: Text(
-                    r.displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            itemCount: _results.length,
+            separatorBuilder: (_, _) =>
+                const Divider(height: 1, indent: 56),
+            itemBuilder: (_, i) {
+              final r = _results[i];
+              return ListTile(
+                leading: const Icon(Icons.location_on_outlined,
+                    size: 20, color: AppColors.textSecondary),
+                title: Text(r.shortLabel,
                     style: GoogleFonts.inter(
-                        fontSize: 12, color: AppColors.textSecondary),
-                  ),
-                  onTap: () => _selectResult(r),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                );
-              },
-            ),
+                        fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  r.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                      fontSize: 12, color: AppColors.textSecondary),
+                ),
+                onTap: () => _selectResult(r),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              );
+            },
           )
         else if (!_searching && _searchCtrl.text.trim().isNotEmpty) ...[
           Padding(
@@ -425,6 +445,7 @@ class _AddressAddModalState extends ConsumerState<AddressAddModal> {
         ] else
           const SizedBox(height: 8),
       ],
+      ),
     );
   }
 
@@ -670,6 +691,259 @@ class _AddressAddModalState extends ConsumerState<AddressAddModal> {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ── Full-page map confirm (mobile only) ───────────────────────────────────────
+
+class _MapConfirmPage extends ConsumerStatefulWidget {
+  final LatLng initialCenter;
+  const _MapConfirmPage({required this.initialCenter});
+
+  @override
+  ConsumerState<_MapConfirmPage> createState() => _MapConfirmPageState();
+}
+
+class _MapConfirmPageState extends ConsumerState<_MapConfirmPage> {
+  final MapController _mapCtrl = MapController();
+  late LatLng _mapCenter;
+  double _mapZoom = 15.0;
+  NominatimAddress? _geocoded;
+  bool _reverseLoading = false;
+  Timer? _reverseDebounce;
+
+  final _houseCtrl = TextEditingController();
+  final _landmarkCtrl = TextEditingController();
+  String _label = 'Home';
+  bool _saving = false;
+  String? _saveError;
+
+  static const _types = ['Home', 'Office', 'Other'];
+
+  @override
+  void initState() {
+    super.initState();
+    _mapCenter = widget.initialCenter;
+    _doReverseGeocode(_mapCenter.latitude, _mapCenter.longitude);
+  }
+
+  @override
+  void dispose() {
+    _reverseDebounce?.cancel();
+    _houseCtrl.dispose();
+    _landmarkCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _doReverseGeocode(double lat, double lng) async {
+    setState(() {
+      _reverseLoading = true;
+      _geocoded = null;
+    });
+    try {
+      final addr = await NominatimService().reverseGeocode(lat, lng);
+      if (mounted) setState(() { _geocoded = addr; _reverseLoading = false; });
+    } catch (_) {
+      if (mounted) setState(() => _reverseLoading = false);
+    }
+  }
+
+  void _onMapPositionChanged(MapCamera cam, bool hasGesture) {
+    if (!hasGesture) return;
+    setState(() { _mapCenter = cam.center; _mapZoom = cam.zoom; });
+    _reverseDebounce?.cancel();
+    _reverseDebounce = Timer(const Duration(milliseconds: 800), () {
+      _doReverseGeocode(cam.center.latitude, cam.center.longitude);
+    });
+  }
+
+  Future<void> _save() async {
+    final house = _houseCtrl.text.trim();
+    if (house.isEmpty) {
+      setState(() => _saveError = 'Enter your house / flat number.');
+      return;
+    }
+    setState(() { _saving = true; _saveError = null; });
+    try {
+      final landmark = _landmarkCtrl.text.trim();
+      final saved = await ref.read(addressNotifierProvider.notifier).create(
+        addressType: _label,
+        addressLine1: house,
+        addressLine2: landmark.isEmpty ? null : landmark,
+        city: _geocoded?.city ?? '',
+        province: _geocoded?.state ?? '',
+        pincode: _geocoded?.pincode ?? '',
+        latitude: _mapCenter.latitude,
+        longitude: _mapCenter.longitude,
+      );
+      if (mounted) Navigator.of(context).pop(saved);
+    } catch (e) {
+      if (mounted) setState(() { _saving = false; _saveError = e.toString().replaceFirst('Exception: ', ''); });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final geocodedLabel = _reverseLoading
+        ? 'Detecting location…'
+        : (_geocoded?.formattedLabel ?? 'Unknown location');
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: const BackButton(),
+        title: Text('Confirm Location',
+            style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700)),
+        elevation: 0,
+      ),
+      resizeToAvoidBottomInset: true,
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Map
+            SizedBox(
+              height: 240,
+              child: Stack(
+                children: [
+                  FlutterMap(
+                    mapController: _mapCtrl,
+                    options: MapOptions(
+                      initialCenter: _mapCenter,
+                      initialZoom: _mapZoom,
+                      onPositionChanged: _onMapPositionChanged,
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'com.dodo.customer_app',
+                      ),
+                    ],
+                  ),
+                  IgnorePointer(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          Icon(Icons.location_pin, size: 44, color: AppColors.primary),
+                          SizedBox(height: 22),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 8, left: 8, right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: cs.surface.withAlpha(230),
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 4, offset: Offset(0, 2))],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_reverseLoading)
+                            const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5))
+                          else
+                            const Icon(Icons.place_rounded, size: 14, color: AppColors.primary),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(geocodedLabel,
+                              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w500),
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Form
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: _types.map((type) {
+                      final selected = _label == type;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(type),
+                          selected: selected,
+                          onSelected: (_) => setState(() => _label = type),
+                          selectedColor: cs.primary.withAlpha(25),
+                          labelStyle: TextStyle(
+                            color: selected ? cs.primary : cs.onSurfaceVariant,
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                            fontSize: 13,
+                          ),
+                          side: BorderSide(
+                            color: selected ? cs.primary : cs.outline.withAlpha(80),
+                            width: selected ? 1.5 : 1,
+                          ),
+                          backgroundColor: cs.surface,
+                          showCheckmark: false,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _houseCtrl,
+                    onChanged: (_) { if (_saveError != null) setState(() => _saveError = null); },
+                    style: GoogleFonts.inter(fontSize: 14),
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'House / Flat No., Floor',
+                      hintText: 'e.g. 204, Sunrise Apartments',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: cs.outline.withAlpha(80))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: cs.primary, width: 1.5)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _landmarkCtrl,
+                    style: GoogleFonts.inter(fontSize: 14),
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText: 'Landmark (Optional)',
+                      hintText: 'e.g. Near City Mall',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: cs.outline.withAlpha(80))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: cs.primary, width: 1.5)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      isDense: true,
+                    ),
+                  ),
+                  if (_saveError != null) ...[
+                    const SizedBox(height: 6),
+                    Text(_saveError!, style: const TextStyle(fontSize: 12, color: AppColors.error)),
+                  ],
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    child: _saving
+                        ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                        : Text('Save Address', style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                  SizedBox(height: MediaQuery.of(context).padding.bottom + 24),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
