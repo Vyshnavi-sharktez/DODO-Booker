@@ -96,14 +96,25 @@ class BookingCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 3),
-                          ...booking.items.take(2).map(
-                                (item) => Text(
-                                  item.serviceName,
-                                  style: tt.labelSmall?.copyWith(
-                                      color: AppColors.textSecondary),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                          ...booking.items.take(2).expand(
+                                (item) => [
+                                  Text(
+                                    item.serviceName,
+                                    style: tt.labelSmall?.copyWith(
+                                        color: AppColors.textSecondary),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (item.attributeLabel != null)
+                                    Text(
+                                      'For: ${item.attributeLabel}',
+                                      style: tt.labelSmall?.copyWith(
+                                          color: AppColors.textHint,
+                                          fontSize: 10),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                ],
                               ),
                           if (booking.items.length > 2)
                             Text(

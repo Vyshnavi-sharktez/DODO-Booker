@@ -150,6 +150,7 @@ class VendorServiceRequest {
   bool get isVcsAmcPlanEdit   => requestType == 'vcs_amc_plan_edit';
   bool get isVcsAmcPlanDelete => requestType == 'vcs_amc_plan_delete';
   bool get isVcsAmcPlan       => isVcsAmcPlanNew || isVcsAmcPlanEdit || isVcsAmcPlanDelete;
+  bool get isAttrPriceChange  => requestType == 'attr_price_change';
 
   String get statusLabel => switch (status) {
         'needs_catalog' => 'Needs Catalog',
@@ -187,6 +188,7 @@ class VendorServiceRequest {
         'vcs_amc_plan_new'    => 'AMC Plan Proposal',
         'vcs_amc_plan_edit'   => 'AMC Plan Edit',
         'vcs_amc_plan_delete' => 'AMC Plan Delete',
+        'attr_price_change'   => 'Variant Price Change',
         _ => isPendingDeletion ? 'Deletion Request' : 'New Service',
       };
 

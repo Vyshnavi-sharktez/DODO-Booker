@@ -23,6 +23,7 @@ import '../../service/widgets/faq_section.dart';
 import '../../service/widgets/service_addon_section.dart';
 import '../../home/services/home_providers.dart';
 import '../../vendor_catalog/providers/vcs_providers.dart';
+import '../../wishlist/widgets/heart_button.dart';
 import '../models/vendor_custom_service_model.dart';
 
 typedef _VcsAvailKey = ({String serviceId, String? vendorId, double? lat, double? lng});
@@ -380,21 +381,28 @@ class _VendorCustomServiceScreenState
                         ),
                       ),
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: GestureDetector(
-                            onTap: () => Navigator.of(context).maybePop(),
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceVariant,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.close_rounded,
-                                  size: 18, color: _kInk),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            HeartButton(
+                              serviceId: service.id,
+                              vcsService: service,
                             ),
-                          ),
+                            const SizedBox(width: 4),
+                            GestureDetector(
+                              onTap: () => Navigator.of(context).maybePop(),
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceVariant,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.close_rounded,
+                                    size: 18, color: _kInk),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -407,7 +415,7 @@ class _VendorCustomServiceScreenState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (service.imageUrl?.isNotEmpty == true)
-                          _SheetHero(imageUrl: service.imageUrl!),
+                          _SheetHero(imageUrl: service.imageUrl!, service: service),
                         _ServiceContentBlock(service: service, fromPrice: fromPrice),
                         if (attrEntries.isNotEmpty)
                           _AttributeVariantSection(
@@ -529,7 +537,7 @@ class _VendorCustomServiceScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (service.imageUrl?.isNotEmpty == true)
-                  _MobileHero(imageUrl: service.imageUrl!),
+                  _MobileHero(imageUrl: service.imageUrl!, service: service),
                 _ServiceContentBlock(service: service, fromPrice: fromPrice),
                 if (attrEntries.isNotEmpty)
                   _AttributeVariantSection(
@@ -930,6 +938,14 @@ class _WebScaffold extends ConsumerWidget {
                           ),
                           footer,
                         ],
+                      ),
+                    ),
+                    Positioned(
+                      top: 4,
+                      right: 54,
+                      child: HeartButton(
+                        serviceId: service.id,
+                        vcsService: service,
                       ),
                     ),
                     Positioned(
@@ -1371,8 +1387,9 @@ class _ServiceContentBlock extends StatelessWidget {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class _SheetHero extends StatelessWidget {
-  const _SheetHero({required this.imageUrl});
+  const _SheetHero({required this.imageUrl, required this.service});
   final String imageUrl;
+  final VendorCustomServiceModel service;
 
   @override
   Widget build(BuildContext context) {
@@ -1411,12 +1428,13 @@ class _SheetHero extends StatelessWidget {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Mobile hero — 260px image (full-screen non-sheet mode)
-// Mirrors CatalogNodeScreen._MobileHero (simplified: no heart button)
+// Mirrors CatalogNodeScreen._MobileHero
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class _MobileHero extends StatelessWidget {
-  const _MobileHero({required this.imageUrl});
+  const _MobileHero({required this.imageUrl, required this.service});
   final String imageUrl;
+  final VendorCustomServiceModel service;
 
   @override
   Widget build(BuildContext context) {

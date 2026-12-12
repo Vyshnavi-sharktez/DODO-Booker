@@ -33,6 +33,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   bool _loading = false;
   List<CatalogNodeModel> _results = [];
   List<VendorCustomServiceModel> _customResults = [];
+  List<Map<String, dynamic>> _vcsCategoryResults = [];
   String _lastQuery = '';
 
   static bool get _ready =>
@@ -74,6 +75,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       setState(() {
         _results = [];
         _customResults = [];
+        _vcsCategoryResults = [];
         _loading = false;
       });
       return;
@@ -111,6 +113,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           lng: location?.lng,
           radiusKm: location?.radiusKm,
         ),
+        db
+            .from('vcs_global_categories')
+            .select('id, name, icon_url')
+            .ilike('name', '%$query%')
+            .order('name')
+            .limit(10),
       ]);
       if (!mounted) return;
       setState(() {
@@ -118,6 +126,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             .map((e) => CatalogNodeModel.fromMap(e as Map<String, dynamic>))
             .toList();
         _customResults = results[1] as List<VendorCustomServiceModel>;
+        _vcsCategoryResults =
+            List<Map<String, dynamic>>.from(results[2] as List);
         _loading = false;
       });
     } catch (_) {
@@ -130,7 +140,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final tt = Theme.of(context).textTheme;
     final query = _controller.text.trim();
     final hasQuery = query.length >= 2;
-    final hasResults = _results.isNotEmpty || _customResults.isNotEmpty;
+    final hasResults = _results.isNotEmpty ||
+        _customResults.isNotEmpty ||
+        _vcsCategoryResults.isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -229,9 +241,34 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ),
         ],
 
+        // ── VCS global category results ──────────────────────────────────────
+        if (_vcsCategoryResults.isNotEmpty) ...[
+          if (_results.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: Color(0xFFECE7DE)),
+            const SizedBox(height: 14),
+          ],
+          Text(
+            'Vendor Services Categories',
+            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          ..._vcsCategoryResults.map(
+            (cat) => _VcsCategoryResult(
+              name: cat['name'] as String,
+              iconUrl: cat['icon_url'] as String?,
+              onTap: () => context.push(
+                AppRoutes.vcVendorList
+                    .replaceFirst(':categoryId', cat['id'] as String),
+                extra: cat['name'] as String,
+              ),
+            ),
+          ),
+        ],
+
         // ── Vendor Specific Catalog results (always after DODO) ─────────────
         if (_customResults.isNotEmpty) ...[
-          if (_results.isNotEmpty) ...[
+          if (_results.isNotEmpty || _vcsCategoryResults.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Divider(height: 1, color: Color(0xFFECE7DE)),
             const SizedBox(height: 14),
@@ -318,6 +355,66 @@ class _CustomServiceResult extends StatelessWidget {
           fontSize: 13,
         ),
       ),
+      onTap: onTap,
+    );
+  }
+}
+
+// ── VCS global category result row ───────────────────────────────────────────
+
+class _VcsCategoryResult extends StatelessWidget {
+  final String name;
+  final String? iconUrl;
+  final VoidCallback onTap;
+
+  const _VcsCategoryResult({
+    required this.name,
+    required this.iconUrl,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: AppColors.primaryLight,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: iconUrl != null
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(
+                  iconUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(
+                    Icons.category_rounded,
+                    size: 20,
+                    color: AppColors.primary,
+                  ),
+                ),
+              )
+            : const Icon(
+                Icons.category_rounded,
+                size: 20,
+                color: AppColors.primary,
+              ),
+      ),
+      title: Text(
+        name,
+        style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: const Text(
+        'Browse vendors',
+        style: TextStyle(fontSize: 12),
+      ),
+      trailing:
+          const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textHint),
       onTap: onTap,
     );
   }

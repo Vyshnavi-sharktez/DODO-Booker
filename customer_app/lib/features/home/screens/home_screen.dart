@@ -238,6 +238,15 @@ class _MobileHomeGreetingState extends ConsumerState<_MobileHomeGreeting> {
           permission != LocationPermission.always) {
         return;
       }
+      // Use last known position instantly so the catalog loads without waiting
+      // for a fresh GPS fix. Then fetch a fresh position in the background and
+      // update the label once it arrives.
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null && mounted && ref.read(selectedLocationProvider) == null) {
+        ref.read(selectedLocationProvider.notifier).setLocation(
+              PickedLocation(lat: last.latitude, lng: last.longitude, label: 'My Location'),
+            );
+      }
       final pos = await Geolocator.getCurrentPosition(
         locationSettings:
             const LocationSettings(accuracy: LocationAccuracy.medium),
@@ -249,12 +258,9 @@ class _MobileHomeGreetingState extends ConsumerState<_MobileHomeGreeting> {
         label = addr.formattedLabel ?? 'My Location';
       } catch (_) {}
       if (!mounted) return;
-      if (ref.read(selectedLocationProvider) == null) {
-        await ref.read(selectedLocationProvider.notifier).setLocation(
-              PickedLocation(
-                  lat: pos.latitude, lng: pos.longitude, label: label),
-            );
-      }
+      ref.read(selectedLocationProvider.notifier).setLocation(
+            PickedLocation(lat: pos.latitude, lng: pos.longitude, label: label),
+          );
     } catch (_) {}
   }
 
@@ -485,9 +491,15 @@ class _AutoLocationDetectorState extends ConsumerState<_AutoLocationDetector> {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) return;
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null && mounted && ref.read(selectedLocationProvider) == null) {
+        ref.read(selectedLocationProvider.notifier).setLocation(
+              PickedLocation(lat: last.latitude, lng: last.longitude, label: 'My Location'),
+            );
+      }
       final pos = await Geolocator.getCurrentPosition(
         locationSettings:
-            const LocationSettings(accuracy: LocationAccuracy.high),
+            const LocationSettings(accuracy: LocationAccuracy.medium),
       ).timeout(const Duration(seconds: 10));
       String label = 'My Location';
       try {
@@ -495,8 +507,8 @@ class _AutoLocationDetectorState extends ConsumerState<_AutoLocationDetector> {
             await NominatimService().reverseGeocode(pos.latitude, pos.longitude);
         label = addr.formattedLabel ?? 'My Location';
       } catch (_) {}
-      if (mounted && ref.read(selectedLocationProvider) == null) {
-        await ref.read(selectedLocationProvider.notifier).setLocation(
+      if (mounted) {
+        ref.read(selectedLocationProvider.notifier).setLocation(
               PickedLocation(lat: pos.latitude, lng: pos.longitude, label: label),
             );
       }

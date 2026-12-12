@@ -33,7 +33,7 @@ final rootCatalogNodesProvider =
   }
   final coveredIds = ref.watch(coveredCatalogNodeIdsProvider).valueOrNull;
   await for (final nodes in ref.read(catalogServiceProvider).watchRootNodes()) {
-    if (coveredIds == null) {
+    if (coveredIds == null || coveredIds.isEmpty) {
       yield nodes;
     } else {
       yield nodes.where((n) => coveredIds.contains(n.id)).toList();
@@ -61,7 +61,7 @@ final catalogNodeChildrenProvider =
   final coveredIds = ref.watch(coveredCatalogNodeIdsProvider).valueOrNull;
   await for (final nodes
       in ref.read(catalogServiceProvider).watchChildren(parentId)) {
-    if (coveredIds == null) {
+    if (coveredIds == null || coveredIds.isEmpty) {
       yield nodes;
     } else {
       yield nodes.where((n) => coveredIds.contains(n.id)).toList();

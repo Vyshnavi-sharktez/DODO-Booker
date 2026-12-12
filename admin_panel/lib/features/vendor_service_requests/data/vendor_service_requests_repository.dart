@@ -101,6 +101,12 @@ class VendorServiceRequestsRepository {
     });
   }
 
+  Future<void> acceptAttrPriceChange(String id) async {
+    await _supabase.rpc('admin_accept_attr_price_change', params: {
+      'p_request_id': id,
+    });
+  }
+
   Future<void> rejectVcsAmcPlan(String id, {required String reason}) async {
     await _supabase.rpc('admin_reject_vcs_amc_plan', params: {
       'p_request_id': id,

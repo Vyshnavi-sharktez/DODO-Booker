@@ -133,6 +133,8 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
   // Attributes state
   bool _attrsLoading = true;
   List<_Attr> _attrs = [];
+  Map<String, double> _pendingAttrPrices = {};
+  bool _attrPriceSubmitting = false;
 
   // â”€â”€ Catalog module configs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   bool _configsLoading = true;
@@ -593,12 +595,28 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
             .toList();
       }
 
+      // Load pending per-variant price change requests.
+      final pendingReqs = await _db
+          .from('vendor_service_requests')
+          .select('request_data')
+          .eq('parent_request_id', widget.serviceId)
+          .eq('request_type', 'attr_price_change')
+          .eq('status', 'pending');
+      final pendingPrices = <String, double>{};
+      for (final row in (pendingReqs as List)) {
+        final rd = row['request_data'] as Map?;
+        final optId = rd?['option_id'] as String?;
+        final np = (rd?['new_price'] as num?)?.toDouble();
+        if (optId != null && np != null) pendingPrices[optId] = np;
+      }
+
       if (!mounted) return;
       setState(() {
         _attrs = (data as List)
             .map((e) => _Attr.fromMap(e as Map<String, dynamic>))
             .toList();
         if (newLiveAttrs != null) _liveAttrs = newLiveAttrs;
+        _pendingAttrPrices = pendingPrices;
         _attrsLoading = false;
       });
     } catch (_) {
@@ -689,6 +707,77 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
         .eq('id', target.id)
         .eq('custom_service_id', proposalId);
     await _loadAttrs();
+  }
+
+  Future<void> _requestAttrPriceChange(_Attr attr) async {
+    if (attr.options.isEmpty) return;
+    final option = attr.options.first;
+    final ctrl = TextEditingController(
+      text: option.priceAdjustment > 0
+          ? option.priceAdjustment.toStringAsFixed(0)
+          : '',
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Request Price Change'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: const TextInputType.numberWithOptions(decimal: false),
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: 'New price for "${attr.name}"',
+            prefixText: '₹ ',
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final newPrice = double.tryParse(ctrl.text.trim());
+    if (newPrice == null || newPrice <= 0) return;
+
+    setState(() => _attrPriceSubmitting = true);
+    try {
+      final vendorId =
+          _vendorId ?? Supabase.instance.client.auth.currentUser?.id;
+      await _db.from('vendor_service_requests').insert({
+        'vendor_id': vendorId,
+        'service_name': widget.serviceName,
+        'request_type': 'attr_price_change',
+        'parent_request_id': widget.serviceId,
+        'price': option.priceAdjustment,
+        'request_data': {
+          'option_id': option.id,
+          'option_name': option.optionName,
+          'new_price': newPrice,
+        },
+      });
+      await _loadAttrs();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error submitting request: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _attrPriceSubmitting = false);
+    }
   }
 
   // ── Pending configs (config_change requests) ──────────────────────────────
@@ -1938,11 +2027,24 @@ class _VendorServiceConfigDialogState extends State<VendorServiceConfigDialog>
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                   itemCount: _attrs.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) => _AttributeRow(
-                    attr: _attrs[i],
-                    onEdit: () => _openEditAttr(_attrs[i]),
-                    onDelete: () => _confirmDeleteAttr(_attrs[i]),
-                  ),
+                  itemBuilder: (_, i) {
+                    final optId = _attrs[i].options.isNotEmpty
+                        ? _attrs[i].options.first.id
+                        : null;
+                    final pendingPrice =
+                        optId != null ? _pendingAttrPrices[optId] : null;
+                    return _AttributeRow(
+                      attr: _attrs[i],
+                      onEdit: () => _openEditAttr(_attrs[i]),
+                      onDelete: () => _confirmDeleteAttr(_attrs[i]),
+                      pendingPrice: pendingPrice,
+                      onRequestPriceChange: (pendingPrice != null ||
+                              _attrPriceSubmitting ||
+                              optId == null)
+                          ? null
+                          : () => _requestAttrPriceChange(_attrs[i]),
+                    );
+                  },
                 ),
         ),
       ],
@@ -3807,10 +3909,14 @@ class _AttributeRow extends StatelessWidget {
     required this.attr,
     required this.onEdit,
     required this.onDelete,
+    this.pendingPrice,
+    this.onRequestPriceChange,
   });
   final _Attr attr;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final double? pendingPrice;
+  final VoidCallback? onRequestPriceChange;
 
   @override
   Widget build(BuildContext context) {
@@ -3846,9 +3952,36 @@ class _AttributeRow extends StatelessWidget {
                         fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ],
+                if (pendingPrice != null) ...[
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                          color: Colors.orange.withValues(alpha: 0.5)),
+                    ),
+                    child: Text(
+                      '₹${pendingPrice!.toStringAsFixed(0)} pending approval',
+                      style: const TextStyle(
+                          fontSize: 11, color: Colors.orange),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+          if (onRequestPriceChange != null)
+            IconButton(
+              icon: const Icon(Icons.price_change_outlined, size: 15),
+              tooltip: 'Request price change',
+              color: AppColors.textSecondary,
+              onPressed: onRequestPriceChange,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            ),
           IconButton(
             icon: const Icon(Icons.edit_outlined, size: 15),
             tooltip: 'Edit entry',

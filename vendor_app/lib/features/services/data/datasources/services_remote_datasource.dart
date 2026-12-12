@@ -640,6 +640,29 @@ class ServicesRemoteDatasource {
     });
   }
 
+  Future<void> submitAttrPriceChangeRequest({
+    required String vendorId,
+    required String parentRequestId,
+    required String serviceName,
+    required String optionId,
+    required String optionName,
+    required double currentPrice,
+    required double newPrice,
+  }) async {
+    await _client.from('vendor_service_requests').insert({
+      'vendor_id': vendorId,
+      'service_name': serviceName,
+      'request_type': 'attr_price_change',
+      'parent_request_id': parentRequestId,
+      'price': currentPrice,
+      'request_data': {
+        'option_id': optionId,
+        'option_name': optionName,
+        'new_price': newPrice,
+      },
+    });
+  }
+
   Future<void> submitPriceChangeRequest({
     required String vendorId,
     required String parentRequestId,

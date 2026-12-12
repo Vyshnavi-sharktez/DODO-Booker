@@ -124,7 +124,7 @@ class _OtpVerificationModalState extends ConsumerState<OtpVerificationModal> {
 
   String _otpError(Object e) {
     if (e is AuthException) {
-      if (e.code == 'otp_expired') return 'OTP has expired. Please request a new OTP.';
+      if (e.code == 'otp_expired') return 'Incorrect or expired OTP. Please check the code or request a new one.';
       if (e.code == 'over_sms_send_rate_limit') return 'Too many attempts. Please wait before requesting a new OTP.';
       return 'Invalid OTP. Please try again.';
     }

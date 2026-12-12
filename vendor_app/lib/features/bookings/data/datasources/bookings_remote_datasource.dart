@@ -21,6 +21,7 @@ class BookingsRemoteDatasource {
     booking_items(
       service_id,
       service_name,
+      attribute_label,
       quantity,
       unit_price,
       total_price,

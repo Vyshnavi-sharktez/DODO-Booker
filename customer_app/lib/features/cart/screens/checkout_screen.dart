@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/clickable.dart';
-import '../../../core/widgets/page_sheet.dart';
 import '../../../models/address_model.dart';
 import '../../../models/coupon_model.dart';
 import '../../../models/time_slot_model.dart';
@@ -942,10 +941,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   Future<void> _changeAddress() async {
-    final result = await PageSheet.show<AddressModel>(
-      context,
-      title: 'Select Address',
-      child: const AddressScreen(inModal: true, pickMode: true),
+    final result = await Navigator.of(context).push<AddressModel>(
+      MaterialPageRoute(
+        builder: (_) => const AddressScreen(pickMode: true),
+      ),
     );
     if (!mounted) return;
     if (result != null) {
@@ -1766,7 +1765,13 @@ class _CheckoutItemTile extends ConsumerWidget {
                           ),
                           if (item.isAmc)
                             const _CheckoutAmcLabel()
-                          else
+                          else ...[
+                            if (item.selectedAttributeLabel != null)
+                              Text(
+                                'For: ${item.selectedAttributeLabel}',
+                                style: tt.labelSmall?.copyWith(
+                                    color: AppColors.textSecondary),
+                              ),
                             Text(
                               item.addons.isEmpty
                                   ? '₹${item.unitPrice.toInt()} per unit'
@@ -1774,6 +1779,7 @@ class _CheckoutItemTile extends ConsumerWidget {
                               style: tt.labelSmall?.copyWith(
                                   color: AppColors.textSecondary),
                             ),
+                          ],
                         ],
                       ),
                     ),

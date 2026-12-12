@@ -6,6 +6,7 @@ import '../models/wishlist_item_model.dart';
 import '../widgets/wishlist_item_card.dart';
 import '../../catalog/models/catalog_node_model.dart';
 import '../../catalog/utils/catalog_launcher.dart';
+import '../../vendor_custom_service/widgets/vendor_custom_service_sheet.dart';
 
 class WishlistScreen extends ConsumerWidget {
   final bool inModal;
@@ -53,13 +54,21 @@ class WishlistScreen extends ConsumerWidget {
                   itemCount: items.length,
                   itemBuilder: (_, i) => WishlistItemCard(
                     item: items[i],
-                    onTap: () => openCatalogNode(context, CatalogNodeModel.fromServiceModel(items[i].service)),
+                    onTap: () => _open(context, items[i]),
                     onRemove: () => _remove(context, ref, items[i]),
                   ),
                 ),
               ),
       ),
     );
+  }
+
+  void _open(BuildContext context, WishlistItemModel item) {
+    if (item.isVcs && item.vcsService != null) {
+      VendorCustomServiceSheet.show(context, item.vcsService!);
+    } else if (!item.isVcs && item.catalogService != null) {
+      openCatalogNode(context, CatalogNodeModel.fromServiceModel(item.catalogService!));
+    }
   }
 
   Future<void> _remove(

@@ -3,13 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../auth/utils/auth_modal_gate.dart';
+import '../../vendor_custom_service/models/vendor_custom_service_model.dart';
 import '../services/wishlist_providers.dart';
 
 class HeartButton extends ConsumerStatefulWidget {
   final String serviceId;
   final bool mini;
+  // Set for VCS services — if null, treated as catalog service
+  final VendorCustomServiceModel? vcsService;
 
-  const HeartButton({super.key, required this.serviceId, this.mini = true});
+  const HeartButton({
+    super.key,
+    required this.serviceId,
+    this.mini = true,
+    this.vcsService,
+  });
 
   @override
   ConsumerState<HeartButton> createState() => _HeartButtonState();
@@ -69,7 +77,11 @@ class _HeartButtonState extends ConsumerState<HeartButton> {
           );
         }
       } else {
-        await service.addToWishlist(widget.serviceId);
+        if (widget.vcsService != null) {
+          await service.addVcsToWishlist(widget.vcsService!);
+        } else {
+          await service.addToWishlist(widget.serviceId);
+        }
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Added to wishlist')),

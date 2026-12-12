@@ -1812,37 +1812,42 @@ class _VcsServiceListCard extends ConsumerWidget {
     void openSheet() => VendorCustomServiceSheet.show(context, s);
 
     if (!isWide) {
-      return Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 12,
-                offset: Offset(0, 4)),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  width: 100,
-                  height: 100,
-                  color: const Color(0xFFF3EDE0),
-                  child: s.imageUrl != null
-                      ? Image.network(s.imageUrl!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (ctx, err, trace) =>
-                              const _VcsSvcPlaceholder())
-                      : const _VcsSvcPlaceholder(),
-                ),
-              ),
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x0A000000),
+                    blurRadius: 12,
+                    offset: Offset(0, 4)),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 100,
+                    height: 100,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        color: const Color(0xFFF3EDE0),
+                        child: s.imageUrl != null
+                            ? Image.network(s.imageUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (ctx, err, trace) =>
+                                    const _VcsSvcPlaceholder())
+                            : const _VcsSvcPlaceholder(),
+                      ),
+                    ),
+                  ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -2040,10 +2045,15 @@ class _VcsServiceListCard extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+        ],
       );
     }
 
-    return Container(
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
       height: 220,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -2264,6 +2274,8 @@ class _VcsServiceListCard extends ConsumerWidget {
           ),
         ],
       ),
+        ),
+      ],
     );
   }
 }
