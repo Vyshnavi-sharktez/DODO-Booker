@@ -663,30 +663,38 @@ class _CartItemCardState extends ConsumerState<_CartItemCard> {
                                 ],
                               ],
                             )
-                          else if (item.originalUnitPrice != null)
-                            Row(
-                              children: [
-                                Text(
-                                  '₹${(item.originalUnitPrice! + addonsTotal).toInt()}',
-                                  style: tt.labelSmall?.copyWith(
-                                    color: AppColors.textHint,
-                                    decoration: TextDecoration.lineThrough,
+                          else ...[
+                            if (item.selectedAttributeLabel != null)
+                              Text(
+                                'For: ${item.selectedAttributeLabel}',
+                                style: tt.labelSmall?.copyWith(
+                                    color: AppColors.textSecondary),
+                              ),
+                            if (item.originalUnitPrice != null)
+                              Row(
+                                children: [
+                                  Text(
+                                    '₹${(item.originalUnitPrice! + addonsTotal).toInt()}',
+                                    style: tt.labelSmall?.copyWith(
+                                      color: AppColors.textHint,
+                                      decoration: TextDecoration.lineThrough,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '₹${item.unitPrice.toInt()} per unit',
-                                  style: tt.labelSmall
-                                      ?.copyWith(color: AppColors.textSecondary),
-                                ),
-                              ],
-                            )
-                          else
-                            Text(
-                              '₹${item.unitPrice.toInt()} per unit',
-                              style: tt.labelSmall
-                                  ?.copyWith(color: AppColors.textSecondary),
-                            ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '₹${item.unitPrice.toInt()} per unit',
+                                    style: tt.labelSmall?.copyWith(
+                                        color: AppColors.textSecondary),
+                                  ),
+                                ],
+                              )
+                            else
+                              Text(
+                                '₹${item.unitPrice.toInt()} per unit',
+                                style: tt.labelSmall
+                                    ?.copyWith(color: AppColors.textSecondary),
+                              ),
+                          ],
                         ],
                       ),
                     ),

@@ -164,6 +164,11 @@ class VendorServiceRequestsNotifier
     await _load(silent: true);
   }
 
+  Future<void> acceptAttrPriceChange(String id) async {
+    await _repo.acceptAttrPriceChange(id);
+    await _load(silent: true);
+  }
+
   Future<void> rejectVcsAmcPlan(String id, {required String reason}) async {
     await _repo.rejectVcsAmcPlan(id, reason: reason);
     await _load(silent: true);

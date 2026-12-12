@@ -981,6 +981,11 @@ class _BookingItemRow extends StatelessWidget {
                 item.serviceName.isNotEmpty ? item.serviceName : 'Service',
                 style: tt.bodySmall?.copyWith(fontWeight: FontWeight.w600),
               ),
+              if (item.attributeLabel != null)
+                Text(
+                  'For: ${item.attributeLabel}',
+                  style: tt.labelSmall?.copyWith(color: AppColors.textSecondary),
+                ),
               if (item.categoryName != null)
                 Text(
                   item.categoryName!,

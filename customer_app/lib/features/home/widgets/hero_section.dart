@@ -982,7 +982,7 @@ class _MobileIdleHero extends StatelessWidget {
 
 // ── Mobile: fetching location ─────────────────────────────────────────────────
 
-class _MobileFetchingScreen extends StatelessWidget {
+class _MobileFetchingScreen extends StatefulWidget {
   final _CheckState checkState;
   final double minHeight;
 
@@ -992,28 +992,57 @@ class _MobileFetchingScreen extends StatelessWidget {
   });
 
   @override
+  State<_MobileFetchingScreen> createState() => _MobileFetchingScreenState();
+}
+
+class _MobileFetchingScreenState extends State<_MobileFetchingScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+    _scale = Tween<double>(begin: 1.0, end: 1.18).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isChecking = checkState == _CheckState.checkingAvailability;
     return Container(
       width: double.infinity,
-      constraints: BoxConstraints(minHeight: minHeight),
+      constraints: BoxConstraints(minHeight: widget.minHeight),
       color: const Color(0xFFFBF8F3),
       padding: const EdgeInsets.symmetric(horizontal: 28),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const SizedBox(height: 60),
-          Container(
-            width: 96,
-            height: 96,
-            decoration: const BoxDecoration(
-              color: Color(0xFFE8E3DA),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.location_on_outlined,
-              size: 40,
-              color: Color(0xFF5A554E),
+          ScaleTransition(
+            scale: _scale,
+            child: Container(
+              width: 96,
+              height: 96,
+              decoration: const BoxDecoration(
+                color: Color(0xFFE8E3DA),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.location_on_outlined,
+                size: 40,
+                color: Color(0xFF5A554E),
+              ),
             ),
           ),
           const SizedBox(height: 28),
@@ -1036,91 +1065,7 @@ class _MobileFetchingScreen extends StatelessWidget {
             ),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 32),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _ChecklistRow(
-                  label: 'Requesting location permission',
-                  done: isChecking,
-                  active: !isChecking,
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                _ChecklistRow(
-                  label: 'Detecting your location',
-                  done: isChecking,
-                  active: !isChecking,
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                _ChecklistRow(
-                  label: 'Checking service availability',
-                  done: false,
-                  active: isChecking,
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 60),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChecklistRow extends StatelessWidget {
-  final String label;
-  final bool done;
-  final bool active;
-
-  const _ChecklistRow({
-    required this.label,
-    required this.done,
-    this.active = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 14,
-                color: const Color(0xFF2E2A26),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          if (done)
-            const Icon(Icons.check_rounded,
-                color: Color(0xFF3F9142), size: 18)
-          else if (active)
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor:
-                    AlwaysStoppedAnimation<Color>(Color(0xFF3F9142)),
-              ),
-            )
-          else
-            Container(
-              width: 16,
-              height: 16,
-              decoration: const BoxDecoration(
-                color: Color(0xFFECE7DE),
-                shape: BoxShape.circle,
-              ),
-            ),
         ],
       ),
     );

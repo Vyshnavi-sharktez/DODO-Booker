@@ -21,6 +21,7 @@ const _reviewSelect = '''
     service_name,
     item_name,
     category_name,
+    attribute_label,
     quantity,
     unit_price,
     total_price,

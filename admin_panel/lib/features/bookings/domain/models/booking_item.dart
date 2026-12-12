@@ -6,6 +6,7 @@ class BookingItem {
   final int quantity;
   final double unitPrice;
   final double totalPrice;
+  final String? attributeLabel;
 
   const BookingItem({
     required this.serviceId,
@@ -15,6 +16,7 @@ class BookingItem {
     required this.quantity,
     required this.unitPrice,
     required this.totalPrice,
+    this.attributeLabel,
   });
 
   // For catalog items: serviceName is the snapshotted catalog name.
@@ -35,6 +37,7 @@ class BookingItem {
       quantity: (map['quantity'] as int?) ?? 1,
       unitPrice: (map['unit_price'] as num?)?.toDouble() ?? 0.0,
       totalPrice: (map['total_price'] as num?)?.toDouble() ?? 0.0,
+      attributeLabel: map['attribute_label'] as String?,
     );
   }
 }

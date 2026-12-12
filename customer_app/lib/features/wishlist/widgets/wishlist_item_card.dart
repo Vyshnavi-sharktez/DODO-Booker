@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../models/service_model.dart';
 import '../models/wishlist_item_model.dart';
 
 class WishlistItemCard extends StatelessWidget {
@@ -17,9 +16,11 @@ class WishlistItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final service = item.service;
     final tt = Theme.of(context).textTheme;
-    final color = _colorForService(service.id);
+    final color = _colorForId(item.serviceId);
+    final vendorLine = item.isVcs
+        ? item.vendorName
+        : null;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -30,7 +31,7 @@ class WishlistItemCard extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              // Service icon
+              // Icon / image
               Container(
                 width: 56,
                 height: 56,
@@ -38,7 +39,17 @@ class WishlistItemCard extends StatelessWidget {
                   color: color.withAlpha(30),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(_iconForService(service), color: color, size: 28),
+                child: item.displayImageUrl != null
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          item.displayImageUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              Icon(Icons.home_repair_service_rounded, color: color, size: 28),
+                        ),
+                      )
+                    : Icon(_iconForLabel(item.displayName, item.displayCategory), color: color, size: 28),
               ),
               const SizedBox(width: 12),
               // Service info
@@ -47,15 +58,31 @@ class WishlistItemCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      service.name,
+                      item.displayName,
                       style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (service.categoryName != null) ...[
+                    if (vendorLine != null) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(Icons.store_rounded, size: 11, color: AppColors.textHint),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              vendorLine,
+                              style: tt.labelSmall?.copyWith(color: AppColors.textSecondary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else if (item.displayCategory != null) ...[
                       const SizedBox(height: 2),
                       Text(
-                        service.categoryName!,
+                        item.displayCategory!,
                         style: tt.labelSmall?.copyWith(color: AppColors.textSecondary),
                       ),
                     ],
@@ -63,40 +90,31 @@ class WishlistItemCard extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          '₹${service.startingPrice.toInt()}',
+                          '₹${item.displayPrice.toInt()}',
                           style: tt.bodySmall?.copyWith(
                             color: AppColors.primary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        Text(
-                          ' onwards',
-                          style: tt.labelSmall?.copyWith(
-                            color: AppColors.textHint,
-                            fontSize: 10,
+                        if (!item.isVcs)
+                          Text(
+                            ' onwards',
+                            style: tt.labelSmall?.copyWith(
+                              color: AppColors.textHint,
+                              fontSize: 10,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 12,
-                          color: AppColors.warning,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          service.rating.toStringAsFixed(1),
-                          style: tt.labelSmall?.copyWith(color: AppColors.textHint),
-                        ),
                       ],
                     ),
                   ],
                 ),
               ),
-              // Remove (filled heart)
+              // Remove
               IconButton(
                 icon: const Icon(
-                  Icons.favorite_rounded,
-                  color: Color(0xFFE91E63),
+                  Icons.close_rounded,
+                  color: AppColors.textHint,
+                  size: 20,
                 ),
                 onPressed: onRemove,
                 tooltip: 'Remove from wishlist',
@@ -120,22 +138,21 @@ const _palette = [
   Color(0xFF0F9D58),
 ];
 
-Color _colorForService(String id) {
+Color _colorForId(String id) {
   final hash = id.codeUnits.fold(0, (a, b) => a + b);
   return _palette[hash % _palette.length];
 }
 
-IconData _iconForService(ServiceModel s) {
-  final name = s.name.toLowerCase();
-  final sub = (s.subcategoryName ?? '').toLowerCase();
-  final cat = (s.categoryName ?? '').toLowerCase();
-  if (name.contains('clean') || cat.contains('clean')) return Icons.cleaning_services_rounded;
-  if (name.contains('ac') || sub.contains('ac')) return Icons.ac_unit_rounded;
-  if (name.contains('plumb') || sub.contains('tap') || sub.contains('pipe')) return Icons.plumbing_rounded;
-  if (name.contains('electric') || sub.contains('fan') || sub.contains('wiring')) return Icons.electrical_services_rounded;
-  if (name.contains('paint')) return Icons.format_paint_rounded;
-  if (name.contains('pest') || sub.contains('cockroach') || sub.contains('termite')) return Icons.bug_report_rounded;
-  if (name.contains('shift') || sub.contains('shifting') || cat.contains('shift')) return Icons.local_shipping_rounded;
-  if (name.contains('carpen') || sub.contains('furniture')) return Icons.chair_rounded;
+IconData _iconForLabel(String name, String? category) {
+  final n = name.toLowerCase();
+  final cat = (category ?? '').toLowerCase();
+  if (n.contains('clean') || cat.contains('clean')) return Icons.cleaning_services_rounded;
+  if (n.contains('ac')) return Icons.ac_unit_rounded;
+  if (n.contains('plumb') || n.contains('tap') || n.contains('pipe')) return Icons.plumbing_rounded;
+  if (n.contains('electric') || n.contains('fan') || n.contains('wiring')) return Icons.electrical_services_rounded;
+  if (n.contains('paint')) return Icons.format_paint_rounded;
+  if (n.contains('pest') || n.contains('cockroach') || n.contains('termite')) return Icons.bug_report_rounded;
+  if (n.contains('shift') || cat.contains('shift')) return Icons.local_shipping_rounded;
+  if (n.contains('carpen') || n.contains('furniture')) return Icons.chair_rounded;
   return Icons.home_repair_service_rounded;
 }

@@ -499,6 +499,8 @@ class CheckoutService {
               'total_price': item.totalPrice,
               if (!item.isCustomService && item.parentNodeId != null)
                 'catalog_parent_node_id': item.parentNodeId,
+              if (item.selectedAttributeLabel != null)
+                'attribute_label': item.selectedAttributeLabel,
               if (item.isCustomService && item.vcsPricingType != null)
                 'vendor_pricing_snapshot': {
                   'vendor_id': item.vendorId,

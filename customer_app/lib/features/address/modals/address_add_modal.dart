@@ -797,14 +797,13 @@ class _MapConfirmPageState extends ConsumerState<_MapConfirmPage> {
             style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700)),
         elevation: 0,
       ),
-      resizeToAvoidBottomInset: true,
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Map
-            SizedBox(
-              height: 240,
+      resizeToAvoidBottomInset: false,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Map stays fixed — never squished by keyboard
+          SizedBox(
+            height: 240,
               child: Stack(
                 children: [
                   FlutterMap(
@@ -863,8 +862,13 @@ class _MapConfirmPageState extends ConsumerState<_MapConfirmPage> {
               ),
             ),
 
-            // Form
-            Padding(
+            // Form — scrollable, shifts up with keyboard via inset padding
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -941,9 +945,10 @@ class _MapConfirmPageState extends ConsumerState<_MapConfirmPage> {
                 ],
               ),
             ),
+              ),
+            ),
           ],
         ),
-      ),
     );
   }
 }

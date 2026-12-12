@@ -183,9 +183,11 @@ class _CatalogNodeScreenState extends ConsumerState<CatalogNodeScreen> {
 
     final children =
         ref.watch(catalogNodeChildrenProvider(node.id)).valueOrNull ?? [];
-    final attrs = node.isLeafBookable
-        ? (ref.watch(serviceAttributesProvider(node.id)).valueOrNull ?? [])
-        : <ServiceAttributeModel>[];
+    final attrsAsync = node.isLeafBookable
+        ? ref.watch(serviceAttributesProvider(node.id))
+        : const AsyncData(<ServiceAttributeModel>[]);
+    final attrs = attrsAsync.valueOrNull ?? <ServiceAttributeModel>[];
+    final attrsLoading = attrsAsync.isLoading;
     final addOns = node.isLeafBookable
         ? (ref.watch(nodeAddonsProvider(node.id)).valueOrNull ?? [])
         : <AddOnModel>[];
@@ -657,6 +659,8 @@ class _CatalogNodeScreenState extends ConsumerState<CatalogNodeScreen> {
                           amcQuantity: 1,
                           attrOptionPrice: selectedAttrPrice,
                           attrOptionOriginalPrice: selectedAttrOriginalPrice,
+                          selectedAttributeLabel: selectedAttr?.name,
+                          attrsLoading: attrsLoading,
                           attrQty: effectiveQty,
                           isUnavailable: isUnavailable,
                         ),
@@ -953,6 +957,8 @@ class _CatalogNodeScreenState extends ConsumerState<CatalogNodeScreen> {
                     amcQuantity: 1,
                     attrOptionPrice: selectedAttrPrice,
                     attrOptionOriginalPrice: selectedAttrOriginalPrice,
+                    selectedAttributeLabel: selectedAttr?.name,
+                    attrsLoading: attrsLoading,
                     attrQty: effectiveQty,
                     isUnavailable: isUnavailable,
                   )
@@ -2779,6 +2785,8 @@ class _NodeBookingBar extends ConsumerWidget {
     this.amcQuantity = 1,
     this.attrOptionPrice,
     this.attrOptionOriginalPrice,
+    this.selectedAttributeLabel,
+    this.attrsLoading = false,
     this.attrQty = 1,
     required this.isUnavailable,
   });
@@ -2800,12 +2808,16 @@ class _NodeBookingBar extends ConsumerWidget {
   // Non-null when the service has attribute variants and one is selected.
   final double? attrOptionPrice;
   final double? attrOptionOriginalPrice;
+  // Name of the selected attribute variant (e.g. "Excess Cooling").
+  final String? selectedAttributeLabel;
+  // True while serviceAttributesProvider is still loading — prevents premature add-to-cart.
+  final bool attrsLoading;
   // Quantity from the chip stepper for the selected variant (1 when no variants).
   final int attrQty;
   final bool isUnavailable;
 
   void _addToCart(BuildContext context, WidgetRef ref) {
-    if (isUnavailable) return;
+    if (isUnavailable || attrsLoading) return;
     if (amcPlan == null &&
         attrOptionPrice == null &&
         node.basePrice == null &&
@@ -2835,6 +2847,7 @@ class _NodeBookingBar extends ConsumerWidget {
             rootCategoryId: rootCategoryId,
             amcPlan: amcPlan,
             amcQuantity: amcQuantity,
+            selectedAttributeLabel: selectedAttributeLabel,
             quantity: attrQty,
           );
     } else if (amcPlan != null) {
@@ -2971,26 +2984,39 @@ class _NodeBookingBar extends ConsumerWidget {
           const SizedBox(width: 12),
           Expanded(
             child: MouseRegion(
-              cursor: SystemMouseCursors.click,
+              cursor: attrsLoading
+                  ? SystemMouseCursors.basic
+                  : SystemMouseCursors.click,
               child: GestureDetector(
-                onTap: inCart
-                    ? () => openCheckout(context, ref)
-                    : () => _addToCart(context, ref),
+                onTap: attrsLoading
+                    ? null
+                    : inCart
+                        ? () => openCheckout(context, ref)
+                        : () => _addToCart(context, ref),
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   decoration: BoxDecoration(
-                    color: _kInk,
+                    color: attrsLoading ? _kMuted2 : _kInk,
                     borderRadius: BorderRadius.circular(100),
                   ),
                   child: Center(
-                    child: Text(
-                      inCart ? '🛒  Proceed to Checkout' : '🛒  Add to Cart',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
+                    child: attrsLoading
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            inCart ? '🛒  Proceed to Checkout' : '🛒  Add to Cart',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
                   ),
                 ),
               ),

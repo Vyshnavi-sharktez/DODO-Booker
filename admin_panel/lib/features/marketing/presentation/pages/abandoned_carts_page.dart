@@ -146,49 +146,60 @@ class _CartTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text(
-              '${carts.length} abandoned cart${carts.length == 1 ? '' : 's'} found',
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          child: Text(
+            '${carts.length} abandoned cart${carts.length == 1 ? '' : 's'} found',
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary,
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              width: 900,
-              child: Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: const BorderSide(color: AppColors.border),
-                ),
-                child: Column(
-                  children: [
-                    _TableHeader(),
-                    const Divider(height: 1),
-                    ...carts.asMap().entries.map((e) {
-                      final isLast = e.key == carts.length - 1;
-                      return _CartRow(
-                        cart: e.value,
-                        isLast: isLast,
-                      );
-                    }),
-                  ],
-                ),
-              ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const minWidth = 820.0;
+                final tableWidth = constraints.maxWidth < minWidth
+                    ? minWidth
+                    : constraints.maxWidth;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: tableWidth,
+                    child: Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: const BorderSide(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _TableHeader(),
+                          const Divider(height: 1),
+                          ...carts.asMap().entries.map((e) {
+                            final isLast = e.key == carts.length - 1;
+                            return _CartRow(
+                              cart: e.value,
+                              isLast: isLast,
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -207,7 +218,7 @@ class _TableHeader extends StatelessWidget {
           _HeaderCell('Cart Value', flex: 2),
           _HeaderCell('Last Updated', flex: 2),
           _HeaderCell('Age', flex: 1),
-          _HeaderCell('Actions', flex: 3),
+          _HeaderCell('Actions', flex: 2),
         ],
       ),
     );
@@ -433,7 +444,7 @@ class _CartRowState extends ConsumerState<_CartRow> {
             ),
           ),
           Expanded(
-            flex: 3,
+            flex: 2,
             child: Row(
               children: [
                 _ActionButton(
@@ -449,11 +460,37 @@ class _CartRowState extends ConsumerState<_CartRow> {
                   color: AppColors.accent,
                 ),
                 const SizedBox(width: 6),
-                _ActionButton(
-                  icon: Icons.delete_outline_rounded,
-                  label: _deleting ? '…' : 'Delete',
-                  onTap: (_deleting || _sendingReminder) ? null : _deleteCart,
-                  color: AppColors.error,
+                Tooltip(
+                  message: 'Delete',
+                  child: InkWell(
+                    onTap: (_deleting || _sendingReminder)
+                        ? null
+                        : _deleteCart,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: AppColors.error.withValues(alpha: 0.3),
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: _deleting
+                          ? const SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                                color: AppColors.error,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 14,
+                              color: AppColors.error,
+                            ),
+                    ),
+                  ),
                 ),
               ],
             ),

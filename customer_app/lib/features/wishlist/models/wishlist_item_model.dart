@@ -1,20 +1,38 @@
 import '../../../models/service_model.dart';
 import '../../catalog/models/catalog_node_model.dart';
+import '../../vendor_custom_service/models/vendor_custom_service_model.dart';
 
 class WishlistItemModel {
   final String id;
   final String customerId;
-  final String serviceId;
+  final String serviceId; // catalog node ID, or vcs_service_id for VCS items
   final DateTime createdAt;
-  final ServiceModel service;
+  final String itemType; // 'catalog' | 'vcs'
+  final String? vendorName;
+
+  // Exactly one of these will be non-null:
+  final ServiceModel? catalogService;
+  final VendorCustomServiceModel? vcsService;
 
   const WishlistItemModel({
     required this.id,
     required this.customerId,
     required this.serviceId,
     required this.createdAt,
-    required this.service,
+    required this.itemType,
+    this.vendorName,
+    this.catalogService,
+    this.vcsService,
   });
+
+  bool get isVcs => itemType == 'vcs';
+
+  // Convenience getters used by UI
+  ServiceModel get service => catalogService!;
+  String get displayName => isVcs ? (vcsService?.serviceName ?? '') : (catalogService?.name ?? '');
+  double get displayPrice => isVcs ? (vcsService?.activePrice ?? 0) : (catalogService?.startingPrice ?? 0);
+  String? get displayCategory => isVcs ? vcsService?.categoryName : catalogService?.categoryName;
+  String? get displayImageUrl => isVcs ? vcsService?.imageUrl : catalogService?.imageUrl;
 
   factory WishlistItemModel.fromJson(Map<String, dynamic> json) {
     final serviceJson = (json['catalog_nodes'] ?? json['services']) as Map<String, dynamic>;
@@ -23,14 +41,11 @@ class WishlistItemModel {
       customerId: json['customer_id'] as String,
       serviceId: json['service_id'] as String,
       createdAt: DateTime.parse(json['created_at'] as String),
-      service: ServiceModel.fromJson(serviceJson),
+      itemType: 'catalog',
+      catalogService: ServiceModel.fromJson(serviceJson),
     );
   }
 
-  // Constructs from a separate wishlist row + catalog_nodes_view map.
-  // Used by WishlistService.fetchWishlist() to avoid the broken
-  // catalog_nodes(*) PostgREST embed: wishlists.node_id is NULL for items
-  // added before the fix, so the embed returns null and crashes fromJson().
   factory WishlistItemModel.fromNodeMap({
     required String id,
     required String customerId,
@@ -44,7 +59,8 @@ class WishlistItemModel {
       customerId: customerId,
       serviceId: serviceId,
       createdAt: createdAt,
-      service: ServiceModel(
+      itemType: 'catalog',
+      catalogService: ServiceModel(
         id: node.id,
         name: node.name,
         description: node.description,
@@ -57,6 +73,25 @@ class WishlistItemModel {
         isFeatured: node.isFeatured,
         isActive: node.isActive,
       ),
+    );
+  }
+
+  factory WishlistItemModel.fromVcs({
+    required String id,
+    required String customerId,
+    required String vcsServiceId,
+    required DateTime createdAt,
+    required String vendorName,
+    required VendorCustomServiceModel vcsService,
+  }) {
+    return WishlistItemModel(
+      id: id,
+      customerId: customerId,
+      serviceId: vcsServiceId,
+      createdAt: createdAt,
+      itemType: 'vcs',
+      vendorName: vendorName,
+      vcsService: vcsService,
     );
   }
 }

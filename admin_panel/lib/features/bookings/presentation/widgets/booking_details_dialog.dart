@@ -1109,6 +1109,16 @@ class _ServiceRow extends StatelessWidget {
                     color: _navyDark,
                   ),
                 ),
+                if (item.attributeLabel != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'For: ${item.attributeLabel}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                ],
                 if (catPath.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(

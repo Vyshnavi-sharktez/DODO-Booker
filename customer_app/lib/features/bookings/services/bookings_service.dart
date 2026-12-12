@@ -30,6 +30,7 @@ class BookingsService {
       custom_service_id,
       service_name,
       item_name,
+      attribute_label,
       quantity,
       unit_price,
       total_price,

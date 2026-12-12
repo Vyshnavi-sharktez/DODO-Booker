@@ -8,6 +8,7 @@ class BookingItem {
   final double unitPrice;
   final double totalPrice;
   final String? catalogParentNodeId;
+  final String? attributeLabel;
 
   const BookingItem({
     required this.serviceId,
@@ -19,6 +20,7 @@ class BookingItem {
     required this.unitPrice,
     required this.totalPrice,
     this.catalogParentNodeId,
+    this.attributeLabel,
   });
 
   factory BookingItem.fromJson(Map<String, dynamic> json) {
@@ -48,6 +50,7 @@ class BookingItem {
       unitPrice: (json['unit_price'] as num?)?.toDouble() ?? 0.0,
       totalPrice: (json['total_price'] as num?)?.toDouble() ?? 0.0,
       catalogParentNodeId: json['catalog_parent_node_id'] as String?,
+      attributeLabel: json['attribute_label'] as String?,
     );
   }
 }

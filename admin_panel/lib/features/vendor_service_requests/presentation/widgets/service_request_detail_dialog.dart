@@ -538,7 +538,9 @@ class _ServiceRequestDetailDialogState
                                         ? _buildCalendarOverrideBody(r)
                                         : r.isVcsAmcPlan
                                             ? _buildVcsAmcPlanBody(r)
-                                            : _buildBody(r),
+                                            : r.isAttrPriceChange
+                                                ? _buildAttrPriceChangeBody(r)
+                                                : _buildBody(r),
               ),
             ),
 
@@ -1268,6 +1270,25 @@ class _ServiceRequestDetailDialogState
     }
   }
 
+  // ── attr_price_change accept ──────────────────────────────────────────────
+  Future<void> _attrPriceChangeAccept() async {
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(vendorServiceRequestsNotifierProvider.notifier)
+          .acceptAttrPriceChange(widget.request.id);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   // ── disable_request accept ────────────────────────────────────────────────
   Future<void> _disableRequestAccept() async {
     setState(() => _busy = true);
@@ -1613,6 +1634,67 @@ class _ServiceRequestDetailDialogState
     );
   }
 
+  // ── attr_price_change body ────────────────────────────────────────────────
+  Widget _buildAttrPriceChangeBody(VendorServiceRequest r) {
+    final data = r.requestData ?? {};
+    final optionName  = data['option_name'] as String? ?? '—';
+    final newPrice    = (data['new_price'] as num?)?.toDouble();
+    final currentPrice = r.price;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _StatusBadge(status: r.status),
+        const SizedBox(height: 20),
+
+        const _SectionLabel('Vendor'),
+        const SizedBox(height: 12),
+        _DetailRow('Business', r.vendorName),
+        if (r.vendorTier != null) _DetailRow('Tier', r.vendorTier!),
+        _DetailRow('Submitted', r.formattedDate),
+        const SizedBox(height: 20),
+
+        const _SectionLabel('Service'),
+        const SizedBox(height: 12),
+        _DetailRow('Service Name', r.serviceName),
+        const SizedBox(height: 20),
+
+        _ProposedHeader(label: 'Variant Price Change'),
+        const SizedBox(height: 12),
+        _DetailRow('Variant', optionName),
+        if (currentPrice != null)
+          _DetailRow('Current Price', '₹${currentPrice.toStringAsFixed(0)}'),
+        if (newPrice != null)
+          _DetailRow('Requested Price', '₹${newPrice.toStringAsFixed(0)}'),
+
+        if (r.isRejected &&
+            r.rejectionReason != null &&
+            r.rejectionReason!.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          const _SectionLabel('Rejection Reason'),
+          const SizedBox(height: 8),
+          _ReasonBox(reason: r.rejectionReason!),
+        ],
+
+        if (_showRejectForm) ...[
+          const SizedBox(height: 20),
+          const _SectionLabel('Rejection Reason *'),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _reasonCtrl,
+            maxLines: 3,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: 'Explain why this price change is rejected...',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              isDense: true,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   // ── disable_request body ──────────────────────────────────────────────────
   Widget _buildDisableRequestBody(VendorServiceRequest r) {
     final data = r.requestData ?? {};
@@ -1807,7 +1889,9 @@ class _ServiceRequestDetailDialogState
                                 ? _vcsAmcPlanEditAccept
                                 : r.isVcsAmcPlanDelete
                                     ? _vcsAmcPlanDeleteAccept
-                                    : _serviceAccept;
+                                    : r.isAttrPriceChange
+                                        ? _attrPriceChangeAccept
+                                        : _serviceAccept;
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,

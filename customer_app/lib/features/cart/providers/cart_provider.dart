@@ -252,6 +252,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
     bool amcIsRenewal = false,
     String? amcPreviousContractId,
     List<SelectedAddon> addons = const [],
+    String? selectedAttributeLabel,
     // When set, creates/updates the cart item with this exact quantity instead
     // of the default "increment by 1" behaviour. Used by variant chip steppers.
     int? quantity,
@@ -347,6 +348,7 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
       originalUnitPrice: isAmc ? null : originalUnitPrice,
       parentNodeId: parentNodeId,
       rootCategoryId: rootCategoryId,
+      selectedAttributeLabel: isAmc ? null : selectedAttributeLabel,
       isAmc: isAmc,
       amcPlanName: amcPlan?.planName,
       amcRecurrenceInterval: amcPlan?.serviceIntervalLabel,

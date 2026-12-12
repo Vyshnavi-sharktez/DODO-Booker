@@ -52,6 +52,10 @@ class CartItem {
   /// Null for legacy items and vendor custom services (exempt from enforcement).
   final String? rootCategoryId;
 
+  /// Name of the selected attribute variant (e.g. "Excess Cooling").
+  /// Null for services with no attributes.
+  final String? selectedAttributeLabel;
+
   /// Set when this item is a vendor custom service (vendor_service_requests).
   /// customServiceId = vendor_service_requests.id written to booking_items.custom_service_id.
   /// vendorId = the owning vendor, used for direct booking assignment at checkout.
@@ -75,6 +79,7 @@ class CartItem {
     this.parentNodeId,
     this.originalUnitPrice,
     this.rootCategoryId,
+    this.selectedAttributeLabel,
     this.customServiceId,
     this.vendorId,
     this.vendorName,
@@ -109,6 +114,7 @@ class CartItem {
     List<SelectedAddon>? addons,
     String? parentNodeId,
     String? rootCategoryId,
+    String? selectedAttributeLabel,
     String? customServiceId,
     String? vendorId,
     String? vendorName,
@@ -143,6 +149,7 @@ class CartItem {
         originalUnitPrice: originalUnitPrice ?? this.originalUnitPrice,
         parentNodeId: parentNodeId ?? this.parentNodeId,
         rootCategoryId: rootCategoryId ?? this.rootCategoryId,
+        selectedAttributeLabel: selectedAttributeLabel ?? this.selectedAttributeLabel,
         customServiceId: customServiceId ?? this.customServiceId,
         vendorId: vendorId ?? this.vendorId,
         vendorName: vendorName ?? this.vendorName,
@@ -185,6 +192,7 @@ class CartItem {
         originalUnitPrice: originalUnitPrice,
         parentNodeId: parentNodeId,
         rootCategoryId: rootCategoryId,
+        selectedAttributeLabel: selectedAttributeLabel,
         customServiceId: customServiceId,
         vendorId: vendorId,
         vendorName: vendorName,
@@ -226,6 +234,7 @@ class CartItem {
         if (originalUnitPrice != null) 'originalUnitPrice': originalUnitPrice,
         if (parentNodeId != null) 'parentNodeId': parentNodeId,
         if (rootCategoryId != null) 'rootCategoryId': rootCategoryId,
+        if (selectedAttributeLabel != null) 'selectedAttributeLabel': selectedAttributeLabel,
         if (customServiceId != null) 'customServiceId': customServiceId,
         if (vendorId != null) 'vendorId': vendorId,
         if (vendorName != null) 'vendorName': vendorName,
@@ -268,6 +277,7 @@ class CartItem {
         originalUnitPrice: (json['originalUnitPrice'] as num?)?.toDouble(),
         parentNodeId: json['parentNodeId'] as String?,
         rootCategoryId: json['rootCategoryId'] as String?,
+        selectedAttributeLabel: json['selectedAttributeLabel'] as String?,
         customServiceId: json['customServiceId'] as String?,
         vendorId: json['vendorId'] as String?,
         vendorName: json['vendorName'] as String?,
