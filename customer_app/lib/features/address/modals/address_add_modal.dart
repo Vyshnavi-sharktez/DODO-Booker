@@ -16,9 +16,20 @@ import '../services/address_providers.dart';
 enum _AddStep { search, map }
 
 class AddressAddModal extends ConsumerStatefulWidget {
-  const AddressAddModal({super.key});
+  const AddressAddModal({super.key, this.fullScreen = false});
+
+  final bool fullScreen;
 
   static Future<AddressModel?> show(BuildContext context) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    if (isMobile) {
+      return Navigator.of(context).push<AddressModel>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => const AddressAddModal(fullScreen: true),
+        ),
+      );
+    }
     return showDialog<AddressModel>(
       context: context,
       barrierDismissible: true,
@@ -216,6 +227,24 @@ class _AddressAddModalState extends ConsumerState<AddressAddModal> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.fullScreen) {
+      return PopScope(
+        canPop: _step == _AddStep.search,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _step == _AddStep.map) {
+            setState(() => _step = _AddStep.search);
+          }
+        },
+        child: Scaffold(
+          body: SafeArea(
+            child: _step == _AddStep.search
+                ? _buildSearch(context)
+                : _buildMap(context),
+          ),
+        ),
+      );
+    }
+
     return PopScope(
       canPop: _step == _AddStep.search,
       onPopInvokedWithResult: (didPop, _) {

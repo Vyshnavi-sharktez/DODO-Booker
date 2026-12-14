@@ -51,8 +51,8 @@ class GpsCancellationAudit {
 
   factory GpsCancellationAudit.fromMap(Map<String, dynamic> map) {
     final booking = map['bookings'] as Map<String, dynamic>?;
-    final customer = map['customers'] as Map<String, dynamic>?;
-    final vendor = map['vendors'] as Map<String, dynamic>?;
+    final vendor = booking?['vendors'] as Map<String, dynamic>?;
+    final customer = booking?['customers'] as Map<String, dynamic>?;
 
     return GpsCancellationAudit(
       id: map['id'] as String,

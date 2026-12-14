@@ -9,6 +9,7 @@ import '../../../../core/widgets/highlighted_text.dart';
 import '../../application/providers/vendors_providers.dart';
 import '../../domain/models/vendor.dart';
 import '../../../vendor_tiers/domain/models/vendor_tier.dart';
+import '../../../vendor_subscriptions/application/providers/subscription_providers.dart';
 import '../widgets/vendor_form_dialog.dart';
 import '../../../bulk_upload/data/modules/vendor_bulk_module.dart';
 import '../../../bulk_upload/presentation/bulk_upload_dialog.dart';
@@ -42,15 +43,15 @@ class VendorsPage extends ConsumerStatefulWidget {
 
 class _VendorsPageState extends ConsumerState<VendorsPage> {
   String _searchQuery = '';
-  String? _cityFilter;
   String? _statusFilter;
+  String? _subscriptionFilter; // 'with' | 'without' | null
   int _page = 1;
   static const int _pageSize = 10;
 
   // IDs currently being notified — prevents duplicate sends from rapid taps.
   final Set<String> _notifyingIds = {};
 
-  List<Vendor> _applyFilters(List<Vendor> all) {
+  List<Vendor> _applyFilters(List<Vendor> all, Set<String> subscribedIds) {
     var result = all;
     if (_searchQuery.isNotEmpty) {
       final q = _searchQuery.toLowerCase();
@@ -63,23 +64,17 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
               (v.vendorNumber?.toLowerCase().contains(q) ?? false))
           .toList();
     }
-    if (_cityFilter != null) {
-      result = result.where((v) => v.city == _cityFilter).toList();
-    }
     if (_statusFilter != null) {
       result = result.where((v) => v.status == _statusFilter).toList();
+    }
+    if (_subscriptionFilter == 'with') {
+      result = result.where((v) => subscribedIds.contains(v.id)).toList();
+    } else if (_subscriptionFilter == 'without') {
+      result = result.where((v) => !subscribedIds.contains(v.id)).toList();
     }
     return result;
   }
 
-  List<String> _uniqueCities(List<Vendor> vendors) {
-    return vendors
-        .map((v) => v.city)
-        .where((c) => c.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
-  }
 
   Future<void> _showMarkAllPreferredDialog() async {
     final feeCtrl = TextEditingController();
@@ -378,6 +373,12 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(vendorsNotifierProvider);
+    final subsState = ref.watch(vendorSubscriptionsNotifierProvider);
+    final subscribedIds = subsState.valueOrNull
+            ?.where((s) => s.isActive)
+            .map((s) => s.vendorId)
+            .toSet() ??
+        <String>{};
 
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -554,36 +555,6 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                   onChanged: (q) => setState(() { _searchQuery = q; _page = 1; }),
                 ),
 
-                // City filter
-                SizedBox(
-                  width: 180,
-                  child: DropdownButtonFormField<String>(
-                    // ignore: deprecated_member_use
-                    value: _cityFilter,
-                    decoration: const InputDecoration(
-                      hintText: 'Locality',
-                      prefixIcon:
-                          Icon(Icons.location_city_rounded, size: 18),
-                      contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: null,
-                        child: Text('All Localities'),
-                      ),
-                      ..._uniqueCities(all).map(
-                        (c) => DropdownMenuItem(
-                          value: c,
-                          child: Text(c),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() { _cityFilter = v; _page = 1; }),
-                    isExpanded: true,
-                  ),
-                ),
-
                 // Status filter
                 SizedBox(
                   width: 170,
@@ -616,12 +587,33 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                   ),
                 ),
 
+                // Subscription filter
+                SizedBox(
+                  width: 180,
+                  child: DropdownButtonFormField<String>(
+                    value: _subscriptionFilter,
+                    decoration: const InputDecoration(
+                      hintText: 'Subscription',
+                      prefixIcon: Icon(Icons.workspace_premium_rounded, size: 18),
+                      contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: null, child: Text('All Vendors')),
+                      DropdownMenuItem(value: 'with', child: Text('With Subscription')),
+                      DropdownMenuItem(value: 'without', child: Text('No Subscription')),
+                    ],
+                    onChanged: (v) => setState(() { _subscriptionFilter = v; _page = 1; }),
+                    isExpanded: true,
+                  ),
+                ),
+
                 // Clear filters button
-                if (_cityFilter != null || _statusFilter != null)
+                if (_statusFilter != null || _subscriptionFilter != null)
                   TextButton.icon(
                     onPressed: () => setState(() {
-                      _cityFilter = null;
                       _statusFilter = null;
+                      _subscriptionFilter = null;
                       _page = 1;
                     }),
                     icon: const Icon(Icons.filter_alt_off_rounded,
@@ -673,7 +665,7 @@ class _VendorsPageState extends ConsumerState<VendorsPage> {
                 ),
               ),
               data: (all) {
-                final filtered = _applyFilters(all);
+                final filtered = _applyFilters(all, subscribedIds);
                 if (all.isEmpty) {
                   return _EmptyState(
                     message: 'No vendors yet',

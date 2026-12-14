@@ -51,7 +51,7 @@ class BookingStatus {
     (pending, 'Booking Placed'),
     (assigned, 'Vendor Assigned'),
     (accepted, 'Vendor Accepted'),
-    (enRoute, 'Technician En Route'),
+    (enRoute, 'Technician On the Way'),
     (inProgress, 'Service In Progress'),
     (awaitingVerification, 'OTP Verification'),
     (completed, 'Service Completed'),

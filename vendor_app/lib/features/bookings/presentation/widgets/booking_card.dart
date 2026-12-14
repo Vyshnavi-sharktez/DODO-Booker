@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -212,7 +213,7 @@ class _BookingCardState extends ConsumerState<BookingCard> {
         ).ignore();
       } else if (targetStatus == 'en_route') {
         ref.read(bookingsRepositoryProvider).createAdminNotification(
-          title: 'Vendor En Route',
+          title: 'Vendor On the Way',
           message: 'Vendor $_vendorName is on the way to booking $_bookingRef.',
           notificationType: 'vendor_en_route',
           entityId: _booking.id,
@@ -817,7 +818,10 @@ class _BookingCardState extends ConsumerState<BookingCard> {
             if (_booking.serviceDate != null)
               _InfoRow(
                 icon: Icons.calendar_today_outlined,
-                label: AppDateUtils.formatDisplay(_booking.serviceDate!),
+                label: _booking.scheduledTime != null
+                    ? '${AppDateUtils.formatDisplay(_booking.serviceDate!)}  •  ${_booking.scheduledTime!}'
+                    : AppDateUtils.formatDisplay(_booking.serviceDate!),
+                maxLines: 2,
               ),
             if (_booking.address != null &&
                 _booking.address!.isNotEmpty)
@@ -1310,18 +1314,73 @@ class _CustomerRow extends StatelessWidget {
     'accepted', 'en_route', 'in_progress', 'awaiting_verification',
   };
 
+  Future<void> _onPhoneTap(BuildContext context) async {
+    final number = phone!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Call customer?'),
+        content: Text('Call $number?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Call'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final uri = Uri(scheme: 'tel', path: number);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final showPhone = _phoneStatuses.contains(status) &&
         (phone?.isNotEmpty ?? false);
     final prefix = isBookedForOther ? 'Booked for' : 'Customer';
-    final formattedPhone = showPhone
-        ? (phone!.startsWith('+') ? phone : '+91$phone')
-        : null;
-    final label = formattedPhone != null
-        ? '$prefix: $name, $formattedPhone'
-        : '$prefix: $name';
-    return _InfoRow(icon: Icons.person_outline_rounded, label: label);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.person_outline_rounded, size: 16, color: AppColors.textHint),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$prefix: $name',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                if (showPhone)
+                  GestureDetector(
+                    onTap: () => _onPhoneTap(context),
+                    child: Text(
+                      'Ph no: ${phone!}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.primary,
+                        decoration: TextDecoration.underline,
+                        decorationColor: AppColors.primary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

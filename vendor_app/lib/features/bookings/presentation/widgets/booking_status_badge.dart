@@ -29,7 +29,7 @@ class BookingStatusBadge extends StatelessWidget {
         'timed_out' => 'Timed Out',
         'assigned_to_dodo_team' => 'DODO Assigned',
         'accepted' => 'Accepted',
-        'en_route' => 'En Route',
+        'en_route' => 'On the Way',
         'in_progress' => 'In Progress',
         'awaiting_verification' => 'Awaiting OTP',
         'completed' => 'Completed',

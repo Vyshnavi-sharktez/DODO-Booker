@@ -38,41 +38,47 @@ class _AppNavigationState extends ConsumerState<AppNavigation> {
 
       // ── Pre-unlock: hero-only, serviceability-first ──────────────────────────
       if (!servicesUnlocked) {
-        return Scaffold(
-          backgroundColor: const Color(0xFF111111),
-          body: SafeArea(
-            child: HeroSection(
-              onBookNow: () => context.push('/search'),
-              onExplore: () => context.push('/search'),
+        return SelectionArea(
+          child: Scaffold(
+            backgroundColor: const Color(0xFF111111),
+            body: SafeArea(
+              child: HeroSection(
+                onBookNow: () => context.push('/search'),
+                onExplore: () => context.push('/search'),
+              ),
             ),
           ),
         );
       }
 
       // ── Post-unlock: full home with bottom nav ───────────────────────────────
-      return Scaffold(
-        backgroundColor: const Color(0xFFFBF8F3),
-        body: NotificationListener<ScrollNotification>(
-          onNotification: _onScroll,
-          child: const HomeScreen(showMobileHeader: true),
+      return SelectionArea(
+        child: Scaffold(
+          backgroundColor: const Color(0xFFFBF8F3),
+          body: NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: const HomeScreen(showMobileHeader: true),
+          ),
+          bottomNavigationBar: const _MobileBottomNavWithCartBar(),
         ),
-        bottomNavigationBar: const _MobileBottomNavWithCartBar(),
       );
     }
 
     // ── Desktop / tablet ───────────────────────────────────────────────────────
-    return Scaffold(
-      appBar: AppHeader(
-        onLogoTap: () {},
-        onProfileTap: () => openProfile(context),
-        isScrolled: _scrolled,
-      ),
-      body: NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: MediaQuery.removePadding(
-          context: context,
-          removeTop: true,
-          child: const HomeScreen(),
+    return SelectionArea(
+      child: Scaffold(
+        appBar: AppHeader(
+          onLogoTap: () {},
+          onProfileTap: () => openProfile(context),
+          isScrolled: _scrolled,
+        ),
+        body: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: const HomeScreen(),
+          ),
         ),
       ),
     );

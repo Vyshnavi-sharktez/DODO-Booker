@@ -155,46 +155,48 @@ class VendorScaffold extends ConsumerWidget {
     void closePanel() =>
         ref.read(vendorProfilePanelProvider.notifier).state = false;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= _sidebarBreakpoint;
+    return SelectionArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= _sidebarBreakpoint;
 
-        void openProfilePanel() {
-          if (isWide) {
-            openPanel();
-          } else {
-            showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: Colors.white,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-              ),
-              builder: (ctx) => SafeArea(
-                top: false,
-                child: SizedBox(
-                  height: MediaQuery.sizeOf(context).height * 0.85,
-                  child: _VendorProfilePanel(
-                    onClose: () => Navigator.of(ctx).pop(),
+          void openProfilePanel() {
+            if (isWide) {
+              openPanel();
+            } else {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.white,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                ),
+                builder: (ctx) => SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    height: MediaQuery.sizeOf(context).height * 0.85,
+                    child: _VendorProfilePanel(
+                      onClose: () => Navigator.of(ctx).pop(),
+                    ),
                   ),
                 ),
-              ),
-            );
+              );
+            }
           }
-        }
 
-        return PopScope(
-          canPop: context.canPop() || isRootTab,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) context.go(RoutePaths.dashboard);
-          },
-          child: isWide
-              ? _buildWideLayout(context, location, title, actions, unreadCount,
-                  isPanelOpen, openProfilePanel, closePanel, isTabPage)
-              : _buildNarrowLayout(context, location, title, actions,
-                  unreadCount, openProfilePanel, isTabPage),
-        );
-      },
+          return PopScope(
+            canPop: context.canPop() || isRootTab,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) context.go(RoutePaths.dashboard);
+            },
+            child: isWide
+                ? _buildWideLayout(context, location, title, actions, unreadCount,
+                    isPanelOpen, openProfilePanel, closePanel, isTabPage)
+                : _buildNarrowLayout(context, location, title, actions,
+                    unreadCount, openProfilePanel, isTabPage),
+          );
+        },
+      ),
     );
   }
 
