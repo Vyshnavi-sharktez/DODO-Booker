@@ -9,7 +9,7 @@ class BookingsRemoteDatasource {
 
   static const _select = '''
     id, booking_number, customer_id, vendor_id, dodo_team_id,
-    assignment_type, service_date, booking_source, service_started_at,
+    assignment_type, service_date, scheduled_time, booking_source, service_started_at,
     status, subtotal, discount_amount, total_amount, service_charge_amount,
     address, notes, created_at, rejection_reason, rejected_at,
     completion_otp, otp_verified_at, payment_method,

@@ -253,7 +253,7 @@ class BookingCard extends StatelessWidget {
     case BookingStatus.accepted:
       return (const Color(0xFF00ACC1), 'Accepted');
     case BookingStatus.enRoute:
-      return (const Color(0xFF5C6BC0), 'En Route');
+      return (const Color(0xFF5C6BC0), 'On the Way');
     case BookingStatus.inProgress:
     case BookingStatus.started:
       return (const Color(0xFFFF6D00), 'In Progress');

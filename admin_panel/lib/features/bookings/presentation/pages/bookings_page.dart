@@ -277,6 +277,10 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
         result = result
             .where((b) => b.status == 'cancelled' && b.paymentStatus == 'failed')
             .toList();
+      } else if (_statusFilter == 'on_the_way') {
+        result = result
+            .where((b) => b.status == 'on_the_way' || b.status == 'en_route')
+            .toList();
       } else {
         result = result.where((b) => b.status == _statusFilter).toList();
       }

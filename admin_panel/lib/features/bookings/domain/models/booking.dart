@@ -236,7 +236,7 @@ class Booking {
       'warranty_pending_approval'  => ('Pending Approval', const Color(0xFF744210), const Color(0xFFFEFCBF)),
       'assigned'                   => ('Assigned', const Color(0xFF3182CE), const Color(0xFFEBF8FF)),
       'accepted'                   => ('Accepted', const Color(0xFF2B6CB0), const Color(0xFFBEE3F8)),
-      'en_route'                   => ('En Route', const Color(0xFF5C6BC0), const Color(0xFFE8EAF6)),
+      'en_route'                   => ('On the Way', const Color(0xFF5C6BC0), const Color(0xFFE8EAF6)),
       'on_the_way'                 => ('On The Way', const Color(0xFF4A6FA5), const Color(0xFFEBF4FF)),
       'arrived'                    => ('Arrived', const Color(0xFF6B46C1), const Color(0xFFF3E8FF)),
       'in_progress'                => ('In Progress', const Color(0xFF805AD5), const Color(0xFFFAF5FF)),

@@ -1431,6 +1431,20 @@ class _AssignedToCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (booking.assignmentType == 'External Vendor' &&
+                      booking.vendorId.isNotEmpty)
+                    Tooltip(
+                      message: 'View Vendor Details',
+                      child: IconButton(
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          context.push('/dashboard/vendors/${booking.vendorId}');
+                        },
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        color: _navyPrimary,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
                   if (_showReassign(isCancelled) && onAssign != null)
                     OutlinedButton.icon(
                       onPressed: onAssign,

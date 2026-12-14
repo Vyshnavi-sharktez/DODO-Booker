@@ -33,6 +33,12 @@ class _NavGroup {
   final List<_NavItem> children;
 }
 
+class _FlatNavItem {
+  const _FlatNavItem({required this.item, this.groupLabel});
+  final _NavItem item;
+  final String? groupLabel;
+}
+
 // ── Standalone direct items ───────────────────────────────────────────────────
 
 const _kDashboard = _NavItem(
@@ -418,6 +424,17 @@ const _kNavGroups = <_NavGroup>[
   ),
 ];
 
+// ── Flat searchable item list (built once at startup) ─────────────────────────
+// Excludes the standalone _kSettings to avoid duplicating the identical entry
+// that already lives inside the Configuration group.
+
+final _kSearchableItems = <_FlatNavItem>[
+  _FlatNavItem(item: _kDashboard),
+  _FlatNavItem(item: _kNotifications),
+  for (final group in _kNavGroups)
+    for (final item in group.children) _FlatNavItem(item: item, groupLabel: group.label),
+];
+
 // ── SidebarNav ────────────────────────────────────────────────────────────────
 
 class SidebarNav extends ConsumerStatefulWidget {
@@ -430,6 +447,7 @@ class SidebarNav extends ConsumerStatefulWidget {
 class _SidebarNavState extends ConsumerState<SidebarNav> {
   String? _expandedGroup;
   final Set<String> _userClosedGroups = {};
+  String _searchQuery = '';
 
   bool _isActive(String location, String route) {
     if (route == '/dashboard') return location == '/dashboard';
@@ -463,46 +481,60 @@ class _SidebarNavState extends ConsumerState<SidebarNav> {
         ? {_expandedGroup!}
         : activeGroupLabels.difference(_userClosedGroups);
 
+    final isSearching = _searchQuery.trim().isNotEmpty;
+
     return Container(
       color: AppColors.sidebarBg,
       child: Column(
         children: [
           _SidebarBrand(),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-                  child: Text(
-                    'MAIN MENU',
-                    style: TextStyle(
-                      color: Color(0xFF4A6FA5),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
+          _SidebarSearchBar(
+            query: _searchQuery,
+            onChanged: (v) => setState(() => _searchQuery = v),
+          ),
+          if (isSearching)
+            Expanded(
+              child: _SidebarSearchResults(
+                query: _searchQuery.trim(),
+                onNavigate: () => setState(() => _searchQuery = ''),
+              ),
+            )
+          else
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+                    child: Text(
+                      'MAIN MENU',
+                      style: TextStyle(
+                        color: Color(0xFF4A6FA5),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                      ),
                     ),
                   ),
-                ),
-                _NavTile(
-                  item: _kDashboard,
-                  isActive: location == '/dashboard',
-                ),
-                if (ref.watch(hasPermissionProvider('notification.read')))
                   _NavTile(
-                    item: _kNotifications,
-                    isActive: _isActive(location, '/dashboard/notifications'),
+                    item: _kDashboard,
+                    isActive: location == '/dashboard',
                   ),
-                for (final group in _kNavGroups)
-                  _buildGroup(group, location, effectiveExpanded, activeGroupLabels),
-                if (!ref.watch(hasPermissionProvider('settings.read')))
-                  _NavTile(
-                    item: _kSettings,
-                    isActive: _isActive(location, '/dashboard/settings'),
-                  ),
-              ],
+                  if (ref.watch(hasPermissionProvider('notification.read')))
+                    _NavTile(
+                      item: _kNotifications,
+                      isActive: _isActive(location, '/dashboard/notifications'),
+                    ),
+                  for (final group in _kNavGroups)
+                    _buildGroup(group, location, effectiveExpanded, activeGroupLabels),
+                  if (!ref.watch(hasPermissionProvider('settings.read')))
+                    _NavTile(
+                      item: _kSettings,
+                      isActive: _isActive(location, '/dashboard/settings'),
+                    ),
+                ],
+              ),
             ),
-          ),
           _SidebarFooter(
             displayName: adminUser?.displayName ?? 'Admin',
             role: adminUser?.primaryRole ?? '',
@@ -937,6 +969,218 @@ class _SidebarFooter extends StatelessWidget {
           const SizedBox(height: 12),
           _LogoutButton(onLogout: onLogout),
         ],
+      ),
+    );
+  }
+}
+
+// ── _SidebarSearchBar ─────────────────────────────────────────────────────────
+
+class _SidebarSearchBar extends StatefulWidget {
+  const _SidebarSearchBar({required this.query, required this.onChanged});
+  final String query;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_SidebarSearchBar> createState() => _SidebarSearchBarState();
+}
+
+class _SidebarSearchBarState extends State<_SidebarSearchBar> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.query);
+  }
+
+  @override
+  void didUpdateWidget(_SidebarSearchBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.query.isEmpty && _controller.text.isNotEmpty) {
+      _controller.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      child: Container(
+        height: 36,
+        decoration: BoxDecoration(
+          color: const Color(0xFF152D4A),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFF2D5282)),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 10),
+            const Icon(Icons.search_rounded, size: 15, color: Color(0xFF6B8EB5)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                onChanged: widget.onChanged,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                cursorColor: AppColors.accent,
+                cursorHeight: 14,
+                decoration: const InputDecoration(
+                  hintText: 'Search pages...',
+                  hintStyle: TextStyle(color: Color(0xFF6B8EB5), fontSize: 13),
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                ),
+              ),
+            ),
+            if (widget.query.isNotEmpty)
+              GestureDetector(
+                onTap: () {
+                  _controller.clear();
+                  widget.onChanged('');
+                },
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: Icon(Icons.close_rounded, size: 14, color: Color(0xFF6B8EB5)),
+                ),
+              )
+            else
+              const SizedBox(width: 10),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── _SidebarSearchResults ─────────────────────────────────────────────────────
+
+class _SidebarSearchResults extends ConsumerWidget {
+  const _SidebarSearchResults({required this.query, required this.onNavigate});
+  final String query;
+  final VoidCallback onNavigate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final q = query.toLowerCase();
+    final results = _kSearchableItems.where((flat) {
+      final perm = flat.item.requiredPermission;
+      if (perm != null && !ref.watch(hasPermissionProvider(perm))) return false;
+      return flat.item.label.toLowerCase().contains(q) ||
+          (flat.groupLabel?.toLowerCase().contains(q) ?? false);
+    }).toList();
+
+    if (results.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.search_off_rounded, size: 28, color: Color(0xFF4A6FA5)),
+              const SizedBox(height: 8),
+              Text(
+                'No pages found for\n"$query"',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFF6B8EB5), fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      itemCount: results.length,
+      itemBuilder: (context, i) =>
+          _SearchResultTile(flat: results[i], onNavigate: onNavigate),
+    );
+  }
+}
+
+// ── _SearchResultTile ─────────────────────────────────────────────────────────
+
+class _SearchResultTile extends StatefulWidget {
+  const _SearchResultTile({required this.flat, required this.onNavigate});
+  final _FlatNavItem flat;
+  final VoidCallback onNavigate;
+
+  @override
+  State<_SearchResultTile> createState() => _SearchResultTileState();
+}
+
+class _SearchResultTileState extends State<_SearchResultTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.flat.item;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () {
+          context.go(item.route);
+          widget.onNavigate();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(item.icon, size: 16, color: AppColors.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (widget.flat.groupLabel != null)
+                      Text(
+                        widget.flat.groupLabel!,
+                        style: const TextStyle(
+                          color: Color(0xFF6B8EB5),
+                          fontSize: 11,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 10,
+                color: Color(0xFF4A6FA5),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

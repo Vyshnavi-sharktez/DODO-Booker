@@ -37,6 +37,7 @@ class Booking {
     this.lastDispatchAttemptAt,
     this.tierTimeoutSeconds = 60,
     this.bookingSource,
+    this.scheduledTime,
     this.serviceStartedAt,
     this.durationMinutes,
   });
@@ -80,6 +81,7 @@ class Booking {
   final int tierTimeoutSeconds;
 
   final String? bookingSource;
+  final String? scheduledTime;
 
   // Timer fields — populated for instahelp/scheduled/car_wash bookings.
   final DateTime? serviceStartedAt;
@@ -182,6 +184,7 @@ class Booking {
           : null,
       tierTimeoutSeconds: map['tier_timeout_seconds'] as int? ?? 60,
       bookingSource: map['booking_source'] as String?,
+      scheduledTime: map['scheduled_time'] as String?,
       serviceStartedAt: map['service_started_at'] != null
           ? DateTime.tryParse(map['service_started_at'] as String)?.toLocal()
           : null,
@@ -237,6 +240,7 @@ class Booking {
           lastDispatchAttemptAt ?? this.lastDispatchAttemptAt,
       tierTimeoutSeconds: tierTimeoutSeconds ?? this.tierTimeoutSeconds,
       bookingSource: bookingSource,
+      scheduledTime: scheduledTime,
       serviceStartedAt: serviceStartedAt ?? this.serviceStartedAt,
       durationMinutes: durationMinutes,
     );

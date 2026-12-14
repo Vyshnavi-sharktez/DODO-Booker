@@ -11,6 +11,7 @@ import '../../../core/widgets/location_picker_sheet.dart' show PickedLocation;
 import '../../../models/address_model.dart';
 import '../../booking/modals/address_modal.dart';
 import '../../service_availability/services/serviceability_service.dart';
+import '../screens/location_picker_screen.dart';
 import '../services/home_providers.dart';
 
 // ── Availability check state machine ──────────────────────────────────────────
@@ -151,6 +152,24 @@ class _HeroSectionState extends ConsumerState<HeroSection>
         _checkState = _CheckState.idle;
       });
     }
+  }
+
+  Future<void> _openLocationPickerScreen() async {
+    if (_checkState.isLoading) return;
+    final addr = await LocationPickerScreen.push(context);
+    if (addr == null || !mounted) return;
+    final lat = addr.latitude ?? 0;
+    final lng = addr.longitude ?? 0;
+    setState(() {
+      _pickedLat = lat;
+      _pickedLng = lng;
+      _pickedLabel = addr.label;
+      _checkState = _CheckState.checkingAvailability;
+    });
+    ref.read(selectedLocationProvider.notifier).setLocation(
+          PickedLocation(lat: lat, lng: lng, label: addr.label),
+        );
+    await _runServiceabilityCheck(lat, lng);
   }
 
   void _clearLocation() {
@@ -335,7 +354,7 @@ class _HeroSectionState extends ConsumerState<HeroSection>
               onGetStarted: _handleContinue,
               onReset: _resetCheck,
               onContinue: _onMobileContinue,
-              onEnterManually: _openLocationPicker,
+              onEnterManually: _openLocationPickerScreen,
             )
           : _WebHero(
               checkState: _checkState,
@@ -851,8 +870,7 @@ class _MobileHero extends StatelessWidget {
     if (checkState.hasMessage && !checkState.isSuccess) {
       return _MobileNotSupportedScreen(
         locationLabel: locationLabel,
-        onTryAnother: onGetStarted,
-        onEnterManually: onEnterManually,
+        onTryAnother: onEnterManually,
         minHeight: screenH,
       );
     }
@@ -1188,13 +1206,11 @@ class _MobileSupportedScreen extends StatelessWidget {
 class _MobileNotSupportedScreen extends StatelessWidget {
   final String? locationLabel;
   final VoidCallback onTryAnother;
-  final VoidCallback onEnterManually;
   final double minHeight;
 
   const _MobileNotSupportedScreen({
     required this.locationLabel,
     required this.onTryAnother,
-    required this.onEnterManually,
     required this.minHeight,
   });
 
@@ -1289,29 +1305,6 @@ class _MobileNotSupportedScreen extends StatelessWidget {
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          GestureDetector(
-            onTap: onEnterManually,
-            child: Container(
-              width: double.infinity,
-              height: 56,
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(100),
-                border: Border.all(
-                    color: const Color(0xFFECE7DE), width: 1.5),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                'Enter Location Manually',
-                style: GoogleFonts.inter(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF1A1714),
                 ),
               ),
             ),
