@@ -40,16 +40,14 @@ void main() async {
     await prefs.setBool(_installGuard, true);
   }
 
-  // Check Supabase session first (restored by initialize), then SharedPreferences fallback
-  final isLoggedIn = Supabase.instance.client.auth.currentSession != null ||
-      prefs.getString('dodo_auth_phone') != null;
   final initialLocation = SelectedLocationNotifier.loadFromPrefs(prefs);
 
   runApp(
     ProviderScope(
       overrides: [
         themeProvider.overrideWith((ref) => ThemeNotifier(initialTheme)),
-        mobileServicesUnlockedProvider.overrideWith((ref) => isLoggedIn),
+        // Always start locked — AppNavigation shows LocationPickerScreen on
+        // every cold start so the user gets a fresh GPS fix.
         selectedLocationProvider.overrideWith(
           (ref) => SelectedLocationNotifier(initialLocation),
         ),

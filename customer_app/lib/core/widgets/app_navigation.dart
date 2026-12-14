@@ -6,11 +6,14 @@ import 'app_header.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/utils/auth_modal_gate.dart';
 import '../../features/home/screens/home_screen.dart';
+import '../../features/home/screens/location_picker_screen.dart';
 import '../../features/home/services/home_providers.dart';
 import '../../features/home/widgets/hero_section.dart';
 import '../../features/cart/providers/cart_provider.dart';
 import '../../features/profile/utils/profile_launcher.dart';
+import '../../models/address_model.dart';
 import '../../routes/app_router.dart';
+import 'location_picker_sheet.dart' show PickedLocation;
 import 'mobile_cart_bar.dart';
 
 class AppNavigation extends ConsumerStatefulWidget {
@@ -22,6 +25,43 @@ class AppNavigation extends ConsumerStatefulWidget {
 
 class _AppNavigationState extends ConsumerState<AppNavigation> {
   bool _scrolled = false;
+  bool _locationPickerLaunched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowLocationPicker());
+  }
+
+  // On cold start, logged-in users always refresh their location before
+  // reaching the home screen. Unlocking happens before the push so the
+  // home screen loads behind the picker and is instantly visible on pop.
+  Future<void> _maybeShowLocationPicker() async {
+    if (!mounted) return;
+    if (MediaQuery.sizeOf(context).width >= 768) return;
+    if (ref.read(mobileServicesUnlockedProvider)) return;
+    if (!ref.read(isAuthenticatedProvider)) return;
+    if (_locationPickerLaunched) return;
+    _locationPickerLaunched = true;
+
+    ref.read(mobileServicesUnlockedProvider.notifier).state = true;
+
+    try {
+      final AddressModel? addr = await LocationPickerScreen.push(context);
+      if (!mounted) return;
+      if (addr != null) {
+        await ref.read(selectedLocationProvider.notifier).setLocation(
+          PickedLocation(
+            lat: addr.latitude ?? 0.0,
+            lng: addr.longitude ?? 0.0,
+            label: addr.label,
+          ),
+        );
+      }
+    } catch (_) {
+      // Location refresh failed — user proceeds with their saved location.
+    }
+  }
 
   bool _onScroll(ScrollNotification notification) {
     final scrolled = notification.metrics.pixels > 8;
@@ -36,8 +76,13 @@ class _AppNavigationState extends ConsumerState<AppNavigation> {
     if (isMobile) {
       final servicesUnlocked = ref.watch(mobileServicesUnlockedProvider);
 
-      // ── Pre-unlock: hero-only, serviceability-first ──────────────────────────
+      // ── Pre-unlock: first-time user serviceability flow ──────────────────────
       if (!servicesUnlocked) {
+        // Logged-in users go through _maybeShowLocationPicker instead.
+        // Show a neutral background while the picker slides in above.
+        if (ref.watch(isAuthenticatedProvider)) {
+          return const Scaffold(backgroundColor: Color(0xFFFBF8F3));
+        }
         return SelectionArea(
           child: Scaffold(
             backgroundColor: const Color(0xFF111111),

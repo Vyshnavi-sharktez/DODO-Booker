@@ -79,52 +79,58 @@ class BookingTabContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final asyncData = ref.watch(processedBookingsProvider);
 
-    return asyncData.when(
-      loading: () => const BookingsLoadingSkeleton(),
-      error: (e, _) => BookingsErrorState(
-        onRetry: () {
-          ref.invalidate(myBookingsProvider);
-          ref.invalidate(processedBookingsProvider);
+    // Show skeleton only on first load (no cached data yet).
+    // While refreshing in the background (previous data exists), keep
+    // showing the list so the booking cards remain stable and the View
+    // Details arrow never disappears or flickers.
+    final processed = asyncData.valueOrNull;
+    if (processed == null) {
+      if (asyncData.hasError) {
+        return BookingsErrorState(
+          onRetry: () {
+            ref.invalidate(myBookingsProvider);
+            ref.invalidate(processedBookingsProvider);
+          },
+        );
+      }
+      return const BookingsLoadingSkeleton();
+    }
+
+    final entries = _filter(processed);
+    if (entries.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: onRefresh,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: SizedBox(
+            height: 360,
+            child: EmptyBookingsWidget(
+              tab: tab,
+              onBookNow: tab == BookingsTab.upcoming
+                  ? () => context.go('/')
+                  : null,
+            ),
+          ),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView.builder(
+        key: PageStorageKey<String>('bookings_${tab.name}'),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        itemCount: entries.length,
+        itemBuilder: (_, i) {
+          final entry = entries[i];
+          return switch (entry) {
+            _RegularEntry(booking: final b) => BookingCard(
+                booking: b,
+                onTap: () => openBookingDetail(context, b),
+              ),
+            _AmcEntry(contract: final c) => AmcContractCard(contract: c),
+          };
         },
       ),
-      data: (processed) {
-        final entries = _filter(processed);
-        if (entries.isEmpty) {
-          return RefreshIndicator(
-            onRefresh: onRefresh,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: SizedBox(
-                height: 360,
-                child: EmptyBookingsWidget(
-                  tab: tab,
-                  onBookNow: tab == BookingsTab.upcoming
-                      ? () => context.go('/')
-                      : null,
-                ),
-              ),
-            ),
-          );
-        }
-        return RefreshIndicator(
-          onRefresh: onRefresh,
-          child: ListView.builder(
-            key: PageStorageKey<String>('bookings_${tab.name}'),
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: entries.length,
-            itemBuilder: (_, i) {
-              final entry = entries[i];
-              return switch (entry) {
-                _RegularEntry(booking: final b) => BookingCard(
-                    booking: b,
-                    onTap: () => openBookingDetail(context, b),
-                  ),
-                _AmcEntry(contract: final c) => AmcContractCard(contract: c),
-              };
-            },
-          ),
-        );
-      },
     );
   }
 }
