@@ -18,6 +18,7 @@ import '../../domain/models/vendor_penalty_record.dart';
 import '../widgets/manual_penalty_dialog.dart';
 import '../../../vendor_serving_areas/application/providers/vendor_serving_areas_providers.dart';
 import '../../../vendor_serving_areas/domain/models/vendor_serving_area.dart';
+import '../../../vendor_subscriptions/application/providers/subscription_providers.dart';
 import '../widgets/vendor_form_dialog.dart';
 import '../widgets/vendor_wallet_history_dialog.dart';
 
@@ -374,6 +375,40 @@ class _OverviewTab extends ConsumerWidget {
                     : '—',
               ),
             ],
+            Builder(builder: (context) {
+              final subsAsync = ref.watch(vendorSubscriptionsNotifierProvider);
+              return subsAsync.when(
+                loading: () => _InfoCell(
+                  icon: Icons.workspace_premium_rounded,
+                  label: 'Subscription',
+                  value: '…',
+                ),
+                error: (_, __) => _InfoCell(
+                  icon: Icons.workspace_premium_rounded,
+                  label: 'Subscription',
+                  value: '—',
+                ),
+                data: (subs) {
+                  final active = subs
+                      .where((s) => s.vendorId == vendor.id && s.isActive)
+                      .toList()
+                    ..sort((a, b) =>
+                        (b.startDate ?? DateTime(0))
+                            .compareTo(a.startDate ?? DateTime(0)));
+                  final sub = active.isNotEmpty ? active.first : null;
+                  return _InfoCell(
+                    icon: Icons.workspace_premium_rounded,
+                    label: 'Subscription',
+                    value: sub != null
+                        ? 'Subscribed — ${sub.displayPlanName}'
+                        : 'Not Subscribed',
+                    valueColor: sub != null
+                        ? AppColors.success
+                        : AppColors.textSecondary,
+                  );
+                },
+              );
+            }),
             Builder(builder: (context) {
               final pendingAsync =
                   ref.watch(vendorPendingSettlementProvider(vendor.id));

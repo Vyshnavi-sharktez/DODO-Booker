@@ -238,26 +238,92 @@ class SubscriptionRepository extends BaseRepository {
   }
 
   /// Directly activates a free subscription without any payment step.
-  /// Inserts the subscription row as 'active' immediately.
+  ///
+  /// Reuses an existing pending row (pending_payment / pending / pending_approval)
+  /// rather than inserting a new one — prevents a unique-index violation when a
+  /// vendor previously started a paid-plan flow and left it in pending_payment.
   Future<void> activateFreeSubscription({
     required String vendorId,
     required SubscriptionPlan plan,
   }) async {
     final now = DateTime.now();
     final expiry = now.add(Duration(days: plan.durationDays));
-    final extraFields = plan.isCatalogPlan
-        ? {'catalog_node_id': plan.catalogNodeId}
-        : {'plan_id': plan.id};
+    final kOpenStatuses = ['active', 'pending_payment', 'pending', 'pending_approval'];
 
-    await supabase.from('vendor_subscriptions').insert({
-      'vendor_id': vendorId,
-      'status': 'active',
-      'subscription_permissions': plan.permissions,
-      'plan_duration_days': plan.durationDays,
-      'start_date': now.toIso8601String(),
-      'expiry_date': expiry.toIso8601String(),
-      ...extraFields,
-    });
+    if (plan.isCatalogPlan) {
+      // ── Catalog scope ─────────────────────────────────────────────────────
+      final existing = await supabase
+          .from('vendor_subscriptions')
+          .select('id, status')
+          .eq('vendor_id', vendorId)
+          .eq('catalog_node_id', plan.catalogNodeId!)
+          .inFilter('status', kOpenStatuses)
+          .limit(1);
+
+      if ((existing as List).isNotEmpty) {
+        final row = existing.first as Map<String, dynamic>;
+        if (row['status'] == 'active') {
+          throw Exception('You already have an active subscription for this catalog.');
+        }
+        await supabase.from('vendor_subscriptions').update({
+          'status': 'active',
+          'subscription_permissions': plan.permissions,
+          'plan_duration_days': plan.durationDays,
+          'start_date': now.toIso8601String(),
+          'expiry_date': expiry.toIso8601String(),
+        }).eq('id', row['id'] as String);
+        return;
+      }
+
+      await supabase.from('vendor_subscriptions').insert({
+        'vendor_id': vendorId,
+        'status': 'active',
+        'subscription_permissions': plan.permissions,
+        'plan_duration_days': plan.durationDays,
+        'start_date': now.toIso8601String(),
+        'expiry_date': expiry.toIso8601String(),
+        'catalog_node_id': plan.catalogNodeId,
+      });
+    } else {
+      // ── Global scope ──────────────────────────────────────────────────────
+      final existing = await supabase
+          .from('vendor_subscriptions')
+          .select('id, status')
+          .eq('vendor_id', vendorId)
+          .isFilter('catalog_node_id', null)
+          .inFilter('status', kOpenStatuses)
+          .limit(1);
+
+      if ((existing as List).isNotEmpty) {
+        final row = existing.first as Map<String, dynamic>;
+        if (row['status'] == 'active') {
+          throw Exception(
+            'You already have an active subscription. '
+            'It will remain active until it expires.',
+          );
+        }
+        // Pending row from a previous paid-plan attempt — reuse it.
+        await supabase.from('vendor_subscriptions').update({
+          'plan_id': plan.id,
+          'status': 'active',
+          'subscription_permissions': plan.permissions,
+          'plan_duration_days': plan.durationDays,
+          'start_date': now.toIso8601String(),
+          'expiry_date': expiry.toIso8601String(),
+        }).eq('id', row['id'] as String);
+        return;
+      }
+
+      await supabase.from('vendor_subscriptions').insert({
+        'vendor_id': vendorId,
+        'status': 'active',
+        'subscription_permissions': plan.permissions,
+        'plan_duration_days': plan.durationDays,
+        'start_date': now.toIso8601String(),
+        'expiry_date': expiry.toIso8601String(),
+        'plan_id': plan.id,
+      });
+    }
   }
 
   /// Marks the payment as paid and activates the subscription.

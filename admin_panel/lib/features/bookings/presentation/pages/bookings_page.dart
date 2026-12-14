@@ -1361,44 +1361,50 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
 
           // ── Table ─────────────────────────────────────────────────────────
           Expanded(
-            child: state.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
-              error: (e, st) => Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.error_outline_rounded,
-                        size: 48, color: AppColors.error),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Failed to load bookings',
-                      style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      e.toString(),
-                      style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 13),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed: () => ref
-                          .read(bookingsNotifierProvider.notifier)
-                          .refresh(),
-                      icon: const Icon(Icons.refresh_rounded,
-                          size: 16),
-                      label: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              ),
-              data: (all) {
-                if (_tab == 0) {
+            child: Builder(builder: (_) {
+              // Show spinner only on first load (no cached data yet).
+              if (state.isLoading && allBookings.isEmpty) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              // Show error only when no previous data to fall back on.
+              if (state.hasError && allBookings.isEmpty) {
+                final e = state.error!;
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.error_outline_rounded,
+                          size: 48, color: AppColors.error),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Failed to load bookings',
+                        style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        e.toString(),
+                        style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 13),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: () => ref
+                            .read(bookingsNotifierProvider.notifier)
+                            .refresh(),
+                        icon: const Icon(Icons.refresh_rounded,
+                            size: 16),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              final all = allBookings;
+              if (_tab == 0) {
                   // ── Normal Bookings (exclude AMC, Warranty Rework, and InstaHelp) ──────
                   final regular = all.where((b) => !b.isAmc && !b.isWarrantyRework && !b.isInstaHelp).toList();
                   final filtered = _applyFilters(regular);
@@ -1581,8 +1587,7 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
                     ],
                   );
                 }
-              },
-            ),
+            }),
           ),
         ],
       ),

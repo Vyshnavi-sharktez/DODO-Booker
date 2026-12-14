@@ -12,6 +12,8 @@ import '../../domain/models/customer.dart';
 import '../../domain/models/customer_address.dart';
 import '../../domain/models/customer_profile.dart';
 import '../widgets/customer_edit_dialog.dart';
+import '../../../bookings/application/providers/bookings_providers.dart';
+import '../../../bookings/presentation/widgets/booking_details_dialog.dart';
 
 final _currency = NumberFormat.currency(symbol: '₹', decimalDigits: 2);
 final _dateFmt = DateFormat('dd MMM yyyy');
@@ -566,6 +568,7 @@ class _BookingHistoryTab extends StatelessWidget {
                   _BHCell('Assignee', flex: 2),
                   _BHCell('Status', flex: 2),
                   _BHCell('Amount', flex: 2, align: TextAlign.right),
+                  SizedBox(width: 40),
                 ],
               ),
             ),
@@ -620,16 +623,27 @@ class _BHCell extends StatelessWidget {
   }
 }
 
-class _ExpandableBookingRow extends StatefulWidget {
+class _ExpandableBookingRow extends ConsumerStatefulWidget {
   const _ExpandableBookingRow({required this.booking});
   final CustomerBooking booking;
 
   @override
-  State<_ExpandableBookingRow> createState() => _ExpandableBookingRowState();
+  ConsumerState<_ExpandableBookingRow> createState() => _ExpandableBookingRowState();
 }
 
-class _ExpandableBookingRowState extends State<_ExpandableBookingRow> {
+class _ExpandableBookingRowState extends ConsumerState<_ExpandableBookingRow> {
   bool _expanded = false;
+
+  Future<void> _openDetails(BuildContext context) async {
+    final booking = await ref
+        .read(bookingsRepositoryProvider)
+        .fetchBookingById(widget.booking.id);
+    if (!mounted || booking == null) return;
+    await showDialog(
+      context: this.context,
+      builder: (_) => BookingDetailsDialog(booking: booking),
+    );
+  }
 
   String _servicesLabel() {
     final items = widget.booking.items;
@@ -737,6 +751,16 @@ class _ExpandableBookingRowState extends State<_ExpandableBookingRow> {
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
                     ),
+                  ),
+                ),
+                SizedBox(
+                  width: 40,
+                  child: IconButton(
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    color: AppColors.textSecondary,
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'View',
+                    onPressed: () => _openDetails(context),
                   ),
                 ),
               ],

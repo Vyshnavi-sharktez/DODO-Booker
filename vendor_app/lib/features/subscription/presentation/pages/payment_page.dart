@@ -186,8 +186,9 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
 
   Future<void> _cancelSubscriptionAndPayment(String reason) async {
     try {
-      await ref.read(subscriptionRepositoryProvider).cancelSubscriptionAndPayment(
-            subscriptionId: info.subscriptionId,
+      // Only mark the payment as failed — leave the subscription as
+      // pending_payment so the vendor can retry without losing their row.
+      await ref.read(subscriptionRepositoryProvider).recordPaymentFailure(
             paymentId: info.paymentId,
             notes: reason,
           );
