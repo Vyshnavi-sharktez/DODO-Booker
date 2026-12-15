@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/network/supabase_client_provider.dart';
 import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../data/datasources/booking_images_datasource.dart';
@@ -48,19 +49,73 @@ final verifyCompletionOtpUseCaseProvider = Provider<VerifyCompletionOtpUseCase>(
   (ref) => VerifyCompletionOtpUseCase(ref.watch(bookingsRepositoryProvider)),
 );
 
-// ── Live bookings (Supabase) ──────────────────────────────────────────────────
-// For DODO Team members, bookings are fetched by dodo_team_id.
-// For external vendors, bookings are fetched by vendor_id (includes rejected,
-// because vendor_id is preserved on rejection).
+// ── Live bookings with Realtime ───────────────────────────────────────────────
+// StateNotifier that subscribes to Supabase Realtime on the bookings table so
+// new InstaHelp (and all) bookings appear immediately without manual refresh.
+
+class VendorBookingsNotifier
+    extends StateNotifier<AsyncValue<List<Booking>>> {
+  final IBookingsRepository _repo;
+  final SupabaseClient _supabase;
+  final String? _vendorId;
+  final String? _dodoTeamId;
+  RealtimeChannel? _channel;
+  int _gen = 0;
+
+  VendorBookingsNotifier(this._repo, this._supabase, this._vendorId, this._dodoTeamId)
+      : super(const AsyncValue.loading()) {
+    _load();
+    _subscribe();
+  }
+
+  Future<void> _load() async {
+    final gen = ++_gen;
+    if (!state.hasValue) state = const AsyncValue.loading();
+    final result = await AsyncValue.guard(() async {
+      if (_dodoTeamId != null) {
+        return _repo.getDodoTeamBookings(_dodoTeamId!);
+      }
+      if (_vendorId != null) {
+        return _repo.getVendorBookings(_vendorId!);
+      }
+      return <Booking>[];
+    });
+    if (_gen == gen && mounted) state = result;
+  }
+
+  void _subscribe() {
+    final channelName = _dodoTeamId != null
+        ? 'vendor-bookings-dodo-$_dodoTeamId'
+        : 'vendor-bookings-$_vendorId';
+    _channel = _supabase
+        .channel(channelName)
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'bookings',
+          callback: (_) => _load(),
+        )
+        .subscribe();
+  }
+
+  Future<void> refresh() => _load();
+
+  @override
+  void dispose() {
+    if (_channel != null) _supabase.removeChannel(_channel!);
+    super.dispose();
+  }
+}
 
 final vendorBookingsProvider =
-    FutureProvider.autoDispose<List<Booking>>((ref) {
+    StateNotifierProvider.autoDispose<VendorBookingsNotifier, AsyncValue<List<Booking>>>((ref) {
   final user = ref.watch(currentVendorUserProvider);
-  if (user == null) return Future.value([]);
-  if (user.isDodoTeam && user.dodoTeamId != null) {
-    return ref.read(getDodoTeamBookingsUseCaseProvider).call(user.dodoTeamId!);
-  }
-  return ref.read(getVendorBookingsUseCaseProvider).call(user.id);
+  final supabase = ref.watch(supabaseClientProvider);
+  final repo = ref.watch(bookingsRepositoryProvider);
+  // dodoTeamId takes priority; vendorId used as fallback (matches original FutureProvider logic)
+  final dodoTeamId = (user != null && user.isDodoTeam) ? user.dodoTeamId : null;
+  final vendorId = user?.id;
+  return VendorBookingsNotifier(repo, supabase, vendorId, dodoTeamId);
 });
 
 /// Fetches a single booking by ID — used for deep-link navigation from notifications.

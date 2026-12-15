@@ -45,6 +45,11 @@ class SubscriptionPlan {
     return v is num ? v.toInt() : null;
   }
 
+  int? get maxInstaHelpDurations {
+    final v = permissions['max_instahelp_durations'];
+    return v is num ? v.toInt() : null;
+  }
+
   factory SubscriptionPlan.fromMap(Map<String, dynamic> map) {
     return SubscriptionPlan(
       id: map['id'] as String,

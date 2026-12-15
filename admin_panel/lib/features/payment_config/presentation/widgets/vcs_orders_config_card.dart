@@ -12,29 +12,31 @@ class VcsOrdersConfigCard extends ConsumerStatefulWidget {
 }
 
 class _VcsOrdersConfigCardState extends ConsumerState<VcsOrdersConfigCard> {
-  bool _onlineEnabled = true;
+  bool? _onlineEnabled;
+  bool? _instaHelpOnlineEnabled;
   bool _dirty = false;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _init());
-  }
-
-  void _init() {
-    final settingsAsync = ref.read(settingsNotifierProvider);
-    settingsAsync.whenOrNull(data: (settings) {
-      final val = SettingsNotifier.effectiveValue(settings, 'vcs_online_payment_enabled');
-      if (mounted) setState(() => _onlineEnabled = val != 'false');
+    // Read synchronously — settings are almost always loaded before this page
+    // opens, so this avoids the addPostFrameCallback two-frame flicker.
+    ref.read(settingsNotifierProvider).whenOrNull(data: (settings) {
+      _onlineEnabled = SettingsNotifier.effectiveValue(settings, 'vcs_online_payment_enabled') != 'false';
+      _instaHelpOnlineEnabled = SettingsNotifier.effectiveValue(settings, 'vcs_instahelp_online_payment_enabled') != 'false';
     });
   }
 
   Future<void> _save() async {
+    final online = _onlineEnabled;
+    final ihOnline = _instaHelpOnlineEnabled;
+    if (online == null || ihOnline == null) return;
     setState(() => _saving = true);
     try {
       await ref.read(settingsNotifierProvider.notifier).saveSection({
-        'vcs_online_payment_enabled': _onlineEnabled ? 'true' : 'false',
+        'vcs_online_payment_enabled': online ? 'true' : 'false',
+        'vcs_instahelp_online_payment_enabled': ihOnline ? 'true' : 'false',
       });
       if (mounted) {
         setState(() { _dirty = false; _saving = false; });
@@ -64,7 +66,11 @@ class _VcsOrdersConfigCardState extends ConsumerState<VcsOrdersConfigCard> {
       next.whenOrNull(data: (settings) {
         if (!_dirty && mounted) {
           final val = SettingsNotifier.effectiveValue(settings, 'vcs_online_payment_enabled');
-          setState(() => _onlineEnabled = val != 'false');
+          final ihVal = SettingsNotifier.effectiveValue(settings, 'vcs_instahelp_online_payment_enabled');
+          setState(() {
+            _onlineEnabled = val != 'false';
+            _instaHelpOnlineEnabled = ihVal != 'false';
+          });
         }
       });
     });
@@ -147,11 +153,22 @@ class _VcsOrdersConfigCardState extends ConsumerState<VcsOrdersConfigCard> {
   Widget _buildBody() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-      child: _buildToggle(
-        label: 'Enable Online Payments for VCS Bookings',
-        hint: 'When off, customers can only pay with cash for vendor catalog service orders',
-        value: _onlineEnabled,
-        onChanged: (v) => setState(() { _onlineEnabled = v; _dirty = true; }),
+      child: Column(
+        children: [
+          _buildToggle(
+            label: 'Enable Online Payments for VCS Bookings',
+            hint: 'When off, customers can only pay with cash for vendor catalog service orders',
+            value: _onlineEnabled,
+            onChanged: (v) => setState(() { _onlineEnabled = v; _dirty = true; }),
+          ),
+          const SizedBox(height: 10),
+          _buildToggle(
+            label: 'Enable Online Payments for InstaHelp Orders',
+            hint: 'When off, customers can only pay with cash for VCS InstaHelp service orders',
+            value: _instaHelpOnlineEnabled,
+            onChanged: (v) => setState(() { _instaHelpOnlineEnabled = v; _dirty = true; }),
+          ),
+        ],
       ),
     );
   }
@@ -163,7 +180,7 @@ class _VcsOrdersConfigCardState extends ConsumerState<VcsOrdersConfigCard> {
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           FilledButton.icon(
-            onPressed: (_dirty && !_saving) ? _save : null,
+            onPressed: (_dirty && !_saving && _onlineEnabled != null && _instaHelpOnlineEnabled != null) ? _save : null,
             icon: _saving
                 ? const SizedBox(
                     width: 15, height: 15,
@@ -185,7 +202,7 @@ class _VcsOrdersConfigCardState extends ConsumerState<VcsOrdersConfigCard> {
   Widget _buildToggle({
     required String label,
     required String hint,
-    required bool value,
+    required bool? value,
     required ValueChanged<bool> onChanged,
   }) {
     return Container(
@@ -214,8 +231,8 @@ class _VcsOrdersConfigCardState extends ConsumerState<VcsOrdersConfigCard> {
             ),
           ),
           Switch(
-            value: value,
-            onChanged: onChanged,
+            value: value ?? false,
+            onChanged: value == null ? null : onChanged,
             activeThumbColor: AppColors.success,
           ),
         ],

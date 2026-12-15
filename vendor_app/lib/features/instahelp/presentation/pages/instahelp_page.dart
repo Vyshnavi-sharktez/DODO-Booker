@@ -6,6 +6,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/widgets/vendor_scaffold.dart';
 import '../../../auth/presentation/providers/auth_controller.dart';
+import '../../../subscription/presentation/providers/subscription_provider.dart';
 import '../../domain/models/instahelp_duration.dart';
 import '../../domain/models/instahelp_activity.dart';
 import '../../domain/models/instahelp_mode.dart';
@@ -593,6 +594,20 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
   static final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
   void _openCreate() {
+    final subEnabled = ref.read(subscriptionEnabledProvider);
+    final activeSub = ref.read(mySubscriptionProvider).valueOrNull;
+    final limit = subEnabled ? activeSub?.plan?.maxInstaHelpDurations : null;
+    if (limit != null) {
+      final count = ref.read(vendorDurationsProvider(widget.modeId)).valueOrNull?.length ?? 0;
+      if (count >= limit) {
+        _showErrorDialog(
+          context,
+          'Your plan allows at most $limit duration${limit == 1 ? '' : 's'} per InstaHelp mode. '
+          'Remove an existing one or upgrade your plan.',
+        );
+        return;
+      }
+    }
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -717,6 +732,10 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
     final pendingReqs = allReqs.where((r) => r['status'] == 'pending').toList();
     final rejectedReqs = allReqs.where((r) => r['status'] == 'rejected').toList();
 
+    final subEnabled = ref.watch(subscriptionEnabledProvider);
+    final activeSub = ref.watch(mySubscriptionProvider).valueOrNull;
+    final durationLimit = subEnabled ? activeSub?.plan?.maxInstaHelpDurations : null;
+
     // Pending lookup maps
     final pendingByResourceId = <String, String>{};
     final pendingNew = <Map<String, dynamic>>[];
@@ -787,6 +806,11 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
             ]),
           ),
           const Divider(height: 1),
+          if (durationLimit != null)
+            _InstaHelpDurationUsageChip(
+              used: durationsAsync.valueOrNull?.length ?? 0,
+              limit: durationLimit,
+            ),
           durationsAsync.when(
             loading: () => const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
             error: (e, _) => Padding(
@@ -1547,6 +1571,80 @@ class _PendingActivityRow extends StatelessWidget {
   }
 }
 
+
+// ── InstaHelp duration usage chip ─────────────────────────────────────────────
+
+class _InstaHelpDurationUsageChip extends StatelessWidget {
+  final int used;
+  final int limit;
+  const _InstaHelpDurationUsageChip({required this.used, required this.limit});
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = (limit - used).clamp(0, limit);
+    final atLimit = used >= limit;
+    final nearLimit = !atLimit && remaining <= 1;
+
+    final Color fg;
+    final Color bg;
+    final IconData icon;
+    if (atLimit) {
+      fg = AppColors.error;
+      bg = const Color(0xFFFDECEA);
+      icon = Icons.block_rounded;
+    } else if (nearLimit) {
+      fg = const Color(0xFFE65100);
+      bg = const Color(0xFFFFF3E0);
+      icon = Icons.warning_amber_rounded;
+    } else {
+      fg = const Color(0xFF1565C0);
+      bg = const Color(0xFFE8F0FE);
+      icon = Icons.tune_rounded;
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: fg),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              atLimit
+                  ? 'Duration limit reached — $used of $limit used'
+                  : '$used of $limit durations used · $remaining remaining',
+              style: TextStyle(
+                fontSize: 12,
+                color: fg,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          if (atLimit)
+            GestureDetector(
+              onTap: () => context.push(RoutePaths.browsePlans),
+              child: Text(
+                'Upgrade',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: fg,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                  decorationColor: fg,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
 
 // ── Error dialog helper ───────────────────────────────────────────────────────
 
