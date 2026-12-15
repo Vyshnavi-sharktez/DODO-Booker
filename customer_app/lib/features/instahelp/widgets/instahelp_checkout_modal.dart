@@ -213,6 +213,18 @@ class _InstaHelpCheckoutModalState
       } catch (_) {}
     }
 
+    // Check whether online payment is enabled for InstaHelp on this platform.
+    bool onlineAllowed = true;
+    try {
+      final row = await Supabase.instance.client
+          .from('settings')
+          .select('setting_value')
+          .eq('setting_key', 'vcs_instahelp_online_payment_enabled')
+          .maybeSingle();
+      if (!mounted) return;
+      onlineAllowed = (row?['setting_value'] as String? ?? 'true') != 'false';
+    } catch (_) {}
+
     // Show payment method selection sheet before booking.
     final paymentMethod = await showModalBottomSheet<String>(
       context: context,
@@ -220,6 +232,7 @@ class _InstaHelpCheckoutModalState
       backgroundColor: Colors.transparent,
       builder: (_) => PaymentSelectionSheet(
         codAllowed: codAllowed,
+        onlineAllowed: onlineAllowed,
         vendorId: effectiveVendorId,
       ),
     );

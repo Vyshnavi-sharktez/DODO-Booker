@@ -124,6 +124,15 @@ class _HeroSectionState extends ConsumerState<HeroSection>
     );
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
     _fadeCtrl.forward();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleAutoStart());
+  }
+
+  void _scheduleAutoStart() {
+    if (!mounted) return;
+    if (MediaQuery.sizeOf(context).width >= 768) return;
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted) _handleContinue();
+    });
   }
 
   @override
@@ -351,8 +360,6 @@ class _HeroSectionState extends ConsumerState<HeroSection>
           ? _MobileHero(
               checkState: _checkState,
               locationLabel: _pickedLabel,
-              onGetStarted: _handleContinue,
-              onReset: _resetCheck,
               onContinue: _onMobileContinue,
               onEnterManually: _openLocationPickerScreen,
             )
@@ -840,16 +847,12 @@ class _StatusMessage extends StatelessWidget {
 class _MobileHero extends StatelessWidget {
   final _CheckState checkState;
   final String? locationLabel;
-  final VoidCallback onGetStarted;
-  final VoidCallback onReset;
   final VoidCallback onContinue;
   final VoidCallback onEnterManually;
 
   const _MobileHero({
     required this.checkState,
     required this.locationLabel,
-    required this.onGetStarted,
-    required this.onReset,
     required this.onContinue,
     required this.onEnterManually,
   });
@@ -874,26 +877,14 @@ class _MobileHero extends StatelessWidget {
         minHeight: screenH,
       );
     }
-    return _MobileIdleHero(
-      checkState: checkState,
-      onGetStarted: onGetStarted,
-      onReset: onReset,
-    );
+    return const _MobileIdleHero();
   }
 }
 
 // ── Mobile: idle hero ─────────────────────────────────────────────────────────
 
 class _MobileIdleHero extends StatelessWidget {
-  final _CheckState checkState;
-  final VoidCallback onGetStarted;
-  final VoidCallback onReset;
-
-  const _MobileIdleHero({
-    required this.checkState,
-    required this.onGetStarted,
-    required this.onReset,
-  });
+  const _MobileIdleHero();
 
   @override
   Widget build(BuildContext context) {
@@ -925,9 +916,9 @@ class _MobileIdleHero extends StatelessWidget {
                   ),
                 ),
               ),
-              // Main content: brand → mascot (flex) → text → button
+              // Main content: brand → mascot (flex) → text
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 40, 24, 76),
+                padding: const EdgeInsets.fromLTRB(24, 40, 24, 48),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -979,13 +970,6 @@ class _MobileIdleHero extends StatelessWidget {
                         color: const Color(0xFFB3ADA3),
                         height: 1.6,
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                    // CTA button
-                    _GetStartedButton(
-                      checkState: checkState,
-                      onTap: onGetStarted,
-                      onReset: onReset,
                     ),
                   ],
                 ),

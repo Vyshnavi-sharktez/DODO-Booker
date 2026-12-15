@@ -82,6 +82,7 @@ const Map<String, String> kSettingDefaults = {
 
   // VCS Payment
   'vcs_online_payment_enabled': 'true',
+  'vcs_instahelp_online_payment_enabled': 'true',
 
   // Vendor Services
   'service_request_retention_hours': '720',

@@ -136,6 +136,14 @@ const List<SubscriptionFeature> kSubscriptionFeatures = [
     defaultValue: false,
     // Enforcement: not yet wired up — stored and displayed only.
   ),
+  SubscriptionFeature(
+    key: SubscriptionFeatureKeys.maxInstaHelpDurations,
+    label: 'Max InstaHelp Durations',
+    description: 'Maximum durations per InstaHelp mode (Scheduled / Instant / Car Wash). Leave empty for no limit.',
+    type: SubscriptionFeatureType.quantity,
+    defaultValue: null,
+    // Enforced by: _DurationSectionState._openCreate() in instahelp_page.dart.
+  ),
 ];
 
 /// Typed constants for every feature key.
@@ -154,4 +162,5 @@ abstract final class SubscriptionFeatureKeys {
   static const String allowCustomPrice = 'allow_custom_price';
   static const String maxCustomServices = 'max_custom_services';
   static const String allowInstaHelp = 'allow_instahelp';
+  static const String maxInstaHelpDurations = 'max_instahelp_durations';
 }

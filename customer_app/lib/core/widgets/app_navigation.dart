@@ -1,8 +1,12 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_header.dart';
+import '../../core/services/nominatim_service.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/utils/auth_modal_gate.dart';
 import '../../features/home/screens/home_screen.dart';
@@ -11,6 +15,7 @@ import '../../features/home/services/home_providers.dart';
 import '../../features/home/widgets/hero_section.dart';
 import '../../features/cart/providers/cart_provider.dart';
 import '../../features/profile/utils/profile_launcher.dart';
+import '../../features/service_availability/services/serviceability_service.dart';
 import '../../models/address_model.dart';
 import '../../routes/app_router.dart';
 import 'location_picker_sheet.dart' show PickedLocation;
@@ -25,43 +30,6 @@ class AppNavigation extends ConsumerStatefulWidget {
 
 class _AppNavigationState extends ConsumerState<AppNavigation> {
   bool _scrolled = false;
-  bool _locationPickerLaunched = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowLocationPicker());
-  }
-
-  // On cold start, logged-in users always refresh their location before
-  // reaching the home screen. Unlocking happens before the push so the
-  // home screen loads behind the picker and is instantly visible on pop.
-  Future<void> _maybeShowLocationPicker() async {
-    if (!mounted) return;
-    if (MediaQuery.sizeOf(context).width >= 768) return;
-    if (ref.read(mobileServicesUnlockedProvider)) return;
-    if (!ref.read(isAuthenticatedProvider)) return;
-    if (_locationPickerLaunched) return;
-    _locationPickerLaunched = true;
-
-    ref.read(mobileServicesUnlockedProvider.notifier).state = true;
-
-    try {
-      final AddressModel? addr = await LocationPickerScreen.push(context);
-      if (!mounted) return;
-      if (addr != null) {
-        await ref.read(selectedLocationProvider.notifier).setLocation(
-          PickedLocation(
-            lat: addr.latitude ?? 0.0,
-            lng: addr.longitude ?? 0.0,
-            label: addr.label,
-          ),
-        );
-      }
-    } catch (_) {
-      // Location refresh failed — user proceeds with their saved location.
-    }
-  }
 
   bool _onScroll(ScrollNotification notification) {
     final scrolled = notification.metrics.pixels > 8;
@@ -78,10 +46,14 @@ class _AppNavigationState extends ConsumerState<AppNavigation> {
 
       // ── Pre-unlock: first-time user serviceability flow ──────────────────────
       if (!servicesUnlocked) {
-        // Logged-in users go through _maybeShowLocationPicker instead.
-        // Show a neutral background while the picker slides in above.
+        // Logged-in returning users: auto-fetch GPS and check serviceability.
         if (ref.watch(isAuthenticatedProvider)) {
-          return const Scaffold(backgroundColor: Color(0xFFFBF8F3));
+          return _AuthLocationGate(
+            onDone: (loc) {
+              ref.read(selectedLocationProvider.notifier).setLocation(loc);
+              ref.read(mobileServicesUnlockedProvider.notifier).state = true;
+            },
+          );
         }
         return SelectionArea(
           child: Scaffold(
@@ -281,4 +253,400 @@ class _BottomNavItem extends StatelessWidget {
   }
 }
 
+// ── Auto GPS location gate shown to returning authenticated users on cold start ─
 
+enum _GateState { fetching, served, notServed, permissionDenied, locationError }
+
+class _AuthLocationGate extends StatefulWidget {
+  final void Function(PickedLocation) onDone;
+  const _AuthLocationGate({required this.onDone});
+
+  @override
+  State<_AuthLocationGate> createState() => _AuthLocationGateState();
+}
+
+class _AuthLocationGateState extends State<_AuthLocationGate>
+    with SingleTickerProviderStateMixin {
+  _GateState _state = _GateState.fetching;
+  double? _lat;
+  double? _lng;
+  String? _label;
+
+  late final AnimationController _pulseCtrl;
+  late final Animation<double> _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+    _pulse = Tween<double>(begin: 1.0, end: 1.18).animate(
+      CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoFetch());
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _autoFetch() async {
+    if (!mounted) return;
+
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (!mounted) return;
+    if (perm == LocationPermission.denied ||
+        perm == LocationPermission.deniedForever) {
+      setState(() => _state = _GateState.permissionDenied);
+      return;
+    }
+
+    double lat, lng;
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high),
+      ).timeout(const Duration(seconds: 10));
+      lat = pos.latitude;
+      lng = pos.longitude;
+    } on TimeoutException {
+      if (mounted) setState(() => _state = _GateState.locationError);
+      return;
+    } catch (_) {
+      if (mounted) setState(() => _state = _GateState.locationError);
+      return;
+    }
+
+    String label = 'My Location';
+    try {
+      final addr = await NominatimService().reverseGeocode(lat, lng);
+      label = addr.formattedLabel ?? 'My Location';
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _lat = lat;
+      _lng = lng;
+      _label = label;
+    });
+
+    await _checkServiceability(lat, lng);
+  }
+
+  Future<void> _checkServiceability(double lat, double lng) async {
+    if (!mounted) return;
+    final result = await ServiceabilityService().check(lat, lng);
+    if (!mounted) return;
+    setState(() {
+      _state = result == ServiceabilityResult.serviceable
+          ? _GateState.served
+          : _GateState.notServed;
+    });
+  }
+
+  void _onContinueToHome() {
+    widget.onDone(PickedLocation(
+      lat: _lat ?? 0.0,
+      lng: _lng ?? 0.0,
+      label: _label ?? 'My Location',
+    ));
+  }
+
+  Future<void> _onTryAnother() async {
+    final addr = await LocationPickerScreen.push(context);
+    if (addr == null || !mounted) return;
+    final lat = addr.latitude ?? 0.0;
+    final lng = addr.longitude ?? 0.0;
+    setState(() {
+      _lat = lat;
+      _lng = lng;
+      _label = addr.label;
+      _state = _GateState.fetching;
+    });
+    await _checkServiceability(lat, lng);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.sizeOf(context).height;
+    return switch (_state) {
+      _GateState.served => _buildServed(h),
+      _GateState.fetching => _buildFetching(h),
+      _ => _buildNotServed(h),
+    };
+  }
+
+  Widget _buildFetching(double h) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFBF8F3),
+      body: SizedBox(
+        width: double.infinity,
+        height: h,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ScaleTransition(
+                scale: _pulse,
+                child: Container(
+                  width: 96,
+                  height: 96,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFE8E3DA),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.location_on_outlined,
+                    size: 40,
+                    color: Color(0xFF5A554E),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 28),
+              Text(
+                'Getting your location...',
+                style: GoogleFonts.inter(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF1A1714),
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                "We're checking if DODO Booker is available in your area.",
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF6E6A64),
+                  height: 1.5,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServed(double h) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFBF8F3),
+      body: SizedBox(
+        width: double.infinity,
+        height: h,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 96,
+                height: 96,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF1A1714),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.check_rounded,
+                    size: 44, color: Colors.white),
+              ),
+              const SizedBox(height: 28),
+              Text(
+                'Great!',
+                style: GoogleFonts.inter(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF1A1714),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'We serve your location 🎉',
+                style: GoogleFonts.inter(
+                    fontSize: 15, color: const Color(0xFF2E2A26)),
+              ),
+              if (_label != null) ...[
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(100),
+                    border: Border.all(color: const Color(0xFFECE7DE)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.location_on_rounded,
+                          size: 16, color: Color(0xFFE53935)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          _label!,
+                          style: GoogleFonts.inter(
+                              fontSize: 14, color: const Color(0xFF2E2A26)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 32),
+              GestureDetector(
+                onTap: _onContinueToHome,
+                child: Container(
+                  width: double.infinity,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1A1714),
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    'Continue to Home →',
+                    style: GoogleFonts.inter(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotServed(double h) {
+    final String title;
+    final String subtitle;
+    final String buttonLabel;
+
+    if (_state == _GateState.permissionDenied) {
+      title = "Couldn't access\nyour location.";
+      subtitle =
+          'Location permission is needed. Enter your location manually.';
+      buttonLabel = 'Enter Location Manually →';
+    } else if (_state == _GateState.locationError) {
+      title = "Couldn't get\nyour location.";
+      subtitle = 'Please enter your location manually to continue.';
+      buttonLabel = 'Enter Location Manually →';
+    } else {
+      title = "Sorry, we're not serving\nyour location yet.";
+      subtitle =
+          'We are expanding our service areas. Please check back soon!';
+      buttonLabel = 'Try Another Location →';
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFFBF8F3),
+      body: SizedBox(
+        width: double.infinity,
+        height: h,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 96,
+                height: 96,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFE8E3DA),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.do_not_disturb_alt_rounded,
+                  size: 40,
+                  color: Color(0xFF9A948C),
+                ),
+              ),
+              const SizedBox(height: 28),
+              Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF1A1714),
+                  height: 1.3,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF6E6A64),
+                  height: 1.5,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (_label != null) ...[
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(100),
+                    border: Border.all(color: const Color(0xFFECE7DE)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.location_on_rounded,
+                          size: 16, color: Color(0xFFE53935)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          _label!,
+                          style: GoogleFonts.inter(
+                              fontSize: 14, color: const Color(0xFF2E2A26)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 32),
+              GestureDetector(
+                onTap: _onTryAnother,
+                child: Container(
+                  width: double.infinity,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1A1714),
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    buttonLabel,
+                    style: GoogleFonts.inter(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
